@@ -25,6 +25,39 @@ export type OutputFormat =
   | "Reels 9:16"
   | "Square 1:1";
 
+export type ProductionMode =
+  | "documentary"
+  | "motion_graphics"
+  | "cinematic_ai"
+  | "audio_to_video";
+
+export const PRODUCTION_MODES: {
+  id: ProductionMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "documentary",
+    label: "AI Documentary Studio",
+    description: "Research, script, multi-speaker voice, motion graphics & cinematic scenes.",
+  },
+  {
+    id: "motion_graphics",
+    label: "Motion Graphics Studio",
+    description: "Script, voice alignment & deterministic Remotion explainer visuals.",
+  },
+  {
+    id: "cinematic_ai",
+    label: "Cinematic AI Video Studio",
+    description: "Character & scene references, shot planning & AI cinematic footage.",
+  },
+  {
+    id: "audio_to_video",
+    label: "Audio-to-Video Studio",
+    description: "Upload voice/audio, align word beats & build synced scenes.",
+  },
+];
+
 export type ProductionStage =
   | "research"
   | "script"
@@ -51,6 +84,7 @@ export interface ProjectSummary {
   id: string;
   title: string;
   topic: string;
+  production_mode?: ProductionMode;
   category: ProjectCategory;
   language: ProjectLanguage;
   target_duration_seconds: number;
@@ -60,6 +94,9 @@ export interface ProjectSummary {
   output_format: OutputFormat;
   humor_level: string;
   meme_usage_enabled: boolean;
+  target_audience?: string;
+  tone?: string;
+  max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
   estimated_cost_usd: number;
@@ -127,6 +164,7 @@ export interface ProjectDetail extends ProjectSummary {
 export interface ProjectCreatePayload {
   topic: string;
   title?: string;
+  production_mode?: ProductionMode;
   category: ProjectCategory;
   language: ProjectLanguage;
   target_duration_seconds: number;
@@ -136,12 +174,16 @@ export interface ProjectCreatePayload {
   output_format: OutputFormat;
   humor_level: string;
   meme_usage_enabled: boolean;
+  target_audience?: string;
+  tone?: string;
+  max_budget_usd?: number | null;
   idempotency_key?: string;
 }
 
 export interface ProjectUpdatePayload {
   title?: string;
   topic?: string;
+  production_mode?: ProductionMode;
   category?: ProjectCategory;
   language?: ProjectLanguage;
   target_duration_seconds?: number;
@@ -151,6 +193,9 @@ export interface ProjectUpdatePayload {
   output_format?: OutputFormat;
   humor_level?: string;
   meme_usage_enabled?: boolean;
+  target_audience?: string;
+  tone?: string;
+  max_budget_usd?: number | null;
 }
 
 export interface TaskProviderStatus {
@@ -796,4 +841,45 @@ export interface ProjectCostSummary {
   actual_total_usd: number;
   by_provider: Record<string, number>;
   by_model: Record<string, number>;
+}
+
+export interface PipelineStageRecord {
+  stage: string;
+  status: string;
+  started_at: string | null;
+  completed_at: string | null;
+  retry_count: number;
+  error_message: string | null;
+  artifact_path: string | null;
+}
+
+export interface ArtifactInfo {
+  name: string;
+  size_bytes: number;
+  updated_at: number;
+  exists: boolean;
+}
+
+export interface ArtifactContent {
+  project_id: string;
+  name: string;
+  content_type: string;
+  content: string;
+}
+
+export interface PipelineStatusResponse {
+  project_id: string;
+  production_mode: ProductionMode;
+  overall_status: string;
+  current_stage: string;
+  last_completed_stage: string | null;
+  failed_stage: string | null;
+  retry_count: number;
+  can_resume: boolean;
+  stages_order: string[];
+  stages: Record<string, PipelineStageRecord>;
+  artifacts: ArtifactInfo[];
+  max_budget_usd: number | null;
+  spent_usd: number;
+  updated_at: string | null;
 }

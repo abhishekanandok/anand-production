@@ -19,6 +19,7 @@ import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { MemesPanel } from "@/components/MemesPanel";
 import { MetadataPanel } from "@/components/MetadataPanel";
+import { PipelineStatusBar } from "@/components/PipelineStatusBar";
 import { RenderPanel } from "@/components/RenderPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
@@ -176,6 +177,8 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           {error}
         </div>
       ) : null}
+
+      <PipelineStatusBar projectId={project.id} />
 
       {/* Workspace Stage Tabs */}
       <div className="border-b border-slate-800 flex gap-1 overflow-x-auto pb-px">

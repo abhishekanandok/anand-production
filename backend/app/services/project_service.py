@@ -6,10 +6,12 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 from app.config import Settings
+from app.core.artifacts import ProjectArtifactStore
 from app.core.storage import StorageService
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import GenerationStatus
 from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
+from app.schemas.pipeline import stages_for_mode
 from app.schemas.project import (
     AssetResponse,
     CostRecordResponse,
@@ -40,9 +42,15 @@ def _aggregate_task_counts(jobs: list[dict]) -> tuple[int, int]:
 class ProjectService:
     """Orchestrates project lifecycle across MongoDB and local storage."""
 
-    def __init__(self, repo: ProjectRepository, storage: StorageService) -> None:
+    def __init__(
+        self,
+        repo: ProjectRepository,
+        storage: StorageService,
+        artifacts: ProjectArtifactStore | None = None,
+    ) -> None:
         self._repo = repo
         self._storage = storage
+        self._artifacts = artifacts or ProjectArtifactStore(storage)
 
     async def create_project(
         self, payload: ProjectCreate, header_idempotency_key: str | None = None
@@ -58,6 +66,10 @@ class ProjectService:
         rel_dir = str(project_dir.relative_to(self._storage.root.parent))
         if doc.get("storage_dir") != rel_dir:
             doc["storage_dir"] = rel_dir
+
+        if created:
+            stages = stages_for_mode(doc.get("production_mode"))
+            self._artifacts.init_project_artifacts(project_doc=doc, stages_order=stages)
 
         return (
             ProjectDetail(

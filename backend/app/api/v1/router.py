@@ -19,6 +19,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 
 from app.config import Settings
+from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import DatabaseUnavailableError, NotFoundError
 from app.core.storage import StorageService, sanitize_filename
 from app.database import DatabaseBackend
@@ -80,6 +81,14 @@ from app.schemas.metadata import (
     PublishingMetadataResponse,
     ThumbnailGenerateRequest,
 )
+from app.schemas.pipeline import (
+    ArtifactContentResponse,
+    ArtifactListResponse,
+    FeedbackCreateRequest,
+    PipelineResumeRequest,
+    PipelineStageTransitionRequest,
+    PipelineStatusResponse,
+)
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetail,
@@ -128,6 +137,7 @@ from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.meme_service import MemeService
 from app.services.metadata_service import MetadataService
+from app.services.pipeline_service import PipelineService
 from app.services.project_service import CostService, ProjectService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
@@ -361,8 +371,17 @@ def get_metadata_service(
     )
 
 
+def get_pipeline_service(db: DbDep, storage: StorageDep) -> PipelineService:
+    return PipelineService(
+        project_repo=ProjectRepository(db),
+        rs_repo=ResearchScriptRepository(db),
+        artifacts=ProjectArtifactStore(storage),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
+PipelineServiceDep = Annotated[PipelineService, Depends(get_pipeline_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
 CharacterDialogueServiceDep = Annotated[
     CharacterDialogueService, Depends(get_character_dialogue_service)
@@ -1418,3 +1437,77 @@ async def list_project_audit_logs(
     project_id: str, service: MetadataServiceDep
 ) -> AuditLogListResponse:
     return await service.list_audit_logs(project_id)
+
+
+# --- Phase 1 Pipeline State, Resumability & Artifacts ---
+
+
+@router.get(
+    "/projects/{project_id}/pipeline",
+    response_model=PipelineStatusResponse,
+    tags=["pipeline"],
+)
+async def get_project_pipeline(
+    project_id: str, service: PipelineServiceDep
+) -> PipelineStatusResponse:
+    return await service.get_pipeline_status(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/pipeline/transition",
+    response_model=PipelineStatusResponse,
+    tags=["pipeline"],
+)
+async def transition_project_pipeline_stage(
+    project_id: str,
+    payload: PipelineStageTransitionRequest,
+    service: PipelineServiceDep,
+) -> PipelineStatusResponse:
+    return await service.transition_stage(project_id, payload)
+
+
+@router.post(
+    "/projects/{project_id}/pipeline/resume",
+    response_model=PipelineStatusResponse,
+    tags=["pipeline"],
+)
+async def resume_project_pipeline(
+    project_id: str,
+    service: PipelineServiceDep,
+    payload: PipelineResumeRequest | None = None,
+) -> PipelineStatusResponse:
+    return await service.resume_pipeline(project_id, payload or PipelineResumeRequest())
+
+
+@router.get(
+    "/projects/{project_id}/artifacts",
+    response_model=ArtifactListResponse,
+    tags=["pipeline"],
+)
+async def list_project_artifacts(
+    project_id: str, service: PipelineServiceDep
+) -> ArtifactListResponse:
+    return await service.list_artifacts(project_id)
+
+
+@router.get(
+    "/projects/{project_id}/artifacts/{artifact_name:path}",
+    response_model=ArtifactContentResponse,
+    tags=["pipeline"],
+)
+async def get_project_artifact_content(
+    project_id: str, artifact_name: str, service: PipelineServiceDep
+) -> ArtifactContentResponse:
+    return await service.get_artifact(project_id, artifact_name)
+
+
+@router.post(
+    "/projects/{project_id}/feedback",
+    tags=["pipeline"],
+)
+async def record_project_feedback(
+    project_id: str,
+    payload: FeedbackCreateRequest,
+    service: PipelineServiceDep,
+) -> dict:
+    return await service.add_feedback(project_id, payload)

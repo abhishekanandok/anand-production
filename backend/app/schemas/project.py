@@ -9,6 +9,7 @@ from app.schemas.common import (
     GenerationStatus,
     NarrationPreference,
     OutputFormat,
+    ProductionMode,
     ProductionStage,
     ProjectCategory,
     ProjectLanguage,
@@ -20,6 +21,7 @@ class ProjectCreate(BaseModel):
 
     topic: str = Field(..., min_length=2, max_length=500)
     title: str | None = Field(default=None, max_length=200)
+    production_mode: ProductionMode = ProductionMode.DOCUMENTARY
     category: ProjectCategory = ProjectCategory.SCIENCE
     language: ProjectLanguage = ProjectLanguage.HINGLISH
     target_duration_seconds: int = Field(default=600, ge=15, le=7200)
@@ -33,6 +35,14 @@ class ProjectCreate(BaseModel):
     output_format: OutputFormat = OutputFormat.YOUTUBE_16_9
     humor_level: str = Field(default="Moderate", max_length=50)
     meme_usage_enabled: bool = True
+    target_audience: str = Field(
+        default="General Indian & global YouTube audience",
+        max_length=200,
+    )
+    tone: str = Field(default="Engaging & informative", max_length=100)
+    reference_urls: list[str] = Field(default_factory=list, max_length=20)
+    additional_instructions: str = Field(default="", max_length=2000)
+    max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("topic", "visual_style", mode="before")
@@ -56,6 +66,7 @@ class ProjectUpdate(BaseModel):
 
     title: str | None = Field(default=None, min_length=2, max_length=200)
     topic: str | None = Field(default=None, min_length=2, max_length=500)
+    production_mode: ProductionMode | None = None
     category: ProjectCategory | None = None
     language: ProjectLanguage | None = None
     target_duration_seconds: int | None = Field(default=None, ge=15, le=7200)
@@ -65,6 +76,11 @@ class ProjectUpdate(BaseModel):
     output_format: OutputFormat | None = None
     humor_level: str | None = Field(default=None, max_length=50)
     meme_usage_enabled: bool | None = None
+    target_audience: str | None = Field(default=None, max_length=200)
+    tone: str | None = Field(default=None, max_length=100)
+    reference_urls: list[str] | None = None
+    additional_instructions: str | None = Field(default=None, max_length=2000)
+    max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
 
     @field_validator("topic", "title", "visual_style", mode="before")
     @classmethod
@@ -130,6 +146,7 @@ class ProjectSummary(BaseModel):
     id: str
     title: str
     topic: str
+    production_mode: ProductionMode = ProductionMode.DOCUMENTARY
     category: ProjectCategory
     language: ProjectLanguage
     target_duration_seconds: int
@@ -139,6 +156,11 @@ class ProjectSummary(BaseModel):
     output_format: OutputFormat
     humor_level: str
     meme_usage_enabled: bool
+    target_audience: str = "General Indian & global YouTube audience"
+    tone: str = "Engaging & informative"
+    reference_urls: list[str] = Field(default_factory=list)
+    additional_instructions: str = ""
+    max_budget_usd: float | None = None
     current_stage: ProductionStage
     status: GenerationStatus
     estimated_cost_usd: float = 0.0

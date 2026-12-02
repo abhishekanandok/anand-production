@@ -1,5 +1,7 @@
 import type {
   ApiErrorEnvelope,
+  ArtifactContent,
+  ArtifactInfo,
   AssetDetail,
   AuditLogItem,
   BatchAudioGenerationResponse,
@@ -12,6 +14,7 @@ import type {
   MemeAsset,
   MemeCategory,
   MemePlacement,
+  PipelineStatusResponse,
   ProjectCostSummary,
   ProjectCreatePayload,
   ProjectDetail,
@@ -652,6 +655,29 @@ export const studioApi = {
 
   getProjectCosts: (projectId: string) =>
     request<ProjectCostSummary>(`/projects/${projectId}/costs`),
+
+  // Drishyya Phase 1: Pipeline State, Resumability & Artifacts
+  getPipelineStatus: (projectId: string) =>
+    request<PipelineStatusResponse>(`/projects/${projectId}/pipeline`),
+
+  resumePipeline: (
+    projectId: string,
+    payload: { from_stage?: string; reset_retry_counter?: boolean } = {}
+  ) =>
+    request<PipelineStatusResponse>(`/projects/${projectId}/pipeline/resume`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listArtifacts: (projectId: string) =>
+    request<{ project_id: string; items: ArtifactInfo[]; total: number }>(
+      `/projects/${projectId}/artifacts`
+    ),
+
+  getArtifactContent: (projectId: string, artifactName: string) =>
+    request<ArtifactContent>(
+      `/projects/${projectId}/artifacts/${encodeURIComponent(artifactName).replaceAll("%2F", "/")}`
+    ),
 };
 
 export function formatDuration(seconds: number): string {

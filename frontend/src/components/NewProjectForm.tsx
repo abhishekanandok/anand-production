@@ -12,9 +12,11 @@ import {
   LANGUAGES,
   NARRATION_PREFERENCES,
   OUTPUT_FORMATS,
+  PRODUCTION_MODES,
   type ContentStyle,
   type NarrationPreference,
   type OutputFormat,
+  type ProductionMode,
   type ProjectCategory,
   type ProjectLanguage,
 } from "@/types/studio";
@@ -23,6 +25,7 @@ export function NewProjectForm() {
   const router = useRouter();
   const [topic, setTopic] = useState("");
   const [title, setTitle] = useState("");
+  const [productionMode, setProductionMode] = useState<ProductionMode>("documentary");
   const [category, setCategory] = useState<ProjectCategory>("Science");
   const [language, setLanguage] = useState<ProjectLanguage>("Hinglish");
   const [durationPreset, setDurationPreset] = useState<string>("600");
@@ -34,6 +37,11 @@ export function NewProjectForm() {
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("YouTube 16:9");
   const [humorLevel, setHumorLevel] = useState("Moderate");
   const [memeUsageEnabled, setMemeUsageEnabled] = useState(true);
+  const [targetAudience, setTargetAudience] = useState(
+    "General Indian & global YouTube audience"
+  );
+  const [tone, setTone] = useState("Engaging & informative");
+  const [maxBudgetUsd, setMaxBudgetUsd] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,9 +64,11 @@ export function NewProjectForm() {
 
     setSubmitting(true);
     try {
+      const parsedBudget = maxBudgetUsd.trim() ? Number(maxBudgetUsd) : undefined;
       const created = await studioApi.createProject({
         topic: topic.trim(),
         title: title.trim() || undefined,
+        production_mode: productionMode,
         category,
         language,
         target_duration_seconds: Math.round(resolvedDuration),
@@ -68,6 +78,10 @@ export function NewProjectForm() {
         output_format: outputFormat,
         humor_level: humorLevel,
         meme_usage_enabled: memeUsageEnabled,
+        target_audience: targetAudience.trim() || undefined,
+        tone: tone.trim() || undefined,
+        max_budget_usd:
+          parsedBudget !== undefined && Number.isFinite(parsedBudget) ? parsedBudget : undefined,
       });
       router.push(`/projects/${created.id}`);
     } catch (err) {
@@ -137,6 +151,32 @@ export function NewProjectForm() {
               placeholder="Defaults to your topic if left blank"
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
+          </div>
+
+          <div>
+            <span className="block text-sm font-medium text-slate-200 mb-1.5">
+              Production Mode
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {PRODUCTION_MODES.map((m) => {
+                const selected = productionMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setProductionMode(m.id)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      selected
+                        ? "border-indigo-500 bg-indigo-500/15 text-white"
+                        : "border-slate-800 bg-[#07090f] text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{m.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{m.description}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -304,6 +344,48 @@ export function NewProjectForm() {
                 Memes enabled
               </label>
             </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="targetAudience" className="block text-sm font-medium text-slate-200">
+              Target Audience
+            </label>
+            <input
+              id="targetAudience"
+              type="text"
+              value={targetAudience}
+              onChange={(e) => setTargetAudience(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="tone" className="block text-sm font-medium text-slate-200">
+              Tone
+            </label>
+            <input
+              id="tone"
+              type="text"
+              value={tone}
+              onChange={(e) => setTone(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="maxBudget" className="block text-sm font-medium text-slate-200">
+              Max Budget (USD)
+            </label>
+            <input
+              id="maxBudget"
+              type="number"
+              min={0}
+              step="0.5"
+              placeholder="Optional (e.g. 5.00)"
+              value={maxBudgetUsd}
+              onChange={(e) => setMaxBudgetUsd(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            />
           </div>
         </div>
 

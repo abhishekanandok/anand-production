@@ -45,7 +45,21 @@ class StorageService:
     def ensure_project_dir(self, project_id: str) -> Path:
         safe_id = sanitize_filename(project_id)
         project_dir = self.resolve_within_root("projects", safe_id)
-        for sub in ("audio", "assets", "renders", "logs"):
+        for sub in (
+            "audio",
+            "scenes",
+            "assets",
+            "assets/images",
+            "assets/video",
+            "assets/characters",
+            "assets/references",
+            "assets/music",
+            "assets/sfx",
+            "renders",
+            "renders/preview",
+            "renders/final",
+            "logs",
+        ):
             (project_dir / sub).mkdir(parents=True, exist_ok=True)
         return project_dir
 

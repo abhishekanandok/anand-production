@@ -47,6 +47,29 @@ class OutputFormat(StrEnum):
     SQUARE_1_1 = "Square 1:1"
 
 
+class ProductionMode(StrEnum):
+    DOCUMENTARY = "documentary"
+    MOTION_GRAPHICS = "motion_graphics"
+    CINEMATIC_AI = "cinematic_ai"
+    AUDIO_TO_VIDEO = "audio_to_video"
+
+
+class PipelineStatus(StrEnum):
+    DRAFT = "draft"
+    RESEARCHING = "researching"
+    SCRIPTING = "scripting"
+    GENERATING_VOICE = "generating_voice"
+    ALIGNING_AUDIO = "aligning_audio"
+    STORYBOARDING = "storyboarding"
+    AWAITING_APPROVAL = "awaiting_approval"
+    GENERATING_VISUALS = "generating_visuals"
+    COMPOSING = "composing"
+    RENDERING = "rendering"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class ProductionStage(StrEnum):
     RESEARCH = "research"
     SCRIPT = "script"
