@@ -103,26 +103,6 @@ export function VisualAssetsPanel({
     }
   };
 
-  const handleLipSync = async (sceneId: string) => {
-    setBusyKey(`lip-${sceneId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await studioApi.generateSceneLipSync(sceneId, {});
-      setAssets((prev) => {
-        const filtered = prev.filter((a) => a.id !== created.id);
-        return [created, ...filtered];
-      });
-      setNotice(`Generated lip-synced character video (${created.provider}).`);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError({ message: err.message, hint: err.recoveryHint });
-      }
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleGenerateVideo = async (sceneId: string, force = false) => {
     setBusyKey(`vid-${sceneId}`);
     setError(null);
@@ -150,26 +130,6 @@ export function VisualAssetsPanel({
     }
   };
 
-  const handleLipSync = async (sceneId: string) => {
-    setBusyKey(`lip-${sceneId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await studioApi.generateSceneLipSync(sceneId, {});
-      setAssets((prev) => {
-        const filtered = prev.filter((a) => a.id !== created.id);
-        return [created, ...filtered];
-      });
-      setNotice(`Generated lip-synced character video (${created.provider}).`);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError({ message: err.message, hint: err.recoveryHint });
-      }
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleGenerate3D = async (sceneId: string, templateId?: string | null) => {
     setBusyKey(`3d-${sceneId}`);
     setError(null);
@@ -187,26 +147,6 @@ export function VisualAssetsPanel({
           ? "Reused cached Blender 3D render ($0.00)."
           : "Rendered Blender 3D scene."
       );
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError({ message: err.message, hint: err.recoveryHint });
-      }
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleLipSync = async (sceneId: string) => {
-    setBusyKey(`lip-${sceneId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await studioApi.generateSceneLipSync(sceneId, {});
-      setAssets((prev) => {
-        const filtered = prev.filter((a) => a.id !== created.id);
-        return [created, ...filtered];
-      });
-      setNotice(`Generated lip-synced character video (${created.provider}).`);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError({ message: err.message, hint: err.recoveryHint });
@@ -245,26 +185,6 @@ export function VisualAssetsPanel({
     }
   };
 
-  const handleLipSync = async (sceneId: string) => {
-    setBusyKey(`lip-${sceneId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await studioApi.generateSceneLipSync(sceneId, {});
-      setAssets((prev) => {
-        const filtered = prev.filter((a) => a.id !== created.id);
-        return [created, ...filtered];
-      });
-      setNotice(`Generated lip-synced character video (${created.provider}).`);
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError({ message: err.message, hint: err.recoveryHint });
-      }
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleAnimateImage = async (sceneId: string, cameraMovement?: string) => {
     setBusyKey(`kb-${sceneId}`);
     setError(null);
@@ -282,26 +202,6 @@ export function VisualAssetsPanel({
           ? "Reused cached Ken Burns motion clip ($0.00)."
           : `Animated scene image (${created.model} Ken Burns MP4).`
       );
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError({ message: err.message, hint: err.recoveryHint });
-      }
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleLipSync = async (sceneId: string) => {
-    setBusyKey(`lip-${sceneId}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await studioApi.generateSceneLipSync(sceneId, {});
-      setAssets((prev) => {
-        const filtered = prev.filter((a) => a.id !== created.id);
-        return [created, ...filtered];
-      });
-      setNotice(`Generated lip-synced character video (${created.provider}).`);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError({ message: err.message, hint: err.recoveryHint });

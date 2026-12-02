@@ -184,11 +184,13 @@ class AssetService:
         """Return (consistency_prompt_suffix, ref_asset_ids, primary_ref_bytes)."""
         if self._cd_repo is None:
             return "", [], None
-        scene_char_keys = {str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()}
+        scene_char_keys = {
+            str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()
+        }
         if not scene_char_keys and not scene.get("character_reference"):
             return "", [], None
 
-        chars = await self._cd_repo.list_characters(project_id)
+        chars = await self._cd_repo.list_project_characters(project_id)
         matched = [
             ch
             for ch in chars
@@ -219,7 +221,9 @@ class AssetService:
                         ref_ids.append(asset["id"])
                         if primary_bytes is None:
                             p = self._resolve_disk_path(asset["output_path"])
-                            if p.exists() and str(asset.get("mime_type") or "").startswith("image/"):
+                            if p.exists() and str(asset.get("mime_type") or "").startswith(
+                                "image/"
+                            ):
                                 primary_bytes = p.read_bytes()
 
         suffix = f" Character consistency lock: {'; '.join(notes)}." if notes else ""
@@ -774,15 +778,16 @@ class AssetService:
             dialogues = await self._cd_repo.list_dialogues(project_id)
             target_dlg = None
             if payload.dialogue_id:
-                target_dlg = next((d for d in dialogues if d.get("id") == payload.dialogue_id), None)
+                target_dlg = next(
+                    (d for d in dialogues if d.get("id") == payload.dialogue_id), None
+                )
             else:
                 linked = set(scene.get("dialogue_ids") or [])
                 target_dlg = next(
                     (
                         d
                         for d in dialogues
-                        if d.get("audio_file_path")
-                        and (not linked or d.get("id") in linked)
+                        if d.get("audio_file_path") and (not linked or d.get("id") in linked)
                     ),
                     None,
                 )

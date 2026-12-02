@@ -178,9 +178,11 @@ class Blender3DService:
             )
 
         char_ref_ids: list[str] = []
-        scene_char_keys = {str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()}
+        scene_char_keys = {
+            str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()
+        }
         if scene_char_keys:
-            chars = await self._cd_repo.list_characters(project_id)
+            chars = await self._cd_repo.list_project_characters(project_id)
             matched_refs = {
                 str(ch.get("visual_reference"))
                 for ch in chars

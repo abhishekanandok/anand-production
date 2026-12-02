@@ -63,8 +63,8 @@ describe("Phase 6 Character Lip-Sync Capability Gating UI", () => {
       .mockRejectedValueOnce(
         new ApiClientError(
           "Lip-sync generation is disabled because no dedicated lip-sync provider is configured.",
-          "LIPSYNC_NOT_CONFIGURED",
           422,
+          "LIPSYNC_NOT_CONFIGURED",
           "Configure LIPSYNC_PROVIDER and LIPSYNC_API_KEY in .env."
         )
       );
