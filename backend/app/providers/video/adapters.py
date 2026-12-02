@@ -163,6 +163,14 @@ class GeminiVideoAdapter:
             ) from exc
         except genai_errors.APIError as exc:
             code = getattr(exc, "code", 500) or 500
+            if code == 402:
+                raise ProviderExecutionError(
+                    "Google AI Studio prepayment credits are depleted (402 RESOURCE_EXHAUSTED).",
+                    code="QUOTA_EXCEEDED",
+                    status_code=402,
+                    retryable=False,
+                    recovery_hint="Top up Google AI Studio billing/credits for GEMINI_API_KEY.",
+                ) from exc
             if code == 429:
                 raise ProviderExecutionError(
                     "Video provider quota exceeded.",

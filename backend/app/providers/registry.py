@@ -26,6 +26,7 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
                 AICapability.STRUCTURED_OUTPUT,
                 AICapability.IMAGE_GENERATION,
                 AICapability.VIDEO_GENERATION,
+                AICapability.SPEECH_TRANSCRIPTION,
                 AICapability.EMBEDDINGS,
             }
         ),
@@ -33,6 +34,8 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         sample_models=(
             "gemini-2.5-flash",
             "gemini-2.5-pro",
+            "gemini-2.5-flash-image",
+            "gemini-3.1-flash-image",
             "imagen-3.0-generate-002",
             "veo-2.0-generate-001",
         ),

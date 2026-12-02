@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 import openai
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
 from openai import AsyncOpenAI
 
 from app.config import Settings
@@ -241,16 +246,135 @@ class OpenAIWhisperAdapter:
         )
 
 
+class GeminiTranscriptionAdapter:
+    """Google Gemini audio transcription and word-level timing adapter using GEMINI_API_KEY."""
+
+    provider_name = "gemini"
+
+    def __init__(self, api_key: str) -> None:
+        if not api_key or not api_key.strip():
+            raise ProviderConfigurationError(
+                "GEMINI_API_KEY is required for Gemini audio alignment.",
+                code="MISSING_API_KEY",
+                recovery_hint="Set GEMINI_API_KEY in .env or switch TRANSCRIPTION_PROVIDER.",
+            )
+        self._client = genai.Client(api_key=api_key.strip())
+
+    async def transcribe_with_words(
+        self,
+        *,
+        audio_path: Path,
+        model: str,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+        duration_hint: float | None = None,
+        timeout_seconds: int = 120,
+    ) -> TranscriptionResult:
+        if not audio_path.exists():
+            raise ProviderExecutionError(
+                f"Audio file missing for Gemini alignment: {audio_path.name}",
+                code="MISSING_AUDIO_FILE",
+                status_code=404,
+            )
+        ext = audio_path.suffix.lower()
+        mime = (
+            "audio/wav"
+            if ext == ".wav"
+            else (
+                "audio/mp4" if ext == ".m4a" else ("audio/ogg" if ext == ".ogg" else "audio/mpeg")
+            )
+        )
+        prompt = (
+            "Transcribe this spoken audio accurately and return ONLY JSON matching "
+            '{"text": string, "duration": number, "words": [{"word": string, "start": number, "end": number}]}. '
+            f"Language hint: {language_hint or 'Hinglish'}. "
+            + (f"Transcript hint: {text_hint[:300]}" if text_hint else "")
+        )
+        try:
+            audio_part = types.Part.from_bytes(data=audio_path.read_bytes(), mime_type=mime)
+            resp = await asyncio.wait_for(
+                self._client.aio.models.generate_content(
+                    model=model or "gemini-2.5-flash",
+                    contents=[prompt, audio_part],
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                ),
+                timeout=timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise ProviderExecutionError(
+                f"Gemini audio alignment timed out after {timeout_seconds}s.",
+                code="PROVIDER_TIMEOUT",
+                status_code=504,
+                retryable=True,
+            ) from exc
+        except genai_errors.APIError as exc:
+            code = getattr(exc, "code", 500) or 500
+            if code in (401, 403):
+                raise ProviderConfigurationError(
+                    "GEMINI_API_KEY was rejected.", code="INVALID_API_KEY"
+                ) from exc
+            if code == 402:
+                raise ProviderExecutionError(
+                    "Google AI Studio prepayment credits are depleted (402 RESOURCE_EXHAUSTED).",
+                    code="QUOTA_EXCEEDED",
+                    status_code=402,
+                    retryable=False,
+                    recovery_hint="Top up Google AI Studio billing/credits for GEMINI_API_KEY.",
+                ) from exc
+            raise ProviderExecutionError(
+                f"Gemini audio alignment failed ({code}): {exc}",
+                code="TRANSCRIPTION_FAILED",
+                status_code=502,
+            ) from exc
+
+        payload: dict[str, Any] = {}
+        try:
+            payload = json.loads(getattr(resp, "text", "") or "{}")
+        except Exception:
+            payload = {}
+        text_out = str(payload.get("text") or text_hint or "").strip()
+        raw_words = payload.get("words") or []
+        words = [
+            WordTiming(
+                word=str(w.get("word") or "").strip(),
+                start=round(float(w.get("start") or 0.0), 3),
+                end=round(float(w.get("end") or 0.0), 3),
+            )
+            for w in raw_words
+            if isinstance(w, dict) and str(w.get("word") or "").strip()
+        ]
+        dur = float(payload.get("duration") or duration_hint or (words[-1].end if words else 2.0))
+        if not words and text_out:
+            words = build_even_word_timings(text_out, dur)
+        segments = (
+            [TranscriptionSegment(start=0.0, end=round(dur, 3), text=text_out, words=words)]
+            if text_out
+            else []
+        )
+        return TranscriptionResult(
+            text=text_out,
+            language=language_hint or "Hinglish",
+            duration_seconds=round(dur, 3),
+            segments=segments,
+            words=words,
+            provider=self.provider_name,
+            model=model or "gemini-2.5-flash",
+            estimated_cost_usd=0.001,
+        )
+
+
 def build_transcription_adapter(
     settings: Settings, provider: str | None = None
 ) -> TranscriptionAdapter:
     norm = (provider or settings.transcription_provider or "whisper").strip().lower()
     if norm == "mock":
         return MockTranscriptionAdapter()
+    if norm == "gemini":
+        return GeminiTranscriptionAdapter(settings.get_provider_api_key("gemini") or "")
     if norm in {"whisper", "openai_whisper", "openai"}:
         return OpenAIWhisperAdapter(settings.get_provider_api_key("openai") or "")
     raise ProviderConfigurationError(
         f"Transcription provider '{norm}' is not supported.",
         code="UNSUPPORTED_TRANSCRIPTION_PROVIDER",
-        recovery_hint="Set TRANSCRIPTION_PROVIDER to whisper or mock.",
+        recovery_hint="Set TRANSCRIPTION_PROVIDER to gemini, whisper, or mock.",
     )

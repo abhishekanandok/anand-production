@@ -81,6 +81,14 @@ class GeminiAdapter:
                     code="INVALID_API_KEY",
                     recovery_hint="Verify GEMINI_API_KEY in .env.",
                 ) from exc
+            if code == 402:
+                raise ProviderExecutionError(
+                    "Google AI Studio prepayment credits are depleted (402 RESOURCE_EXHAUSTED).",
+                    code="QUOTA_EXCEEDED",
+                    status_code=402,
+                    retryable=False,
+                    recovery_hint="Top up Google AI Studio billing/credits for GEMINI_API_KEY, or configure an explicit fallback.",
+                ) from exc
             if code == 429:
                 raise ProviderExecutionError(
                     "Gemini rate limit exceeded.",

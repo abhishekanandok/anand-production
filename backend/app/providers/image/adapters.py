@@ -136,17 +136,63 @@ class GeminiImageAdapter:
                 status_code=422,
             )
         try:
-            resp = await asyncio.wait_for(
-                self._client.aio.models.generate_images(
-                    model=model,
-                    prompt=prompt,
-                    config=types.GenerateImagesConfig(
-                        number_of_images=1,
-                        aspect_ratio=aspect_ratio,
+            if model.strip().lower().startswith("gemini-"):
+                resp = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(
+                            response_modalities=["IMAGE"],
+                            image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
+                        ),
                     ),
-                ),
-                timeout=timeout_seconds,
-            )
+                    timeout=timeout_seconds,
+                )
+                candidates = getattr(resp, "candidates", None) or []
+                parts = (
+                    getattr(getattr(candidates[0], "content", None), "parts", None) or []
+                    if candidates
+                    else []
+                )
+                img_part = next(
+                    (
+                        p.inline_data
+                        for p in parts
+                        if getattr(p, "inline_data", None) and getattr(p.inline_data, "data", None)
+                    ),
+                    None,
+                )
+                if not img_part:
+                    raise ProviderExecutionError(
+                        "Gemini returned no image bytes.",
+                        code="EMPTY_IMAGE_RESPONSE",
+                        status_code=502,
+                    )
+                img_bytes = bytes(img_part.data)
+                mime_type = str(getattr(img_part, "mime_type", "") or "image/png")
+                ext = "jpg" if "jpeg" in mime_type else ("webp" if "webp" in mime_type else "png")
+            else:
+                resp = await asyncio.wait_for(
+                    self._client.aio.models.generate_images(
+                        model=model,
+                        prompt=prompt,
+                        config=types.GenerateImagesConfig(
+                            number_of_images=1,
+                            aspect_ratio=aspect_ratio,
+                        ),
+                    ),
+                    timeout=timeout_seconds,
+                )
+                generated = getattr(resp, "generated_images", None) or []
+                if not generated or not getattr(generated[0], "image", None):
+                    raise ProviderExecutionError(
+                        "Gemini returned no image bytes.",
+                        code="EMPTY_IMAGE_RESPONSE",
+                        status_code=502,
+                    )
+                img_bytes = generated[0].image.image_bytes
+                mime_type = "image/png"
+                ext = "png"
         except TimeoutError as exc:
             raise ProviderExecutionError(
                 f"Gemini image generation timed out after {timeout_seconds}s.",
@@ -159,6 +205,14 @@ class GeminiImageAdapter:
             if code in (401, 403):
                 raise ProviderConfigurationError(
                     "GEMINI_API_KEY was rejected.", code="INVALID_API_KEY"
+                ) from exc
+            if code == 402:
+                raise ProviderExecutionError(
+                    "Google AI Studio prepayment credits are depleted (402 RESOURCE_EXHAUSTED).",
+                    code="QUOTA_EXCEEDED",
+                    status_code=402,
+                    retryable=False,
+                    recovery_hint="Top up Google AI Studio billing/credits for GEMINI_API_KEY.",
                 ) from exc
             if code == 429:
                 raise ProviderExecutionError(
@@ -174,19 +228,11 @@ class GeminiImageAdapter:
                 retryable=code >= 500,
             ) from exc
 
-        generated = getattr(resp, "generated_images", None) or []
-        if not generated or not getattr(generated[0], "image", None):
-            raise ProviderExecutionError(
-                "Gemini returned no image bytes.",
-                code="EMPTY_IMAGE_RESPONSE",
-                status_code=502,
-            )
-        img_bytes = generated[0].image.image_bytes
         w, h = SUPPORTED_ASPECT_RATIOS[aspect_ratio]
         return ImageGenerationResult(
             image_bytes=img_bytes,
-            file_extension="png",
-            mime_type="image/png",
+            file_extension=ext,
+            mime_type=mime_type,
             width=w,
             height=h,
             provider=self.provider_name,
