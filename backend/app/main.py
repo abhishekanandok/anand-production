@@ -17,6 +17,7 @@ from app.core.exceptions import StudioError
 from app.core.storage import StorageService
 from app.database import DatabaseBackend, MongoDatabase
 from app.providers.registry import ProviderRegistry
+from app.repositories.render_repo import RenderRepository
 from app.repositories.studio_repo import ProjectRepository
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ def create_app(
             await ProjectRepository(resolved_db).sync_provider_configurations(
                 registry.get_all_task_statuses()
             )
+            await RenderRepository(resolved_db).recover_interrupted_jobs()
         except Exception as exc:
             # Allow app startup so /providers/status & clear 503 diagnostics remain accessible
             logger.warning("Startup database initialization skipped/failed: %s", exc)

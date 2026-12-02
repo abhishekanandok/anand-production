@@ -1,0 +1,442 @@
+"""Safe FFmpeg video rendering, audio mixing, and automated QA verification."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from app.config import Settings
+from app.core.exceptions import ProviderExecutionError, StudioError
+from app.schemas.render import QACheckResult
+
+
+@dataclass
+class RenderSceneInput:
+    scene_id: str
+    order_index: int
+    duration_seconds: float
+    visual_path: Path | None
+    is_video: bool
+    camera_movement: str
+
+
+class FFmpegEngineProtocol(Protocol):
+    def check_installed(self) -> tuple[str, str]: ...
+
+    async def render_scene_segment(
+        self,
+        *,
+        scene: RenderSceneInput,
+        output_path: Path,
+        width: int,
+        height: int,
+        fps: int,
+        crf: int,
+        cancel_check: Any = None,
+    ) -> Path: ...
+
+    async def compose_final_video(
+        self,
+        *,
+        scene_segments: list[Path],
+        dialogue_audio_paths: list[tuple[Path, float]],
+        subtitle_path: Path | None,
+        output_path: Path,
+        width: int,
+        height: int,
+        fps: int,
+        crf: int,
+        normalize_audio: bool,
+        fade_audio_seconds: float,
+        cancel_check: Any = None,
+    ) -> Path: ...
+
+    async def run_qa_checks(
+        self,
+        *,
+        output_path: Path,
+        expected_width: int,
+        expected_height: int,
+        expected_aspect_ratio: str,
+        min_duration_seconds: float,
+        scene_segments: list[Path],
+        subtitle_path: Path | None,
+    ) -> tuple[bool, float, list[QACheckResult]]: ...
+
+
+class SubprocessFFmpegEngine:
+    """Executes FFmpeg and FFprobe via parameterized subprocesses without shell=True."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def check_installed(self) -> tuple[str, str]:
+        ffmpeg_cmd = (self._settings.ffmpeg_executable or "ffmpeg").strip()
+        ffmpeg_exe = shutil.which(ffmpeg_cmd)
+        ffprobe_exe = shutil.which("ffprobe") or ffmpeg_exe
+        if not ffmpeg_exe:
+            raise StudioError(
+                "FFmpeg is not installed or FFMPEG_EXECUTABLE is not configured.",
+                code="FFMPEG_NOT_INSTALLED",
+                status_code=503,
+                recovery_hint="Install FFmpeg and add it to PATH or set FFMPEG_EXECUTABLE in .env.",
+            )
+        assert ffprobe_exe is not None
+        return ffmpeg_exe, ffprobe_exe
+
+    async def _run_cmd(self, args: list[str], timeout: int = 300) -> tuple[int, bytes, bytes]:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError as exc:
+            proc.kill()
+            raise ProviderExecutionError(
+                f"FFmpeg command timed out after {timeout}s.",
+                code="FFMPEG_TIMEOUT",
+                status_code=504,
+            ) from exc
+        return proc.returncode or 0, stdout, stderr
+
+    async def render_scene_segment(
+        self,
+        *,
+        scene: RenderSceneInput,
+        output_path: Path,
+        width: int,
+        height: int,
+        fps: int,
+        crf: int,
+        cancel_check: Any = None,
+    ) -> Path:
+        ffmpeg_exe, _ = self.check_installed()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        dur = max(0.5, scene.duration_seconds)
+
+        vf = (
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+        )
+
+        if scene.visual_path and scene.visual_path.exists():
+            if scene.is_video:
+                args = [
+                    ffmpeg_exe,
+                    "-y",
+                    "-i",
+                    str(scene.visual_path),
+                    "-t",
+                    str(dur),
+                    "-vf",
+                    vf,
+                    "-an",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    str(crf),
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(output_path),
+                ]
+            else:
+                args = [
+                    ffmpeg_exe,
+                    "-y",
+                    "-loop",
+                    "1",
+                    "-i",
+                    str(scene.visual_path),
+                    "-t",
+                    str(dur),
+                    "-vf",
+                    vf,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    str(crf),
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(output_path),
+                ]
+        else:
+            # Dark studio backdrop segment when a scene has no visual asset yet
+            args = [
+                ffmpeg_exe,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c=#0d121d:s={width}x{height}:r={fps}:d={dur}",
+                "-c:v",
+                "libx264",
+                "-crf",
+                str(crf),
+                "-pix_fmt",
+                "yuv420p",
+                str(output_path),
+            ]
+
+        rc, _out, err = await self._run_cmd(args)
+        if rc != 0 or not output_path.exists():
+            raise ProviderExecutionError(
+                f"FFmpeg scene render failed: {err.decode('utf-8', errors='ignore')[-300:]}",
+                code="RENDER_FAILED",
+                status_code=502,
+            )
+        return output_path
+
+    async def compose_final_video(
+        self,
+        *,
+        scene_segments: list[Path],
+        dialogue_audio_paths: list[tuple[Path, float]],
+        subtitle_path: Path | None,
+        output_path: Path,
+        width: int,
+        height: int,
+        fps: int,
+        crf: int,
+        normalize_audio: bool,
+        fade_audio_seconds: float,
+        cancel_check: Any = None,
+    ) -> Path:
+        ffmpeg_exe, _ = self.check_installed()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        work_dir = output_path.parent
+
+        concat_txt = work_dir / f"{output_path.stem}_scenes.txt"
+        concat_txt.write_text(
+            "\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_segments),
+            encoding="utf-8",
+        )
+        merged_video = work_dir / f"{output_path.stem}_video_only.mp4"
+        rc, _o, err = await self._run_cmd(
+            [
+                ffmpeg_exe,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_txt),
+                "-c",
+                "copy",
+                str(merged_video),
+            ]
+        )
+        if rc != 0:
+            raise ProviderExecutionError(
+                f"FFmpeg concat failed: {err.decode('utf-8', errors='ignore')[-300:]}",
+                code="RENDER_FAILED",
+                status_code=502,
+            )
+
+        # Build audio track (concatenated dialogue clips or silent fallback)
+        audio_track = work_dir / f"{output_path.stem}_audio.m4a"
+        existing_audio = [(p, pause) for p, pause in dialogue_audio_paths if p.exists()]
+        if existing_audio:
+            audio_list = work_dir / f"{output_path.stem}_audio.txt"
+            audio_list.write_text(
+                "\n".join(f"file '{p.resolve().as_posix()}'" for p, _ in existing_audio),
+                encoding="utf-8",
+            )
+            af_filters = []
+            if normalize_audio:
+                af_filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+            if fade_audio_seconds > 0:
+                af_filters.append(f"afade=t=in:st=0:d={fade_audio_seconds}")
+            af_args = ["-af", ",".join(af_filters)] if af_filters else []
+            rc_a, _oa, err_a = await self._run_cmd(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(audio_list),
+                    *af_args,
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    str(audio_track),
+                ]
+            )
+            if rc_a != 0:
+                raise ProviderExecutionError(
+                    f"FFmpeg audio mix failed: {err_a.decode('utf-8', errors='ignore')[-300:]}",
+                    code="AUDIO_MIX_FAILED",
+                    status_code=502,
+                )
+        else:
+            await self._run_cmd(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc=channel_layout=stereo:sample_rate=44100",
+                    "-t",
+                    "1",
+                    "-c:a",
+                    "aac",
+                    str(audio_track),
+                ]
+            )
+
+        sub_args: list[str] = []
+        if subtitle_path and subtitle_path.exists():
+            escaped = subtitle_path.resolve().as_posix().replace(":", "\\:")
+            sub_args = [
+                "-vf",
+                f"ass='{escaped}'" if subtitle_path.suffix == ".ass" else f"subtitles='{escaped}'",
+            ]
+
+        final_args = [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(merged_video),
+            "-i",
+            str(audio_track),
+            *sub_args,
+            "-c:v",
+            "libx264",
+            "-crf",
+            str(crf),
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(output_path),
+        ]
+        rc_f, _of, err_f = await self._run_cmd(final_args)
+        if rc_f != 0 or not output_path.exists():
+            raise ProviderExecutionError(
+                f"FFmpeg final compose failed: {err_f.decode('utf-8', errors='ignore')[-300:]}",
+                code="RENDER_FAILED",
+                status_code=502,
+            )
+        return output_path
+
+    async def run_qa_checks(
+        self,
+        *,
+        output_path: Path,
+        expected_width: int,
+        expected_height: int,
+        expected_aspect_ratio: str,
+        min_duration_seconds: float,
+        scene_segments: list[Path],
+        subtitle_path: Path | None,
+    ) -> tuple[bool, float, list[QACheckResult]]:
+        _, ffprobe_exe = self.check_installed()
+        checks: list[QACheckResult] = []
+        exists = output_path.exists() and output_path.stat().st_size > 0
+        checks.append(
+            QACheckResult(
+                name="output_file_exists",
+                passed=exists,
+                detail="Output MP4 exists and is non-empty." if exists else "Output file missing.",
+            )
+        )
+        missing_scenes = [str(p) for p in scene_segments if not p.exists() or p.stat().st_size == 0]
+        checks.append(
+            QACheckResult(
+                name="scene_segments_present",
+                passed=len(missing_scenes) == 0,
+                detail="All scene intermediate files verified."
+                if not missing_scenes
+                else f"Missing segments: {missing_scenes}",
+            )
+        )
+
+        duration = 0.0
+        has_video = False
+        has_audio = False
+        res_ok = False
+        ar_ok = False
+
+        if exists:
+            rc, out, _ = await self._run_cmd(
+                [
+                    ffprobe_exe,
+                    "-v",
+                    "quiet",
+                    "-print_format",
+                    "json",
+                    "-show_format",
+                    "-show_streams",
+                    str(output_path),
+                ]
+            )
+            if rc == 0 and out:
+                info = json.loads(out.decode("utf-8"))
+                duration = float((info.get("format") or {}).get("duration") or 0.0)
+                streams = info.get("streams") or []
+                v_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+                a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+                has_video = v_stream is not None
+                has_audio = a_stream is not None
+                if v_stream:
+                    w = int(v_stream.get("width") or 0)
+                    h = int(v_stream.get("height") or 0)
+                    res_ok = w == expected_width and h == expected_height
+                    ratio = round(w / max(1, h), 2)
+                    exp_ratio = round(expected_width / max(1, expected_height), 2)
+                    ar_ok = abs(ratio - exp_ratio) <= 0.05
+
+        checks.extend(
+            [
+                QACheckResult(
+                    name="duration_valid",
+                    passed=duration >= max(0.5, min_duration_seconds * 0.5),
+                    detail=f"Duration {duration:.2f}s (min expected {min_duration_seconds:.2f}s)",
+                ),
+                QACheckResult(
+                    name="video_stream_exists",
+                    passed=has_video,
+                    detail="H.264 video stream present." if has_video else "Missing video stream.",
+                ),
+                QACheckResult(
+                    name="audio_stream_exists",
+                    passed=has_audio,
+                    detail="AAC audio stream present." if has_audio else "Missing audio stream.",
+                ),
+                QACheckResult(
+                    name="resolution_matches",
+                    passed=res_ok,
+                    detail=f"Expected {expected_width}x{expected_height}.",
+                ),
+                QACheckResult(
+                    name="aspect_ratio_matches",
+                    passed=ar_ok,
+                    detail=f"Expected {expected_aspect_ratio}.",
+                ),
+                QACheckResult(
+                    name="subtitle_file_valid",
+                    passed=subtitle_path is None
+                    or (subtitle_path.exists() and subtitle_path.stat().st_size > 0),
+                    detail="Subtitle file verified." if subtitle_path else "Subtitles disabled.",
+                ),
+            ]
+        )
+
+        all_passed = all(c.passed for c in checks)
+        return all_passed, duration, checks

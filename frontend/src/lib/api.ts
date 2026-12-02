@@ -5,6 +5,7 @@ import type {
   CharacterCreatePayload,
   CharacterItem,
   DialogueItem,
+  ExportItem,
   GlobalCostSummary,
   HinglishScriptStyle,
   MemeAsset,
@@ -16,6 +17,7 @@ import type {
   ProjectUpdatePayload,
   ProviderCapabilityItem,
   ProvidersStatusResponse,
+  RenderJobItem,
   ResearchDocument,
   SceneItem,
   SceneVisualType,
@@ -517,6 +519,42 @@ export const studioApi = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+
+  // Phase 8: FFmpeg Video Rendering & Exports
+  startRender: (
+    projectId: string,
+    payload: {
+      quality?: "draft" | "standard" | "high";
+      resolution?: string;
+      fps?: number;
+      normalize_audio?: boolean;
+      duck_background_music?: boolean;
+      subtitle_config?: {
+        enabled: boolean;
+        format: "ass" | "srt";
+        position: "bottom" | "top" | "center";
+        show_speaker_labels: boolean;
+        use_speaker_colors: boolean;
+      };
+    } = {}
+  ) =>
+    request<RenderJobItem>(`/projects/${projectId}/render`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listProjectRenders: (projectId: string) =>
+    request<{ jobs: RenderJobItem[]; exports: ExportItem[] }>(
+      `/projects/${projectId}/renders`
+    ),
+
+  getRenderJob: (jobId: string) => request<RenderJobItem>(`/jobs/${jobId}`),
+
+  cancelRenderJob: (jobId: string) =>
+    request<RenderJobItem>(`/jobs/${jobId}/cancel`, { method: "POST" }),
+
+  resumeRenderJob: (jobId: string) =>
+    request<RenderJobItem>(`/jobs/${jobId}/resume`, { method: "POST" }),
 };
 
 export function formatDuration(seconds: number): string {

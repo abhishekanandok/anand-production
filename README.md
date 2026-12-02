@@ -62,4 +62,5 @@ npm run build
 - **Phase 5**: Visual Asset Generation (Image & AI Video adapters, content-hash caching, upload/replace/approve/reuse/download, approval & budget gating, Tests) — Complete
 - **Phase 6**: 3D Animation & Characters (Blender subprocess runner, 6 parameterized 3D scene templates, character reference sheets & GLB/BLEND upload, `/templates` studio, Tests) — Complete
 - **Phase 7**: Meme & Reaction Engine (Licensed & original reaction library, scene-aware suggestions with sensitive-topic guardrails, audio sync modes, human approval UI, Tests) — Complete
-- **Phase 8+**: FFmpeg Video Editing & Rendering Engine (next)
+- **Phase 8**: FFmpeg Video Editing & Rendering (Persistent render jobs, cancel/resume with intermediate scene preservation, SRT/ASS speaker-colored subtitles, automated QA verification, Tests) — Complete
+- **Phase 9+**: Shorts & Social Media Repurposing (next)

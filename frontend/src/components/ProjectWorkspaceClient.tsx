@@ -18,6 +18,7 @@ import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api"
 import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { MemesPanel } from "@/components/MemesPanel";
+import { RenderPanel } from "@/components/RenderPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
@@ -237,6 +238,8 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         />
       ) : activeTab === "audio" ? (
         <AudioDialoguePanel projectId={project.id} />
+      ) : activeTab === "render" ? (
+        <RenderPanel projectId={project.id} />
       ) : activeTab === "overview" ? (
         <div className="space-y-6">
           {editing ? (

@@ -677,3 +677,51 @@ export interface MemePlacement {
   created_at: string;
   updated_at: string;
 }
+
+export interface QACheckResult {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ExportItem {
+  id: string;
+  project_id: string;
+  render_job_id: string;
+  export_type: string;
+  file_path: string;
+  file_url: string;
+  subtitle_srt_path: string | null;
+  subtitle_ass_path: string | null;
+  subtitle_srt_url: string | null;
+  subtitle_ass_url: string | null;
+  resolution: string;
+  aspect_ratio: string;
+  duration_seconds: number;
+  file_size_bytes: number;
+  qa_passed: boolean;
+  qa_checks: QACheckResult[];
+  created_at: string;
+}
+
+export interface RenderJobItem {
+  id: string;
+  project_id: string;
+  job_type: string;
+  status: string;
+  progress: number;
+  current_stage: string;
+  resolution: string;
+  aspect_ratio: string;
+  fps: number;
+  quality: "draft" | "standard" | "high";
+  intermediate_scene_paths: string[];
+  logs: string[];
+  error_message: string | null;
+  export_id: string | null;
+  export: ExportItem | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

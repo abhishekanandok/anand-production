@@ -27,6 +27,7 @@ from app.providers.registry import ProviderRegistry
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.meme_repo import MemeRepository
+from app.repositories.render_repo import RenderRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
@@ -80,6 +81,11 @@ from app.schemas.provider import (
     ProvidersCapabilitiesResponse,
     ProvidersStatusResponse,
 )
+from app.schemas.render import (
+    ProjectRendersResponse,
+    RenderJobResponse,
+    RenderRequest,
+)
 from app.schemas.research import (
     ResearchDocumentResponse,
     ResearchGenerateRequest,
@@ -107,6 +113,7 @@ from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.meme_service import MemeService
 from app.services.project_service import CostService, ProjectService
+from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
 from app.services.storyboard_service import StoryboardService
 
@@ -267,6 +274,25 @@ def get_meme_service(
     )
 
 
+def get_render_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+) -> RenderService:
+    return RenderService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        asset_repo=AssetRepository(db),
+        render_repo=RenderRepository(db),
+        ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
@@ -277,6 +303,7 @@ StoryboardServiceDep = Annotated[StoryboardService, Depends(get_storyboard_servi
 AssetServiceDep = Annotated[AssetService, Depends(get_asset_service)]
 Blender3DServiceDep = Annotated[Blender3DService, Depends(get_blender_3d_service)]
 MemeServiceDep = Annotated[MemeService, Depends(get_meme_service)]
+RenderServiceDep = Annotated[RenderService, Depends(get_render_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -1152,3 +1179,59 @@ async def approve_meme_placement(
 async def delete_meme_placement(placement_id: str, service: MemeServiceDep) -> Response:
     await service.delete_placement(placement_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Phase 8: FFmpeg Video Rendering, Subtitles & QA ---
+
+
+@router.post(
+    "/projects/{project_id}/render",
+    response_model=RenderJobResponse,
+    tags=["rendering"],
+)
+async def start_project_render(
+    project_id: str,
+    service: RenderServiceDep,
+    payload: RenderRequest | None = None,
+) -> RenderJobResponse:
+    return await service.start_render(project_id, payload or RenderRequest())
+
+
+@router.get(
+    "/projects/{project_id}/renders",
+    response_model=ProjectRendersResponse,
+    tags=["rendering"],
+)
+async def list_project_renders(
+    project_id: str, service: RenderServiceDep
+) -> ProjectRendersResponse:
+    return await service.list_project_renders(project_id)
+
+
+@router.get("/jobs/{job_id}", response_model=RenderJobResponse, tags=["rendering"])
+async def get_render_job(job_id: str, service: RenderServiceDep) -> RenderJobResponse:
+    return await service.get_job(job_id)
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=RenderJobResponse, tags=["rendering"])
+async def cancel_render_job(job_id: str, service: RenderServiceDep) -> RenderJobResponse:
+    return await service.cancel_job(job_id)
+
+
+@router.post("/jobs/{job_id}/resume", response_model=RenderJobResponse, tags=["rendering"])
+async def resume_render_job(
+    job_id: str,
+    service: RenderServiceDep,
+    run_synchronously: bool = Query(default=False),
+) -> RenderJobResponse:
+    return await service.resume_job(job_id, run_synchronously=run_synchronously)
+
+
+@router.get("/exports/{export_id}/download", tags=["rendering"])
+async def download_export(
+    export_id: str,
+    service: RenderServiceDep,
+    kind: str = Query(default="video", pattern="^(video|srt|ass)$"),
+) -> FileResponse:
+    path, media_type, filename = await service.get_export_file(export_id, kind)
+    return FileResponse(path, media_type=media_type, filename=filename)
