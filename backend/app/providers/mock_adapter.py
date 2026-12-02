@@ -79,6 +79,32 @@ class MockTextAdapter:
                     }
                 ],
             }
+        elif "DialogueConversion" in schema_name:
+            payload = {
+                "dialogues": [
+                    {
+                        "section_id": "hook",
+                        "speaker_key": "narrator",
+                        "text": "Imagine karo ek aisi jagah jahan se light bhi escape nahi kar sakti.",
+                        "emotion": "mysterious",
+                        "pause_after_ms": 400,
+                    },
+                    {
+                        "section_id": "discovery",
+                        "speaker_key": "scientist_female",
+                        "text": "Lekin black hole ke andar actually hota kya hai?",
+                        "emotion": "curious",
+                        "pause_after_ms": 350,
+                    },
+                    {
+                        "section_id": "discovery",
+                        "speaker_key": "scientist_male",
+                        "text": "Iska jawab samajhne ke liye humein gravity ko samajhna hoga.",
+                        "emotion": "explaining",
+                        "pause_after_ms": 450,
+                    },
+                ]
+            }
         elif "SectionTransform" in schema_name:
             payload = {
                 "title": "Updated Section",

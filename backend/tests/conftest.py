@@ -52,7 +52,10 @@ class InMemoryAsyncCursor:
         self._idx = 0
 
     def sort(self, field: str, direction: int = 1) -> InMemoryAsyncCursor:
-        self._docs.sort(key=lambda d: d.get(field) or "", reverse=(direction < 0))
+        self._docs.sort(
+            key=lambda d: (d.get(field) is None, d.get(field) if d.get(field) is not None else 0),
+            reverse=(direction < 0),
+        )
         return self
 
     def __aiter__(self) -> InMemoryAsyncCursor:

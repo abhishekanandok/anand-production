@@ -376,3 +376,119 @@ export interface ScriptDocument {
   created_at: string;
   updated_at: string;
 }
+
+export type GenderPresentation = "male" | "female" | "non_binary" | "unspecified";
+
+export interface VoiceSettings {
+  speed: number;
+  pitch: number;
+  stability: number;
+  similarity_boost: number;
+  style: number;
+}
+
+export interface CharacterItem {
+  id: string;
+  project_id: string | null;
+  speaker_key: string;
+  name: string;
+  role: string;
+  description: string;
+  gender_presentation: GenderPresentation;
+  age_range: string;
+  personality: string;
+  language: string;
+  voice_id: string | null;
+  voice_provider: string | null;
+  voice_model: string | null;
+  voice_settings: VoiceSettings;
+  visual_reference: string;
+  consistency_instructions: string;
+  is_reusable: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CharacterCreatePayload {
+  speaker_key: string;
+  name: string;
+  role: string;
+  description?: string;
+  gender_presentation: GenderPresentation;
+  age_range?: string;
+  personality?: string;
+  language: string;
+  voice_id?: string | null;
+  voice_provider?: string | null;
+  voice_model?: string | null;
+  voice_settings?: VoiceSettings;
+  visual_reference?: string;
+  consistency_instructions?: string;
+  is_reusable?: boolean;
+}
+
+export interface VoiceProfile {
+  voice_id: string;
+  name: string;
+  provider: string;
+  gender: string;
+  languages: string[];
+  supports_emotion: boolean;
+  supports_speed: boolean;
+  supports_pitch: boolean;
+  sample_description: string;
+}
+
+export interface VoiceListResponse {
+  provider: string;
+  api_key_configured: boolean;
+  voices: VoiceProfile[];
+}
+
+export interface VoicePreviewResponse {
+  provider: string;
+  voice_id: string;
+  mime_type: string;
+  duration_seconds: number;
+  audio_base64: string;
+  warnings: string[];
+}
+
+export interface DialogueItem {
+  id: string;
+  project_id: string;
+  script_id: string | null;
+  section_id: string;
+  order_index: number;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_key: string;
+  text: string;
+  emotion: string;
+  pause_after_ms: number;
+  delivery_notes: string;
+  voice_id: string | null;
+  voice_provider: string | null;
+  voice_model: string | null;
+  audio_file_path: string | null;
+  audio_url: string | null;
+  duration_seconds: number | null;
+  audio_status: string;
+  last_error: string | null;
+  cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BatchAudioGenerationResponse {
+  project_id: string;
+  succeeded: number;
+  failed: number;
+  results: {
+    dialogue_id: string;
+    status: string;
+    audio_url: string | null;
+    duration_seconds: number | null;
+    error: string | null;
+  }[];
+}

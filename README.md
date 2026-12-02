@@ -57,4 +57,5 @@ npm run build
 - **Phase 0**: Repository assessment & architecture plan — Complete
 - **Phase 1**: Application foundation (Dashboard, Project CRUD, Cloud MongoDB persistence, Provider Registry, System Tool Readiness, Tests) — Complete
 - **Phase 2**: Research & Script Generation (Gemini & OpenAI adapters, retry/backoff & explicit fallback, grounded research & approval gate, Hinglish/Hindi/English script generation, section-wise editor & version history, Tests) — Complete
-- **Phase 3+**: Multi-Character Storytelling & Multiple Voices (next)
+- **Phase 3**: Multi-Character Storytelling & Multiple Voices (Reusable characters, multi-speaker structured dialogues, ElevenLabs/OpenAI TTS/Google TTS/Mock voice adapters, per-dialogue synthesis & previews, Tests) — Complete
+- **Phase 4+**: Storyboard & Scene Planning (next)

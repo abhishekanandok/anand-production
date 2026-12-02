@@ -4,16 +4,34 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi.responses import FileResponse
 
 from app.config import Settings
-from app.core.exceptions import DatabaseUnavailableError
-from app.core.storage import StorageService
+from app.core.exceptions import DatabaseUnavailableError, NotFoundError
+from app.core.storage import StorageService, sanitize_filename
 from app.database import DatabaseBackend
 from app.providers.executor import ProviderExecutor
 from app.providers.registry import ProviderRegistry
+from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.schemas.character_dialogue import (
+    BatchAudioGenerationResponse,
+    CharacterCreate,
+    CharacterListResponse,
+    CharacterResponse,
+    CharacterUpdate,
+    DialogueCreate,
+    DialogueListResponse,
+    DialogueReorderRequest,
+    DialogueResponse,
+    DialoguesFromScriptRequest,
+    DialogueUpdate,
+    VoiceListResponse,
+    VoicePreviewRequest,
+    VoicePreviewResponse,
+)
 from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
 from app.schemas.project import (
     ProjectCreate,
@@ -37,6 +55,7 @@ from app.schemas.script import (
     ScriptVersionListResponse,
     SectionTransformRequest,
 )
+from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.project_service import CostService, ProjectService
 from app.services.research_script_service import ResearchScriptService
 
@@ -91,9 +110,36 @@ def get_research_script_service(
     )
 
 
+def get_character_dialogue_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> CharacterDialogueService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    voice_factory = getattr(request.app.state, "voice_adapter_factory", None)
+    return CharacterDialogueService(
+        settings=settings,
+        storage=storage,
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+        voice_adapter_factory=voice_factory,
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
+CharacterDialogueServiceDep = Annotated[
+    CharacterDialogueService, Depends(get_character_dialogue_service)
+]
 
 
 @router.get("/health", tags=["system"])
@@ -323,3 +369,224 @@ async def approve_script(
     project_id: str, service: ResearchScriptServiceDep
 ) -> ScriptDocumentResponse:
     return await service.approve_script(project_id)
+
+
+# --- Phase 3: Characters, Voices & Multi-Speaker Dialogues ---
+
+
+@router.post(
+    "/projects/{project_id}/characters",
+    response_model=CharacterResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["characters"],
+)
+async def create_project_character(
+    project_id: str,
+    payload: CharacterCreate,
+    service: CharacterDialogueServiceDep,
+) -> CharacterResponse:
+    return await service.create_project_character(project_id, payload)
+
+
+@router.get(
+    "/projects/{project_id}/characters",
+    response_model=CharacterListResponse,
+    tags=["characters"],
+)
+async def list_project_characters(
+    project_id: str, service: CharacterDialogueServiceDep
+) -> CharacterListResponse:
+    return await service.list_project_characters(project_id)
+
+
+@router.get(
+    "/characters",
+    response_model=CharacterListResponse,
+    tags=["characters"],
+)
+async def list_reusable_characters(
+    service: CharacterDialogueServiceDep,
+) -> CharacterListResponse:
+    return await service.list_reusable_characters()
+
+
+@router.post(
+    "/characters",
+    response_model=CharacterResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["characters"],
+)
+async def create_reusable_character(
+    payload: CharacterCreate,
+    service: CharacterDialogueServiceDep,
+) -> CharacterResponse:
+    return await service.create_reusable_character(payload)
+
+
+@router.post(
+    "/projects/{project_id}/characters/import/{character_id}",
+    response_model=CharacterResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["characters"],
+)
+async def import_character_to_project(
+    project_id: str,
+    character_id: str,
+    service: CharacterDialogueServiceDep,
+) -> CharacterResponse:
+    return await service.import_character_to_project(project_id, character_id)
+
+
+@router.put(
+    "/characters/{character_id}",
+    response_model=CharacterResponse,
+    tags=["characters"],
+)
+async def update_character(
+    character_id: str,
+    payload: CharacterUpdate,
+    service: CharacterDialogueServiceDep,
+) -> CharacterResponse:
+    return await service.update_character(character_id, payload)
+
+
+@router.delete(
+    "/characters/{character_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["characters"],
+)
+async def delete_character(character_id: str, service: CharacterDialogueServiceDep) -> Response:
+    await service.delete_character(character_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/voices", response_model=VoiceListResponse, tags=["voices"])
+async def list_voices(
+    service: CharacterDialogueServiceDep,
+    provider: str | None = Query(default=None),
+    language: str | None = Query(default=None),
+) -> VoiceListResponse:
+    return await service.list_voices(provider=provider, language=language)
+
+
+@router.post("/voices/preview", response_model=VoicePreviewResponse, tags=["voices"])
+async def preview_voice(
+    payload: VoicePreviewRequest,
+    service: CharacterDialogueServiceDep,
+) -> VoicePreviewResponse:
+    return await service.preview_voice(payload)
+
+
+@router.post(
+    "/projects/{project_id}/dialogues/from-script",
+    response_model=DialogueListResponse,
+    tags=["dialogues"],
+)
+async def convert_script_to_dialogues(
+    project_id: str,
+    service: CharacterDialogueServiceDep,
+    payload: DialoguesFromScriptRequest | None = None,
+) -> DialogueListResponse:
+    return await service.convert_script_to_dialogues(
+        project_id, payload or DialoguesFromScriptRequest()
+    )
+
+
+@router.get(
+    "/projects/{project_id}/dialogues",
+    response_model=DialogueListResponse,
+    tags=["dialogues"],
+)
+async def list_dialogues(
+    project_id: str, service: CharacterDialogueServiceDep
+) -> DialogueListResponse:
+    return await service.list_dialogues(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/dialogues",
+    response_model=DialogueResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["dialogues"],
+)
+async def create_dialogue(
+    project_id: str,
+    payload: DialogueCreate,
+    service: CharacterDialogueServiceDep,
+) -> DialogueResponse:
+    return await service.create_dialogue(project_id, payload)
+
+
+@router.put(
+    "/projects/{project_id}/dialogues/reorder",
+    response_model=DialogueListResponse,
+    tags=["dialogues"],
+)
+async def reorder_dialogues(
+    project_id: str,
+    payload: DialogueReorderRequest,
+    service: CharacterDialogueServiceDep,
+) -> DialogueListResponse:
+    return await service.reorder_dialogues(project_id, payload)
+
+
+@router.put(
+    "/dialogues/{dialogue_id}",
+    response_model=DialogueResponse,
+    tags=["dialogues"],
+)
+async def update_dialogue(
+    dialogue_id: str,
+    payload: DialogueUpdate,
+    service: CharacterDialogueServiceDep,
+) -> DialogueResponse:
+    return await service.update_dialogue(dialogue_id, payload)
+
+
+@router.delete(
+    "/dialogues/{dialogue_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["dialogues"],
+)
+async def delete_dialogue(dialogue_id: str, service: CharacterDialogueServiceDep) -> Response:
+    await service.delete_dialogue(dialogue_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/dialogues/{dialogue_id}/generate-audio",
+    response_model=DialogueResponse,
+    tags=["voices"],
+)
+async def generate_dialogue_audio(
+    dialogue_id: str, service: CharacterDialogueServiceDep
+) -> DialogueResponse:
+    return await service.generate_dialogue_audio(dialogue_id)
+
+
+@router.post(
+    "/projects/{project_id}/dialogues/generate-audio",
+    response_model=BatchAudioGenerationResponse,
+    tags=["voices"],
+)
+async def generate_all_dialogue_audio(
+    project_id: str,
+    service: CharacterDialogueServiceDep,
+    only_pending: bool = Query(default=True),
+) -> BatchAudioGenerationResponse:
+    return await service.generate_all_project_audio(project_id, only_pending=only_pending)
+
+
+@router.get("/audio/files/{project_id}/{filename}", tags=["voices"])
+async def serve_audio_file(
+    project_id: str,
+    filename: str,
+    storage: StorageDep,
+) -> FileResponse:
+    safe_pid = sanitize_filename(project_id)
+    safe_file = sanitize_filename(filename)
+    path = storage.resolve_within_root("projects", safe_pid, "audio", safe_file)
+    if not path.exists() or not path.is_file():
+        raise NotFoundError("AudioFile", filename)
+    media_type = "audio/wav" if safe_file.endswith(".wav") else "audio/mpeg"
+    return FileResponse(path, media_type=media_type, filename=safe_file)

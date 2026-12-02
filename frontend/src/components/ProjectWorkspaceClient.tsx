@@ -15,6 +15,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api";
+import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
+import { CharactersPanel } from "@/components/CharactersPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import type { ProjectDetail } from "@/types/studio";
@@ -204,6 +206,10 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
             void studioApi.getProject(project.id).then(setProject).catch(() => {});
           }}
         />
+      ) : activeTab === "characters" ? (
+        <CharactersPanel projectId={project.id} language={project.language} />
+      ) : activeTab === "audio" ? (
+        <AudioDialoguePanel projectId={project.id} />
       ) : activeTab === "overview" ? (
         <div className="space-y-6">
           {editing ? (

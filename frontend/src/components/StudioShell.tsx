@@ -25,8 +25,8 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/characters", label: "Characters", icon: Users, badge: "P3" },
-  { href: "/voices", label: "Voice Library", icon: Mic, badge: "P3" },
+  { href: "/characters", label: "Characters", icon: Users },
+  { href: "/voices", label: "Voice Library", icon: Mic },
   { href: "/assets", label: "Asset Library", icon: Film, badge: "P5" },
   { href: "/templates", label: "3D Templates", icon: Layers, badge: "P6" },
   { href: "/settings", label: "Settings", icon: Settings },

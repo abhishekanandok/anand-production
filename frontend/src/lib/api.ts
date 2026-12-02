@@ -1,5 +1,9 @@
 import type {
   ApiErrorEnvelope,
+  BatchAudioGenerationResponse,
+  CharacterCreatePayload,
+  CharacterItem,
+  DialogueItem,
   GlobalCostSummary,
   HinglishScriptStyle,
   ProjectCreatePayload,
@@ -14,10 +18,20 @@ import type {
   ScriptVersion,
   SectionTransformAction,
   SourceItem,
+  VoiceListResponse,
+  VoicePreviewResponse,
 } from "@/types/studio";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api/v1";
+
+export const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
+
+export function resolveBackendUrl(path: string | null): string | undefined {
+  if (!path) return undefined;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  return `${BACKEND_ORIGIN}${path}`;
+}
 
 export class ApiClientError extends Error {
   code: string;
@@ -201,6 +215,123 @@ export const studioApi = {
     request<ScriptDocument>(`/projects/${projectId}/script/approve`, {
       method: "POST",
     }),
+
+  // Phase 3: Characters, Voices & Dialogues
+  listProjectCharacters: (projectId: string) =>
+    request<{ items: CharacterItem[]; total: number }>(
+      `/projects/${projectId}/characters`
+    ),
+
+  createProjectCharacter: (projectId: string, payload: CharacterCreatePayload) =>
+    request<CharacterItem>(`/projects/${projectId}/characters`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listReusableCharacters: () =>
+    request<{ items: CharacterItem[]; total: number }>("/characters"),
+
+  createReusableCharacter: (payload: CharacterCreatePayload) =>
+    request<CharacterItem>("/characters", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  importCharacterToProject: (projectId: string, characterId: string) =>
+    request<CharacterItem>(`/projects/${projectId}/characters/import/${characterId}`, {
+      method: "POST",
+    }),
+
+  updateCharacter: (characterId: string, payload: Partial<CharacterCreatePayload>) =>
+    request<CharacterItem>(`/characters/${characterId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCharacter: (characterId: string) =>
+    request<void>(`/characters/${characterId}`, { method: "DELETE" }),
+
+  listVoices: (provider?: string, language?: string) => {
+    const params = new URLSearchParams();
+    if (provider) params.set("provider", provider);
+    if (language) params.set("language", language);
+    const qs = params.toString();
+    return request<VoiceListResponse>(`/voices${qs ? `?${qs}` : ""}`);
+  },
+
+  previewVoice: (payload: {
+    provider: string;
+    voice_id: string;
+    text?: string;
+    language?: string;
+  }) =>
+    request<VoicePreviewResponse>("/voices/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  convertScriptToDialogues: (projectId: string) =>
+    request<{ items: DialogueItem[]; total: number }>(
+      `/projects/${projectId}/dialogues/from-script`,
+      { method: "POST", body: JSON.stringify({}) }
+    ),
+
+  listDialogues: (projectId: string) =>
+    request<{ items: DialogueItem[]; total: number }>(
+      `/projects/${projectId}/dialogues`
+    ),
+
+  createDialogue: (
+    projectId: string,
+    payload: {
+      section_id: string;
+      speaker_id: string;
+      text: string;
+      emotion?: string;
+      pause_after_ms?: number;
+    }
+  ) =>
+    request<DialogueItem>(`/projects/${projectId}/dialogues`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateDialogue: (
+    dialogueId: string,
+    payload: {
+      speaker_id?: string;
+      text?: string;
+      emotion?: string;
+      pause_after_ms?: number;
+    }
+  ) =>
+    request<DialogueItem>(`/dialogues/${dialogueId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  reorderDialogues: (projectId: string, dialogueIds: string[]) =>
+    request<{ items: DialogueItem[]; total: number }>(
+      `/projects/${projectId}/dialogues/reorder`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ dialogue_ids: dialogueIds }),
+      }
+    ),
+
+  deleteDialogue: (dialogueId: string) =>
+    request<void>(`/dialogues/${dialogueId}`, { method: "DELETE" }),
+
+  generateDialogueAudio: (dialogueId: string) =>
+    request<DialogueItem>(`/dialogues/${dialogueId}/generate-audio`, {
+      method: "POST",
+    }),
+
+  generateAllDialogueAudio: (projectId: string) =>
+    request<BatchAudioGenerationResponse>(
+      `/projects/${projectId}/dialogues/generate-audio`,
+      { method: "POST" }
+    ),
 };
 
 export function formatDuration(seconds: number): string {
