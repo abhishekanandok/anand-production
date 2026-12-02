@@ -60,4 +60,6 @@ npm run build
 - **Phase 3**: Multi-Character Storytelling & Multiple Voices (Reusable characters, multi-speaker structured dialogues, ElevenLabs/OpenAI TTS/Google TTS/Mock voice adapters, per-dialogue synthesis & previews, Tests) — Complete
 - **Phase 4**: Storyboard & Scene Planning (Script-to-scene planning across 9 visual types, camera/lighting/audio metadata, scene locking, reordering, single-scene regeneration, proportional visual timeline, Tests) — Complete
 - **Phase 5**: Visual Asset Generation (Image & AI Video adapters, content-hash caching, upload/replace/approve/reuse/download, approval & budget gating, Tests) — Complete
-- **Phase 6+**: Blender 3D Animation & Characters (next)
+- **Phase 6**: 3D Animation & Characters (Blender subprocess runner, 6 parameterized 3D scene templates, character reference sheets & GLB/BLEND upload, `/templates` studio, Tests) — Complete
+- **Phase 7**: Meme & Reaction Engine (Licensed & original reaction library, scene-aware suggestions with sensitive-topic guardrails, audio sync modes, human approval UI, Tests) — Complete
+- **Phase 8+**: FFmpeg Video Editing & Rendering Engine (next)

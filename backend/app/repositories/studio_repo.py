@@ -164,6 +164,7 @@ class ProjectRepository:
             await self._db.collection("dialogues").delete_many({"project_id": project_id})
             await self._db.collection("storyboards").delete_many({"project_id": project_id})
             await self._db.collection("scenes").delete_many({"project_id": project_id})
+            await self._db.collection("meme_placements").delete_many({"project_id": project_id})
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to delete project from Cloud MongoDB.",

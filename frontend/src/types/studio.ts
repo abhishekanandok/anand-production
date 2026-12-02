@@ -611,3 +611,69 @@ export interface AssetDetail {
   created_at: string;
   updated_at: string;
 }
+
+export interface TemplateInfo {
+  template_id: string;
+  name: string;
+  category: string;
+  description: string;
+  supported_aspect_ratios: string[];
+  default_parameters: Record<string, string | number | boolean>;
+}
+
+export interface TemplateCatalogResponse {
+  blender_installed: boolean;
+  blender_executable: string | null;
+  templates: TemplateInfo[];
+}
+
+export type MemeCategory =
+  | "Reaction"
+  | "Confusion"
+  | "Shock"
+  | "Comedy"
+  | "Sarcasm"
+  | "Suspense"
+  | "Dramatic"
+  | "Celebration"
+  | "Failure"
+  | "Surprise";
+
+export interface MemeAsset {
+  id: string;
+  name: string;
+  category: MemeCategory;
+  file_path: string;
+  file_url: string;
+  mime_type: string;
+  duration_seconds: number;
+  aspect_ratio: string;
+  tags: string[];
+  has_audio: boolean;
+  license_type: string;
+  source_info: string;
+  usage_restrictions: string;
+  is_original_animation: boolean;
+  reaction_preset: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemePlacement {
+  id: string;
+  project_id: string;
+  scene_id: string;
+  scene_title: string;
+  meme_asset_id: string | null;
+  meme_asset_name: string | null;
+  category: MemeCategory;
+  reaction_preset: string;
+  caption_text: string;
+  rationale: string;
+  start_offset_seconds: number;
+  duration_seconds: number;
+  audio_sync_mode: "duck_narration" | "sfx_overlay" | "insert_pause";
+  approval_status: string;
+  created_at: string;
+  updated_at: string;
+}

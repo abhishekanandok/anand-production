@@ -17,6 +17,7 @@ import {
 import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api";
 import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
+import { MemesPanel } from "@/components/MemesPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
@@ -30,6 +31,7 @@ const WORKSPACE_TABS = [
   { id: "characters", label: "Characters", phase: "Phase 3" },
   { id: "storyboard", label: "Storyboard", phase: "Phase 4" },
   { id: "assets", label: "Visual Assets", phase: "Phase 5" },
+  { id: "memes", label: "Memes", phase: "Phase 7" },
   { id: "audio", label: "Audio", phase: "Phase 3" },
   { id: "timeline", label: "Timeline", phase: "Phase 4" },
   { id: "render", label: "Render", phase: "Phase 8" },
@@ -222,6 +224,17 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         <StoryboardPanel projectId={project.id} mode="timeline" />
       ) : activeTab === "assets" ? (
         <VisualAssetsPanel projectId={project.id} />
+      ) : activeTab === "memes" ? (
+        <MemesPanel
+          projectId={project.id}
+          memeEnabled={project.meme_usage_enabled}
+          onToggleMemeEnabled={(enabled) => {
+            void studioApi
+              .updateProject(project.id, { meme_usage_enabled: enabled })
+              .then(setProject)
+              .catch(() => {});
+          }}
+        />
       ) : activeTab === "audio" ? (
         <AudioDialoguePanel projectId={project.id} />
       ) : activeTab === "overview" ? (

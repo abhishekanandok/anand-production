@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Box,
   Check,
   Download,
   Film,
@@ -118,6 +119,32 @@ export function VisualAssetsPanel({
         created.cache_hit
           ? "Reused cached AI video clip ($0.00)."
           : "Generated AI video clip."
+      );
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleGenerate3D = async (sceneId: string, templateId?: string | null) => {
+    setBusyKey(`3d-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateScene3D(sceneId, {
+        template_id: templateId || undefined,
+      });
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(
+        created.cache_hit
+          ? "Reused cached Blender 3D render ($0.00)."
+          : "Rendered Blender 3D scene."
       );
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -275,6 +302,15 @@ export function VisualAssetsPanel({
                   >
                     <Film className="h-3.5 w-3.5" />
                     Generate AI Video
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey === `3d-${sc.id}`}
+                    onClick={() => void handleGenerate3D(sc.id, sc.blender_template)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-purple-200"
+                  >
+                    <Box className="h-3.5 w-3.5" />
+                    Render 3D Scene
                   </button>
                   <button
                     type="button"

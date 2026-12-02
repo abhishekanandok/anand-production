@@ -26,6 +26,7 @@ from app.providers.executor import ProviderExecutor
 from app.providers.registry import ProviderRegistry
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
+from app.repositories.meme_repo import MemeRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
@@ -35,6 +36,11 @@ from app.schemas.asset import (
     AssetListResponse,
     GenerateVideoRequest,
     GenerateVisualRequest,
+)
+from app.schemas.blender_3d import (
+    CharacterReferenceRequest,
+    Render3DSceneRequest,
+    TemplateCatalogResponse,
 )
 from app.schemas.character_dialogue import (
     BatchAudioGenerationResponse,
@@ -53,6 +59,17 @@ from app.schemas.character_dialogue import (
     VoicePreviewResponse,
 )
 from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
+from app.schemas.meme import (
+    CreateOriginalMemeRequest,
+    MemeAssetListResponse,
+    MemeAssetResponse,
+    MemeCategory,
+    MemeLicenseType,
+    MemePlacementApprovalRequest,
+    MemePlacementListResponse,
+    MemePlacementResponse,
+    MemeSuggestRequest,
+)
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetail,
@@ -86,7 +103,9 @@ from app.schemas.storyboard import (
     StoryboardResponse,
 )
 from app.services.asset_service import AssetService
+from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
+from app.services.meme_service import MemeService
 from app.services.project_service import CostService, ProjectService
 from app.services.research_script_service import ResearchScriptService
 from app.services.storyboard_service import StoryboardService
@@ -206,6 +225,48 @@ def get_asset_service(
     )
 
 
+def get_blender_3d_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+) -> Blender3DService:
+    return Blender3DService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        asset_repo=AssetRepository(db),
+        blender_runner=getattr(request.app.state, "blender_runner", None),
+        image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
+    )
+
+
+def get_meme_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> MemeService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return MemeService(
+        settings=settings,
+        storage=storage,
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        meme_repo=MemeRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
@@ -214,6 +275,8 @@ CharacterDialogueServiceDep = Annotated[
 ]
 StoryboardServiceDep = Annotated[StoryboardService, Depends(get_storyboard_service)]
 AssetServiceDep = Annotated[AssetService, Depends(get_asset_service)]
+Blender3DServiceDep = Annotated[Blender3DService, Depends(get_blender_3d_service)]
+MemeServiceDep = Annotated[MemeService, Depends(get_meme_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -910,3 +973,182 @@ async def serve_asset_file(
 async def download_asset(asset_id: str, service: AssetServiceDep) -> FileResponse:
     path, media_type, filename = await service.get_asset_file_info(asset_id)
     return FileResponse(path, media_type=media_type, filename=filename)
+
+
+# --- Phase 6: 3D Animation & Character References ---
+
+
+@router.get("/templates", response_model=TemplateCatalogResponse, tags=["3d"])
+async def list_3d_templates(service: Blender3DServiceDep) -> TemplateCatalogResponse:
+    return service.list_templates()
+
+
+@router.post(
+    "/scenes/{scene_id}/generate-3d",
+    response_model=AssetDetailResponse,
+    tags=["3d"],
+)
+async def generate_scene_3d(
+    scene_id: str,
+    service: Blender3DServiceDep,
+    payload: Render3DSceneRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.render_scene_3d(scene_id, payload or Render3DSceneRequest())
+
+
+@router.post(
+    "/characters/{character_id}/generate-reference",
+    response_model=AssetDetailResponse,
+    tags=["3d", "characters"],
+)
+async def generate_character_reference(
+    character_id: str,
+    service: Blender3DServiceDep,
+    payload: CharacterReferenceRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.generate_character_reference(
+        character_id, payload or CharacterReferenceRequest()
+    )
+
+
+@router.post(
+    "/characters/{character_id}/upload-3d-model",
+    response_model=CharacterResponse,
+    tags=["3d", "characters"],
+)
+async def upload_character_3d_model(
+    character_id: str,
+    service: Blender3DServiceDep,
+    file: Annotated[UploadFile, File(...)],
+) -> CharacterResponse:
+    content = await file.read()
+    return await service.attach_character_3d_model(
+        character_id=character_id,
+        filename=file.filename or "character.glb",
+        content=content,
+    )
+
+
+# --- Phase 7: Meme & Reaction Engine ---
+
+
+@router.get("/memes", response_model=MemeAssetListResponse, tags=["memes"])
+async def list_memes(
+    service: MemeServiceDep,
+    category: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
+) -> MemeAssetListResponse:
+    return await service.list_meme_assets(category=category, tag=tag)
+
+
+@router.post(
+    "/memes/original",
+    response_model=MemeAssetResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["memes"],
+)
+async def create_original_meme(
+    payload: CreateOriginalMemeRequest,
+    service: MemeServiceDep,
+) -> MemeAssetResponse:
+    return await service.create_original_reaction(payload)
+
+
+@router.post(
+    "/memes/upload",
+    response_model=MemeAssetResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["memes"],
+)
+async def upload_meme_asset(
+    service: MemeServiceDep,
+    file: Annotated[UploadFile, File(...)],
+    name: Annotated[str, Form(...)],
+    category: Annotated[MemeCategory, Form()] = MemeCategory.REACTION,
+    duration_seconds: Annotated[float, Form()] = 2.5,
+    aspect_ratio: Annotated[str, Form()] = "16:9",
+    tags: Annotated[str, Form()] = "",
+    has_audio: Annotated[bool, Form()] = False,
+    license_type: Annotated[MemeLicenseType, Form()] = MemeLicenseType.USER_OWNED,
+    source_info: Annotated[str, Form()] = "",
+    usage_restrictions: Annotated[str, Form()] = "",
+) -> MemeAssetResponse:
+    content = await file.read()
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+    return await service.upload_meme_asset(
+        name=name,
+        category=category,
+        duration_seconds=duration_seconds,
+        aspect_ratio=aspect_ratio,
+        tags=tag_list,
+        has_audio=has_audio,
+        license_type=license_type,
+        source_info=source_info,
+        usage_restrictions=usage_restrictions,
+        filename=file.filename or "meme.png",
+        content=content,
+    )
+
+
+@router.delete(
+    "/memes/{meme_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["memes"],
+)
+async def delete_meme_asset(meme_id: str, service: MemeServiceDep) -> Response:
+    await service.delete_meme_asset(meme_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/memes/files/{filename}", tags=["memes"])
+async def serve_meme_file(filename: str, storage: StorageDep) -> FileResponse:
+    safe_name = sanitize_filename(filename)
+    path = storage.resolve_within_root("memes", safe_name)
+    if not path.exists() or not path.is_file():
+        raise NotFoundError("MemeFile", filename)
+    return FileResponse(path)
+
+
+@router.post(
+    "/projects/{project_id}/memes/suggest",
+    response_model=MemePlacementListResponse,
+    tags=["memes"],
+)
+async def suggest_project_memes(
+    project_id: str,
+    service: MemeServiceDep,
+    payload: MemeSuggestRequest | None = None,
+) -> MemePlacementListResponse:
+    return await service.suggest_memes_for_project(project_id, payload or MemeSuggestRequest())
+
+
+@router.get(
+    "/projects/{project_id}/memes",
+    response_model=MemePlacementListResponse,
+    tags=["memes"],
+)
+async def list_project_memes(project_id: str, service: MemeServiceDep) -> MemePlacementListResponse:
+    return await service.list_project_placements(project_id)
+
+
+@router.put(
+    "/meme-placements/{placement_id}/approve",
+    response_model=MemePlacementResponse,
+    tags=["memes"],
+)
+async def approve_meme_placement(
+    placement_id: str,
+    payload: MemePlacementApprovalRequest,
+    service: MemeServiceDep,
+) -> MemePlacementResponse:
+    return await service.approve_placement(placement_id, payload)
+
+
+@router.delete(
+    "/meme-placements/{placement_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["memes"],
+)
+async def delete_meme_placement(placement_id: str, service: MemeServiceDep) -> Response:
+    await service.delete_placement(placement_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

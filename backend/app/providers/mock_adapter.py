@@ -79,6 +79,26 @@ class MockTextAdapter:
                     }
                 ],
             }
+        elif "MemeSuggestions" in schema_name:
+            # Extract first scene_id from prompt if present
+            import re as _re
+
+            match = _re.search(r"scene_id=([A-Za-z0-9-]+)", user_prompt)
+            sid = match.group(1) if match else "scene-1"
+            payload = {
+                "suggestions": [
+                    {
+                        "scene_id": sid,
+                        "category": "Shock",
+                        "reaction_preset": "dramatic_zoom",
+                        "caption_text": "Wait... light bhi escape nahi kar sakti?!",
+                        "rationale": "Adds a light comedic pause right after the mind-bending gravity hook.",
+                        "start_offset_seconds": 2.0,
+                        "duration_seconds": 2.5,
+                        "audio_sync_mode": "sfx_overlay",
+                    }
+                ]
+            }
         elif "Storyboard" in schema_name:
             payload = {
                 "scenes": [

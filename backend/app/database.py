@@ -151,6 +151,14 @@ class MongoDatabase:
 
             await db["scenes"].create_index([("id", ASCENDING)], unique=True)
             await db["scenes"].create_index([("project_id", ASCENDING), ("order_index", ASCENDING)])
+
+            await db["meme_assets"].create_index([("id", ASCENDING)], unique=True)
+            await db["meme_assets"].create_index([("category", ASCENDING)])
+
+            await db["meme_placements"].create_index([("id", ASCENDING)], unique=True)
+            await db["meme_placements"].create_index(
+                [("project_id", ASCENDING), ("scene_id", ASCENDING)]
+            )
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to initialize MongoDB indexes.",

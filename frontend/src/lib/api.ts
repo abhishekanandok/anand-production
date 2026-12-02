@@ -7,6 +7,9 @@ import type {
   DialogueItem,
   GlobalCostSummary,
   HinglishScriptStyle,
+  MemeAsset,
+  MemeCategory,
+  MemePlacement,
   ProjectCreatePayload,
   ProjectDetail,
   ProjectSummary,
@@ -22,6 +25,7 @@ import type {
   SectionTransformAction,
   SourceItem,
   StoryboardDocument,
+  TemplateCatalogResponse,
   VoiceListResponse,
   VoicePreviewResponse,
 } from "@/types/studio";
@@ -446,6 +450,73 @@ export const studioApi = {
 
   deleteAsset: (assetId: string) =>
     request<void>(`/assets/${assetId}`, { method: "DELETE" }),
+
+  // Phase 6: 3D Animation & Character References
+  list3DTemplates: () => request<TemplateCatalogResponse>("/templates"),
+
+  generateScene3D: (
+    sceneId: string,
+    payload: { template_id?: string; force_regenerate?: boolean } = {}
+  ) =>
+    request<AssetDetail>(`/scenes/${sceneId}/generate-3d`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateCharacterReference: (characterId: string) =>
+    request<AssetDetail>(`/characters/${characterId}/generate-reference`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  // Phase 7: Memes & Reactions
+  listMemes: (category?: string, tag?: string) => {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (tag) params.set("tag", tag);
+    const qs = params.toString();
+    return request<{ items: MemeAsset[]; total: number }>(
+      `/memes${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  createOriginalMeme: (payload: {
+    name: string;
+    category: MemeCategory;
+    reaction_preset: string;
+    duration_seconds?: number;
+  }) =>
+    request<MemeAsset>("/memes/original", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteMemeAsset: (memeId: string) =>
+    request<void>(`/memes/${memeId}`, { method: "DELETE" }),
+
+  suggestProjectMemes: (projectId: string) =>
+    request<{ items: MemePlacement[]; total: number }>(
+      `/projects/${projectId}/memes/suggest`,
+      { method: "POST", body: JSON.stringify({}) }
+    ),
+
+  listProjectMemes: (projectId: string) =>
+    request<{ items: MemePlacement[]; total: number }>(
+      `/projects/${projectId}/memes`
+    ),
+
+  approveMemePlacement: (
+    placementId: string,
+    payload: {
+      approval_status: "approved" | "rejected";
+      caption_text?: string;
+      audio_sync_mode?: "duck_narration" | "sfx_overlay" | "insert_pause";
+    }
+  ) =>
+    request<MemePlacement>(`/meme-placements/${placementId}/approve`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 };
 
 export function formatDuration(seconds: number): string {

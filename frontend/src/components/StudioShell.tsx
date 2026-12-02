@@ -28,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/characters", label: "Characters", icon: Users },
   { href: "/voices", label: "Voice Library", icon: Mic },
   { href: "/assets", label: "Asset Library", icon: Film },
-  { href: "/templates", label: "3D Templates", icon: Layers, badge: "P6" },
+  { href: "/templates", label: "3D Templates", icon: Layers },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

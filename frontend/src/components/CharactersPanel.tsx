@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Download,
+  ImageIcon,
   Mic,
   Play,
   Plus,
@@ -11,7 +12,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { ApiClientError, studioApi } from "@/lib/api";
+import { ApiClientError, resolveBackendUrl, studioApi } from "@/lib/api";
 import type {
   CharacterItem,
   GenderPresentation,
@@ -176,6 +177,27 @@ export function CharactersPanel({
       setError(
         err instanceof ApiClientError ? err.message : "Voice preview failed."
       );
+    }
+  };
+
+  const handleGenerateReference = async (charId: string) => {
+    setWorking(true);
+    setError(null);
+    try {
+      const asset = await studioApi.generateCharacterReference(charId);
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c.id === charId ? { ...c, visual_reference: asset.file_url } : c
+        )
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to generate character reference."
+      );
+    } finally {
+      setWorking(false);
     }
   };
 
@@ -350,6 +372,23 @@ export function CharactersPanel({
                       {ch.consistency_instructions}
                     </div>
                   ) : null}
+                  {ch.visual_reference && ch.visual_reference.startsWith("/api/") ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={resolveBackendUrl(ch.visual_reference)}
+                      alt={`${ch.name} reference`}
+                      className="mt-2 h-20 w-20 rounded-lg object-cover border border-slate-700"
+                    />
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={working}
+                    onClick={() => void handleGenerateReference(ch.id)}
+                    className="mt-1 inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200"
+                  >
+                    <ImageIcon className="h-3 w-3 text-indigo-400" />
+                    Generate Reference Sheet
+                  </button>
                 </div>
                 <button
                   type="button"
