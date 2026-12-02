@@ -1,31 +1,46 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, RefreshCw, Wrench, XCircle } from "lucide-react";
-import { ApiClientError, studioApi } from "@/lib/api";
-import type { ProviderCapabilityItem, ProvidersStatusResponse } from "@/types/studio";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  DollarSign,
+  RefreshCw,
+  Wrench,
+  XCircle,
+} from "lucide-react";
+import { ApiClientError, formatUsd, studioApi } from "@/lib/api";
+import type {
+  GlobalCostSummary,
+  ProviderCapabilityItem,
+  ProvidersStatusResponse,
+} from "@/types/studio";
 
 export function SettingsClient() {
   const [status, setStatus] = useState<ProvidersStatusResponse | null>(null);
   const [capabilities, setCapabilities] = useState<ProviderCapabilityItem[]>([]);
+  const [costs, setCosts] = useState<GlobalCostSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSettings = useCallback(async () => {
-    const [statusRes, capsRes] = await Promise.all([
+    const [statusRes, capsRes, costRes] = await Promise.all([
       studioApi.getProvidersStatus(),
       studioApi.getProvidersCapabilities(),
+      studioApi.getCostSummary().catch(() => null),
     ]);
-    return { statusRes, capsRes };
+    return { statusRes, capsRes, costRes };
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const { statusRes, capsRes } = await fetchSettings();
+      const { statusRes, capsRes, costRes } = await fetchSettings();
       setStatus(statusRes);
       setCapabilities(capsRes.providers);
+      setCosts(costRes);
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to load provider status."
@@ -38,10 +53,11 @@ export function SettingsClient() {
   useEffect(() => {
     let active = true;
     fetchSettings()
-      .then(({ statusRes, capsRes }) => {
+      .then(({ statusRes, capsRes, costRes }) => {
         if (!active) return;
         setStatus(statusRes);
         setCapabilities(capsRes.providers);
+        setCosts(costRes);
         setError(null);
       })
       .catch((err) => {
@@ -219,6 +235,77 @@ export function SettingsClient() {
                 </div>
               </div>
             ))}
+          </div>
+        </section>
+      ) : null}
+
+      {costs ? (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+            <DollarSign className="h-5 w-5 text-emerald-400" />
+            Monthly Cost &amp; Budget Analytics
+          </h2>
+          <div className="rounded-xl border border-slate-800 bg-[#0d121d] p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
+                <div className="text-slate-400">Actual Monthly Spend</div>
+                <div className="text-lg font-semibold text-white mt-0.5">
+                  {formatUsd(costs.current_month_actual_usd)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
+                <div className="text-slate-400">Monthly Budget Limit</div>
+                <div className="text-lg font-semibold text-white mt-0.5">
+                  {formatUsd(costs.monthly_budget_usd)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
+                <div className="text-slate-400">Remaining Budget</div>
+                <div
+                  className={`text-lg font-semibold mt-0.5 ${
+                    costs.budget_exceeded ? "text-rose-400" : "text-emerald-400"
+                  }`}
+                >
+                  {formatUsd(costs.remaining_budget_usd)}
+                </div>
+              </div>
+            </div>
+
+            {costs.budget_exceeded ? (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Monthly AI budget limit exceeded. Expensive generation requires explicit override.
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3 space-y-2">
+                <div className="font-semibold text-slate-200">Spend by Provider</div>
+                {Object.keys(costs.by_provider).length === 0 ? (
+                  <div className="text-slate-500">No provider usage recorded yet.</div>
+                ) : (
+                  Object.entries(costs.by_provider).map(([prov, usd]) => (
+                    <div key={prov} className="flex justify-between text-slate-300">
+                      <span className="capitalize">{prov}</span>
+                      <span>{formatUsd(usd)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3 space-y-2">
+                <div className="font-semibold text-slate-200">Spend by Model</div>
+                {Object.keys(costs.by_model).length === 0 ? (
+                  <div className="text-slate-500">No model usage recorded yet.</div>
+                ) : (
+                  Object.entries(costs.by_model).map(([model, usd]) => (
+                    <div key={model} className="flex justify-between text-slate-300">
+                      <span className="font-mono text-[11px]">{model}</span>
+                      <span>{formatUsd(usd)}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </section>
       ) : null}

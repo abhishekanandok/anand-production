@@ -27,6 +27,7 @@ from app.providers.registry import ProviderRegistry
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.meme_repo import MemeRepository
+from app.repositories.metadata_repo import MetadataRepository
 from app.repositories.render_repo import RenderRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.shorts_repo import ShortsRepository
@@ -71,6 +72,13 @@ from app.schemas.meme import (
     MemePlacementListResponse,
     MemePlacementResponse,
     MemeSuggestRequest,
+)
+from app.schemas.metadata import (
+    AuditLogListResponse,
+    MetadataGenerateRequest,
+    MetadataUpdateRequest,
+    PublishingMetadataResponse,
+    ThumbnailGenerateRequest,
 )
 from app.schemas.project import (
     ProjectCreate,
@@ -119,6 +127,7 @@ from app.services.asset_service import AssetService
 from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.meme_service import MemeService
+from app.services.metadata_service import MetadataService
 from app.services.project_service import CostService, ProjectService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
@@ -328,6 +337,30 @@ def get_shorts_service(
     )
 
 
+def get_metadata_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> MetadataService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return MetadataService(
+        settings=settings,
+        storage=storage,
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        asset_repo=AssetRepository(db),
+        meta_repo=MetadataRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+        image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
@@ -340,6 +373,7 @@ Blender3DServiceDep = Annotated[Blender3DService, Depends(get_blender_3d_service
 MemeServiceDep = Annotated[MemeService, Depends(get_meme_service)]
 RenderServiceDep = Annotated[RenderService, Depends(get_render_service)]
 ShortsServiceDep = Annotated[ShortsService, Depends(get_shorts_service)]
+MetadataServiceDep = Annotated[MetadataService, Depends(get_metadata_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -1320,3 +1354,67 @@ async def render_short(short_id: str, service: ShortsServiceDep) -> ShortClipRes
 async def delete_short(short_id: str, service: ShortsServiceDep) -> Response:
     await service.delete_short(short_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Phase 10: Thumbnails, Metadata & Audit Logs ---
+
+
+@router.post(
+    "/projects/{project_id}/metadata",
+    response_model=PublishingMetadataResponse,
+    tags=["metadata"],
+)
+async def generate_project_metadata(
+    project_id: str,
+    service: MetadataServiceDep,
+    payload: MetadataGenerateRequest | None = None,
+) -> PublishingMetadataResponse:
+    return await service.generate_metadata(project_id, payload or MetadataGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/metadata",
+    response_model=PublishingMetadataResponse,
+    tags=["metadata"],
+)
+async def get_project_metadata(
+    project_id: str, service: MetadataServiceDep
+) -> PublishingMetadataResponse:
+    return await service.get_metadata(project_id)
+
+
+@router.put(
+    "/projects/{project_id}/metadata",
+    response_model=PublishingMetadataResponse,
+    tags=["metadata"],
+)
+async def update_project_metadata(
+    project_id: str,
+    payload: MetadataUpdateRequest,
+    service: MetadataServiceDep,
+) -> PublishingMetadataResponse:
+    return await service.update_metadata(project_id, payload)
+
+
+@router.post(
+    "/projects/{project_id}/metadata/thumbnail",
+    response_model=PublishingMetadataResponse,
+    tags=["metadata"],
+)
+async def generate_project_thumbnail(
+    project_id: str,
+    service: MetadataServiceDep,
+    payload: ThumbnailGenerateRequest | None = None,
+) -> PublishingMetadataResponse:
+    return await service.generate_thumbnail(project_id, payload or ThumbnailGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/audit-logs",
+    response_model=AuditLogListResponse,
+    tags=["audit"],
+)
+async def list_project_audit_logs(
+    project_id: str, service: MetadataServiceDep
+) -> AuditLogListResponse:
+    return await service.list_audit_logs(project_id)

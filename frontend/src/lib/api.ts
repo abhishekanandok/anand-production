@@ -1,6 +1,7 @@
 import type {
   ApiErrorEnvelope,
   AssetDetail,
+  AuditLogItem,
   BatchAudioGenerationResponse,
   CharacterCreatePayload,
   CharacterItem,
@@ -11,12 +12,14 @@ import type {
   MemeAsset,
   MemeCategory,
   MemePlacement,
+  ProjectCostSummary,
   ProjectCreatePayload,
   ProjectDetail,
   ProjectSummary,
   ProjectUpdatePayload,
   ProviderCapabilityItem,
   ProvidersStatusResponse,
+  PublishingMetadataItem,
   RenderJobItem,
   ResearchDocument,
   SceneItem,
@@ -596,6 +599,59 @@ export const studioApi = {
 
   deleteShort: (shortId: string) =>
     request<void>(`/shorts/${shortId}`, { method: "DELETE" }),
+
+  // Phase 10: Metadata, Thumbnail & Audit Logs + Project Cost Summary
+  generateMetadata: (
+    projectId: string,
+    payload: { channel_identity?: string; override_budget?: boolean } = {}
+  ) =>
+    request<PublishingMetadataItem>(`/projects/${projectId}/metadata`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getMetadata: (projectId: string) =>
+    request<PublishingMetadataItem>(`/projects/${projectId}/metadata`),
+
+  updateMetadata: (
+    projectId: string,
+    payload: Partial<
+      Pick<
+        PublishingMetadataItem,
+        | "youtube_title"
+        | "alternative_titles"
+        | "description"
+        | "tags"
+        | "hashtags"
+        | "pinned_comment"
+        | "short_form_captions"
+        | "thumbnail_overlay_text"
+        | "thumbnail_prompt"
+        | "approval_status"
+      >
+    >
+  ) =>
+    request<PublishingMetadataItem>(`/projects/${projectId}/metadata`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  generateThumbnail: (
+    projectId: string,
+    payload: { prompt_override?: string; override_budget?: boolean } = {}
+  ) =>
+    request<PublishingMetadataItem>(`/projects/${projectId}/metadata/thumbnail`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listAuditLogs: (projectId: string) =>
+    request<{ items: AuditLogItem[]; total: number }>(
+      `/projects/${projectId}/audit-logs`
+    ),
+
+  getProjectCosts: (projectId: string) =>
+    request<ProjectCostSummary>(`/projects/${projectId}/costs`),
 };
 
 export function formatDuration(seconds: number): string {

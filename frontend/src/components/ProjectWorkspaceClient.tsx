@@ -18,6 +18,7 @@ import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api"
 import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { MemesPanel } from "@/components/MemesPanel";
+import { MetadataPanel } from "@/components/MetadataPanel";
 import { RenderPanel } from "@/components/RenderPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
@@ -243,6 +244,13 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         <RenderPanel projectId={project.id} />
       ) : activeTab === "shorts" ? (
         <ShortsPanel projectId={project.id} />
+      ) : activeTab === "metadata" ? (
+        <MetadataPanel
+          projectId={project.id}
+          onApproved={() => {
+            void studioApi.getProject(project.id).then(setProject).catch(() => {});
+          }}
+        />
       ) : activeTab === "overview" ? (
         <div className="space-y-6">
           {editing ? (

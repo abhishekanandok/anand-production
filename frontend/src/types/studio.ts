@@ -758,3 +758,42 @@ export interface ShortClipItem {
   created_at: string;
   updated_at: string;
 }
+
+export interface PublishingMetadataItem {
+  id: string;
+  project_id: string;
+  youtube_title: string;
+  alternative_titles: string[];
+  description: string;
+  tags: string[];
+  hashtags: string[];
+  pinned_comment: string;
+  short_form_captions: string[];
+  thumbnail_overlay_text: string;
+  thumbnail_prompt: string;
+  thumbnail_asset_id: string | null;
+  thumbnail_url: string | null;
+  approval_status: string;
+  provider: string;
+  model: string;
+  estimated_cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  project_id: string;
+  action: string;
+  actor: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ProjectCostSummary {
+  project_id: string;
+  estimated_total_usd: number;
+  actual_total_usd: number;
+  by_provider: Record<string, number>;
+  by_model: Record<string, number>;
+}

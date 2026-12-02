@@ -172,6 +172,14 @@ class MongoDatabase:
 
             await db["shorts"].create_index([("id", ASCENDING)], unique=True)
             await db["shorts"].create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
+
+            await db["publishing_metadata"].create_index([("id", ASCENDING)], unique=True)
+            await db["publishing_metadata"].create_index([("project_id", ASCENDING)], unique=True)
+
+            await db["audit_logs"].create_index([("id", ASCENDING)], unique=True)
+            await db["audit_logs"].create_index(
+                [("project_id", ASCENDING), ("created_at", DESCENDING)]
+            )
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to initialize MongoDB indexes.",

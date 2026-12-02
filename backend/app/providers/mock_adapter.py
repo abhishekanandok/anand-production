@@ -79,6 +79,32 @@ class MockTextAdapter:
                     }
                 ],
             }
+        elif "MetadataOutput" in schema_name:
+            payload = {
+                "youtube_title": "Black Holes Ka Sabse Bada Rahasya | Event Horizon Explained",
+                "alternative_titles": [
+                    "Kya Time Black Hole Ke Paas Ruk Jata Hai?",
+                    "Inside a Black Hole: Science Documentary in Hinglish",
+                ],
+                "description": (
+                    "Is documentary mein hum black holes ke event horizon, Hawking radiation, "
+                    "aur EHT image ke peeche ki science ko samjhenge.\n\n"
+                    "Sources: NASA Space Exploration Overview."
+                ),
+                "tags": ["black holes", "space documentary", "hinglish science", "astrophysics"],
+                "hashtags": ["#blackhole", "#space", "#science", "#hindidocumentary"],
+                "pinned_comment": "Aapke hisab se universe ka sabse mysterious object kaunsa hai? Comment mein batayein!",
+                "short_form_captions": [
+                    "Imagine karo ek aisi jagah jahan se light bhi escape nahi kar sakti!",
+                    "Event Horizon cross karne ke baad kya hota hai?",
+                ],
+                "thumbnail_overlay_text": "NO ESCAPE!",
+                "thumbnail_prompt": (
+                    "High-contrast cinematic YouTube thumbnail: glowing golden-orange black hole "
+                    "accretion disk on right third against deep dark cosmos, clean focal subject, "
+                    "dramatic rim light, space on left for bold large readable text, uncluttered"
+                ),
+            }
         elif "ShortsExtraction" in schema_name:
             import re as _re
 
