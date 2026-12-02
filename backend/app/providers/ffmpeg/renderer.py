@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import shutil
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import Any, Protocol
 
 from app.config import Settings
 from app.core.exceptions import ProviderExecutionError, StudioError
+from app.core.subprocess_utils import run_subprocess
 from app.schemas.render import QACheckResult
 
 
@@ -89,21 +89,12 @@ class SubprocessFFmpegEngine:
         return ffmpeg_exe, ffprobe_exe
 
     async def _run_cmd(self, args: list[str], timeout: int = 300) -> tuple[int, bytes, bytes]:
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        return await run_subprocess(
+            args,
+            timeout=timeout,
+            timeout_code="FFMPEG_TIMEOUT",
+            timeout_label="FFmpeg command",
         )
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except TimeoutError as exc:
-            proc.kill()
-            raise ProviderExecutionError(
-                f"FFmpeg command timed out after {timeout}s.",
-                code="FFMPEG_TIMEOUT",
-                status_code=504,
-            ) from exc
-        return proc.returncode or 0, stdout, stderr
 
     async def render_scene_segment(
         self,
@@ -130,6 +121,8 @@ class SubprocessFFmpegEngine:
                 args = [
                     ffmpeg_exe,
                     "-y",
+                    "-stream_loop",
+                    "-1",
                     "-i",
                     str(scene.visual_path),
                     "-t",
@@ -247,28 +240,35 @@ class SubprocessFFmpegEngine:
         audio_track = work_dir / f"{output_path.stem}_audio.m4a"
         existing_audio = [(p, pause) for p, pause in dialogue_audio_paths if p.exists()]
         if existing_audio:
-            audio_list = work_dir / f"{output_path.stem}_audio.txt"
-            audio_list.write_text(
-                "\n".join(f"file '{p.resolve().as_posix()}'" for p, _ in existing_audio),
-                encoding="utf-8",
-            )
-            af_filters = []
+            audio_inputs: list[str] = []
+            filter_parts: list[str] = []
+            for idx, (clip_path, pause_sec) in enumerate(existing_audio):
+                audio_inputs.extend(["-i", str(clip_path)])
+                pad_s = max(0.05, float(pause_sec))
+                filter_parts.append(
+                    f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad=pad_dur={pad_s:.3f}[a{idx}]"
+                )
+            concat_inputs = "".join(f"[a{idx}]" for idx in range(len(existing_audio)))
+            af_chain = [f"{concat_inputs}concat=n={len(existing_audio)}:v=0:a=1[mixed]"]
+            post_filters: list[str] = []
             if normalize_audio:
-                af_filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+                post_filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
             if fade_audio_seconds > 0:
-                af_filters.append(f"afade=t=in:st=0:d={fade_audio_seconds}")
-            af_args = ["-af", ",".join(af_filters)] if af_filters else []
+                post_filters.append(f"afade=t=in:st=0:d={fade_audio_seconds}")
+            if post_filters:
+                filter_parts.extend(af_chain)
+                filter_parts.append(f"[mixed]{','.join(post_filters)}[aout]")
+            else:
+                filter_parts.append(f"{concat_inputs}concat=n={len(existing_audio)}:v=0:a=1[aout]")
             rc_a, _oa, err_a = await self._run_cmd(
                 [
                     ffmpeg_exe,
                     "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    str(audio_list),
-                    *af_args,
+                    *audio_inputs,
+                    "-filter_complex",
+                    ";".join(filter_parts),
+                    "-map",
+                    "[aout]",
                     "-c:a",
                     "aac",
                     "-b:a",
@@ -315,6 +315,8 @@ class SubprocessFFmpegEngine:
             "-i",
             str(audio_track),
             *sub_args,
+            "-af",
+            "apad",
             "-c:v",
             "libx264",
             "-crf",

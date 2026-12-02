@@ -165,7 +165,7 @@ class Blender3DService:
             template=template,
             params=params,
             output_path=out_path,
-            timeout_seconds=max(120, self._settings.request_timeout_seconds),
+            timeout_seconds=max(300, self._settings.request_timeout_seconds),
         )
         logger.info(
             "[Blender 3D] Rendered template=%s for scene='%s' -> %s",

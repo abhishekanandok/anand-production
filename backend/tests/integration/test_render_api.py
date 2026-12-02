@@ -284,3 +284,52 @@ async def test_duplicate_job_cancel_startup_recovery_and_qa_failure(
         stale_after = await ac.get(f"/api/v1/jobs/{stale['id']}")
         assert stale_after.json()["status"] == "failed"
         assert "restart" in stale_after.json()["error_message"].lower()
+
+
+async def test_subprocess_ffmpeg_compose_pads_audio_to_full_video_duration(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
+
+    engine = SubprocessFFmpegEngine(_phase8_settings(tmp_path))
+    monkeypatch.setattr(engine, "check_installed", lambda: ("ffmpeg", "ffprobe"))
+    commands: list[list[str]] = []
+
+    async def _fake_run(args: list[str], timeout: int = 300) -> tuple[int, bytes, bytes]:
+        commands.append(args)
+        Path(args[-1]).write_bytes(make_minimal_mp4_bytes())
+        return 0, b"", b""
+
+    monkeypatch.setattr(engine, "_run_cmd", _fake_run)
+
+    seg = tmp_path / "scene_0.mp4"
+    seg.write_bytes(make_minimal_mp4_bytes())
+    clip1 = tmp_path / "line1.mp3"
+    clip2 = tmp_path / "line2.wav"
+    clip1.write_bytes(b"ID3")
+    clip2.write_bytes(b"RIFF")
+    out = tmp_path / "final.mp4"
+
+    await engine.compose_final_video(
+        scene_segments=[seg],
+        dialogue_audio_paths=[(clip1, 0.35), (clip2, 0.5)],
+        subtitle_path=None,
+        output_path=out,
+        width=1920,
+        height=1080,
+        fps=30,
+        crf=22,
+        normalize_audio=True,
+        fade_audio_seconds=0.5,
+    )
+
+    audio_mix_cmd = commands[1]
+    assert "-filter_complex" in audio_mix_cmd
+    fc_expr = audio_mix_cmd[audio_mix_cmd.index("-filter_complex") + 1]
+    assert "concat=n=2:v=0:a=1" in fc_expr
+    assert "loudnorm" in fc_expr
+
+    final_cmd = commands[-1]
+    assert "-af" in final_cmd
+    assert final_cmd[final_cmd.index("-af") + 1] == "apad"
+    assert "-shortest" in final_cmd

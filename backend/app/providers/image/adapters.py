@@ -227,7 +227,7 @@ class OpenAIImageAdapter:
         client = AsyncOpenAI(api_key=self._api_key, timeout=float(timeout_seconds))
         try:
             resp = await client.images.generate(
-                model=model or "gpt-image-1",
+                model=model or "gpt-image-2",
                 prompt=prompt,
                 size=size,
                 n=1,
@@ -273,7 +273,7 @@ class OpenAIImageAdapter:
             width=w,
             height=h,
             provider=self.provider_name,
-            model=model or "gpt-image-1",
+            model=model or "gpt-image-2",
             estimated_cost_usd=0.04,
         )
 

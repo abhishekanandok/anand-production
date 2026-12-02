@@ -293,3 +293,48 @@ async def test_voice_edge_cases_missing_voice_empty_long_language_timeout_and_pa
         assert preview.status_code == 200
         assert preview.json()["mime_type"] == "audio/wav"
         assert len(preview.json()["audio_base64"]) > 20
+
+
+async def test_voice_preview_uses_provider_default_model_when_env_uses_different_provider(
+    tmp_path: Path,
+) -> None:
+    db = InMemoryMongoBackend(available=True)
+    settings = _phase3_settings(tmp_path)
+    settings.voice_provider = "openai_tts"
+    settings.voice_model = "tts-1"
+    app = create_app(settings=settings, db_backend=db)
+
+    seen_models: list[tuple[str, str]] = []
+
+    class _ModelCaptureAdapter(MockVoiceAdapter):
+        def __init__(self, provider: str) -> None:
+            self.provider_name = provider
+
+        async def synthesize(
+            self, *, text, voice_id, language, emotion, settings, model, timeout_seconds=60
+        ):
+            seen_models.append((self.provider_name, model))
+            return await super().synthesize(
+                text=text,
+                voice_id=voice_id,
+                language=language,
+                emotion=emotion,
+                settings=settings,
+                model=model,
+                timeout_seconds=timeout_seconds,
+            )
+
+    app.state.voice_adapter_factory = lambda provider: _ModelCaptureAdapter(provider)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        res = await ac.post(
+            "/api/v1/voices/preview",
+            json={
+                "provider": "elevenlabs",
+                "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+                "text": "Preview line",
+                "language": "Hinglish",
+            },
+        )
+        assert res.status_code == 200
+        assert seen_models == [("elevenlabs", "eleven_multilingual_v2")]

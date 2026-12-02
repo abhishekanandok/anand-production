@@ -56,6 +56,14 @@ def _audio_url(project_id: str, audio_file_path: str | None) -> str | None:
     return f"/api/v1/audio/files/{project_id}/{filename}"
 
 
+_DEFAULT_VOICE_MODELS: dict[str, str] = {
+    "elevenlabs": "eleven_multilingual_v2",
+    "openai_tts": "tts-1",
+    "google_tts": "wavenet",
+    "mock": "mock-voice-v1",
+}
+
+
 class CharacterDialogueService:
     """Manages reusable characters, speaker dialogues, and per-dialogue voice synthesis."""
 
@@ -84,6 +92,20 @@ class CharacterDialogueService:
         if self._voice_adapter_factory is not None:
             return self._voice_adapter_factory(provider)
         return build_voice_adapter(self._settings, provider)
+
+    def _resolve_voice_model(self, provider: str, explicit_model: str | None) -> str:
+        """Pick an explicit model, matching configured default, or provider-safe default."""
+        if explicit_model and explicit_model.strip():
+            return explicit_model.strip()
+        norm = provider.strip().lower()
+        if (
+            norm == (self._settings.voice_provider or "").strip().lower()
+            and self._settings.voice_model
+        ):
+            return self._settings.voice_model.strip()
+        if norm == "openai_tts" and self._settings.openai_tts_model:
+            return self._settings.openai_tts_model.strip()
+        return _DEFAULT_VOICE_MODELS.get(norm, "")
 
     def _to_dialogue_response(self, doc: dict[str, Any]) -> DialogueResponse:
         return DialogueResponse(
@@ -176,7 +198,13 @@ class CharacterDialogueService:
     async def preview_voice(self, payload: VoicePreviewRequest) -> VoicePreviewResponse:
         adapter = self._get_voice_adapter(payload.provider)
         vs = VoiceSettings(**payload.voice_settings.model_dump())
-        model = payload.model or self._settings.voice_model or ""
+        model = self._resolve_voice_model(payload.provider, payload.model)
+        logger.info(
+            "[Voice] Previewing provider=%s voice_id=%s model=%s...",
+            payload.provider,
+            payload.voice_id,
+            model,
+        )
         result = await adapter.synthesize(
             text=payload.text,
             voice_id=payload.voice_id,
@@ -459,7 +487,7 @@ class CharacterDialogueService:
         char = await self._cd_repo.get_character(dialogue["speaker_id"])
         voice_id = (char.get("voice_id") or "").strip()
         voice_provider = (char.get("voice_provider") or "").strip().lower()
-        voice_model = char.get("voice_model") or self._settings.voice_model or ""
+        voice_model = self._resolve_voice_model(voice_provider, char.get("voice_model"))
 
         if not voice_id or not voice_provider:
             err_msg = f"Character '{char['name']}' is missing a voice assignment."

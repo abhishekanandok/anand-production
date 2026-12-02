@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import shutil
 import tempfile
@@ -12,6 +11,7 @@ from typing import Any, Protocol
 
 from app.config import Settings
 from app.core.exceptions import ProviderExecutionError, StudioError
+from app.core.subprocess_utils import run_subprocess
 
 
 @dataclass(frozen=True)
@@ -210,30 +210,26 @@ class SubprocessBlenderRunner:
             params_file = tmp.name
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                exe,
-                "--background",
-                "--python",
-                str(script_path),
-                "--",
-                params_file,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+            returncode, stdout, stderr = await run_subprocess(
+                [
+                    exe,
+                    "--background",
+                    "--python-exit-code",
+                    "1",
+                    "--python",
+                    str(script_path),
+                    "--",
+                    params_file,
+                ],
+                timeout=timeout_seconds,
+                timeout_code="BLENDER_TIMEOUT",
+                timeout_label="Blender render",
             )
-            try:
-                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
-            except TimeoutError as exc:
-                proc.kill()
-                raise ProviderExecutionError(
-                    f"Blender render timed out after {timeout_seconds}s.",
-                    code="BLENDER_TIMEOUT",
-                    status_code=504,
-                ) from exc
 
-            if proc.returncode != 0 or not output_path.exists():
+            if returncode != 0 or not output_path.exists():
                 err_tail = (stderr or stdout or b"").decode("utf-8", errors="ignore")[-400:]
                 raise ProviderExecutionError(
-                    f"Blender render failed (exit {proc.returncode}): {err_tail}",
+                    f"Blender render failed (exit {returncode}): {err_tail}",
                     code="BLENDER_RENDER_FAILED",
                     status_code=502,
                     recovery_hint="Check Blender template parameters or switch this scene to AI image/video.",

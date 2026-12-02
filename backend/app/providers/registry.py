@@ -55,6 +55,7 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         sample_models=(
             "gpt-4o-mini",
             "gpt-4.1",
+            "gpt-image-2",
             "gpt-image-1",
             "tts-1",
         ),
