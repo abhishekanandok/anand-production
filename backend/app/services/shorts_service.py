@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,8 @@ from app.schemas.shorts import (
 )
 from app.services.project_service import CostService
 from app.services.subtitle_service import build_subtitle_cues, render_ass, render_srt
+
+logger = logging.getLogger(__name__)
 
 
 class ShortsService:
@@ -204,6 +207,12 @@ class ShortsService:
     async def render_short(self, short_id: str) -> ShortClipResponse:
         short = await self._shorts_repo.get_short(short_id)
         project_id = short["project_id"]
+        logger.info(
+            "[Shorts] Rendering vertical 9:16 short=%s '%s' (%ss)...",
+            short_id[:8],
+            short.get("title", ""),
+            short.get("target_duration_seconds", 30),
+        )
         self._engine.check_installed()
 
         all_scenes = await self._sb_repo.list_scenes(project_id)
@@ -319,6 +328,12 @@ class ShortsService:
             min_duration_seconds=5.0,
             scene_segments=segments,
             subtitle_path=ass_path,
+        )
+        logger.info(
+            "[Shorts] Finished vertical render %s (qa_passed=%s, duration=%.1fs).",
+            out_name,
+            qa_passed,
+            actual_dur,
         )
 
         export_doc = await self._render_repo.create_export(

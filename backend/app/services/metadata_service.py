@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
@@ -25,6 +26,8 @@ from app.schemas.metadata import (
     ThumbnailGenerateRequest,
 )
 from app.services.project_service import CostService
+
+logger = logging.getLogger(__name__)
 
 
 class MetadataService:
@@ -68,6 +71,10 @@ class MetadataService:
     ) -> PublishingMetadataResponse:
         project = await self._project_repo.get_project(project_id)
         await self._check_budget(payload.override_budget)
+        logger.info(
+            "[Metadata] Generating YouTube SEO metadata & thumbnail prompt for project=%s...",
+            project_id,
+        )
 
         script = await self._rs_repo.get_latest_script(project_id)
         research = await self._rs_repo.get_latest_research(project_id)
@@ -167,6 +174,7 @@ class MetadataService:
 
         provider = self._settings.image_provider or "mock"
         model = self._settings.image_model or "mock-image-v1"
+        logger.info("[Metadata] Generating 16:9 thumbnail via %s/%s...", provider, model)
         adapter = (
             self._image_factory(provider)
             if self._image_factory is not None

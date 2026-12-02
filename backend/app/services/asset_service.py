@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ from app.services.project_service import CostService
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm"}
+logger = logging.getLogger(__name__)
 
 
 def compute_asset_cache_key(
@@ -191,9 +193,17 @@ class AssetService:
                 project_id=project_id, cache_key=cache_key
             )
             if cached and self._resolve_disk_path(cached["output_path"]).exists():
+                logger.info("[Assets] Scene '%s': cache HIT for image asset.", scene["title"])
                 return self._to_response(cached, cache_hit=True)
 
         await self._check_budget(payload.override_budget)
+        logger.info(
+            "[Assets] Scene '%s': generating image (%s/%s, aspect=%s)...",
+            scene["title"],
+            provider,
+            model,
+            aspect,
+        )
 
         adapter = (
             self._image_factory(provider)
@@ -311,9 +321,18 @@ class AssetService:
                 project_id=project_id, cache_key=cache_key
             )
             if cached and self._resolve_disk_path(cached["output_path"]).exists():
+                logger.info("[Assets] Scene '%s': cache HIT for video asset.", scene["title"])
                 return self._to_response(cached, cache_hit=True)
 
         await self._check_budget(payload.override_budget)
+        logger.info(
+            "[Assets] Scene '%s': generating AI video clip (%s/%s, aspect=%s, %ss)...",
+            scene["title"],
+            provider,
+            model,
+            aspect,
+            dur,
+        )
 
         adapter = (
             self._video_factory(provider)

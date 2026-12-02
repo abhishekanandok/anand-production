@@ -68,7 +68,15 @@ class ProviderExecutor:
 
         for attempt in range(1, max_attempts + 1):
             try:
-                return await adapter.generate_structured(
+                logger.info(
+                    "[AI] Calling %s/%s (attempt %d/%d, search=%s)...",
+                    provider,
+                    model,
+                    attempt,
+                    max_attempts,
+                    enable_search,
+                )
+                result = await adapter.generate_structured(
                     model=model,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
@@ -76,6 +84,15 @@ class ProviderExecutor:
                     enable_search=enable_search,
                     timeout_seconds=self._settings.request_timeout_seconds,
                 )
+                logger.info(
+                    "[AI] Completed %s/%s (units in=%d out=%d, est=$%.4f).",
+                    result.provider,
+                    result.model,
+                    result.input_units,
+                    result.output_units,
+                    result.estimated_cost_usd,
+                )
+                return result
             except ProviderExecutionError as exc:
                 last_error = exc
                 if not exc.retryable or attempt >= max_attempts:

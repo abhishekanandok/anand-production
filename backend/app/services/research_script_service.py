@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -40,6 +41,7 @@ from app.services.project_service import CostService
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]+")
+logger = logging.getLogger(__name__)
 
 
 def compute_script_metrics(
@@ -163,6 +165,11 @@ class ResearchScriptService:
     ) -> ResearchDocumentResponse:
         project = await self._project_repo.get_project(project_id)
         await self._check_budget(payload.override_budget)
+        logger.info(
+            "[Research] Gathering verified facts for project=%s topic='%s'...",
+            project_id,
+            project["topic"],
+        )
 
         system_prompt = (
             "You are a factual documentary researcher. Collect verified facts, timelines, "
@@ -307,6 +314,12 @@ class ResearchScriptService:
                 recovery_hint="Review and approve the research document first.",
             )
         await self._check_budget(payload.override_budget)
+        logger.info(
+            "[Script] Writing %s script for project=%s (target=%ss)...",
+            project["language"],
+            project_id,
+            project["target_duration_seconds"],
+        )
 
         research_doc, sources = research_pair
         target_seconds = int(project["target_duration_seconds"])
@@ -461,6 +474,12 @@ class ResearchScriptService:
 
         await self._check_budget(payload.override_budget)
         target_section = sections[target_idx]
+        logger.info(
+            "[Script] Transforming section '%s' (%s) for project=%s...",
+            target_section.title,
+            payload.action.value,
+            project_id,
+        )
 
         action_instructions = {
             SectionTransformAction.REGENERATE: "Rewrite this section freshly while keeping continuity.",

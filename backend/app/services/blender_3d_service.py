@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ from app.schemas.blender_3d import (
 from app.schemas.character_dialogue import CharacterResponse
 from app.schemas.common import ApprovalStatus, AssetType, ProductionStage, TaskType
 from app.services.asset_service import compute_asset_cache_key
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_3D_MODEL_EXTENSIONS = {".glb", ".gltf", ".blend", ".obj"}
 
@@ -163,6 +166,12 @@ class Blender3DService:
             params=params,
             output_path=out_path,
             timeout_seconds=max(120, self._settings.request_timeout_seconds),
+        )
+        logger.info(
+            "[Blender 3D] Rendered template=%s for scene='%s' -> %s",
+            template.template_id,
+            scene.get("title", scene_id),
+            out_path.name,
         )
 
         rel_path = str(out_path.relative_to(self._storage.root.parent))

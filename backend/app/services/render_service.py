@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,7 @@ _QUALITY_CRF = {
 }
 
 _ACTIVE_TASKS: dict[str, asyncio.Task[None]] = {}
+logger = logging.getLogger(__name__)
 
 
 def _resolution_for_project(output_format: str, requested: str | None) -> tuple[int, int, str, str]:
@@ -262,6 +264,15 @@ class RenderService:
         w, h = (int(x) for x in job["resolution"].split("x"))
         fps = int(job["fps"])
         crf = _QUALITY_CRF[RenderQualityPreset(job["quality"])]
+        logger.info(
+            "[Render][job=%s] Starting video render for project=%s (%sx%s @ %sfps, quality=%s).",
+            job_id[:8],
+            project_id,
+            w,
+            h,
+            fps,
+            job["quality"],
+        )
 
         try:
             await self._render_repo.update_render_job(
@@ -297,6 +308,11 @@ class RenderService:
                     encoding="utf-8",
                 )
                 active_sub_path = ass_path if sub_cfg.format.value == "ass" else srt_path
+                logger.info(
+                    "[Render][job=%s] Step 1/4: Generated %d subtitle cues (SRT + ASS).",
+                    job_id[:8],
+                    len(cues),
+                )
                 await self._render_repo.append_job_log(
                     job_id, f"Generated {len(cues)} subtitle cues (SRT + ASS)."
                 )
@@ -322,6 +338,13 @@ class RenderService:
 
                 if seg_path.exists() and seg_path.stat().st_size > 0 and seg_rel in saved_rels:
                     segment_paths.append(seg_path)
+                    logger.info(
+                        "[Render][job=%s] Step 2/4: Reusing cached scene segment %d/%d (%s).",
+                        job_id[:8],
+                        idx + 1,
+                        total_scenes,
+                        sc.get("title", sc["id"]),
+                    )
                     await self._render_repo.append_job_log(
                         job_id, f"Reused completed intermediate scene {idx + 1}/{total_scenes}."
                     )
@@ -333,6 +356,15 @@ class RenderService:
                 )
                 is_vid = bool(
                     matched_asset and matched_asset.get("mime_type", "").startswith("video/")
+                )
+                logger.info(
+                    "[Render][job=%s] Step 2/4: Rendering scene %d/%d '%s' (%ss, video=%s)...",
+                    job_id[:8],
+                    idx + 1,
+                    total_scenes,
+                    sc.get("title", sc["id"]),
+                    sc["duration_seconds"],
+                    is_vid,
                 )
                 await self._engine.render_scene_segment(
                     scene=RenderSceneInput(
@@ -366,6 +398,13 @@ class RenderService:
                 return
 
             # 3. Compose audio + video + subtitles
+            logger.info(
+                "[Render][job=%s] Step 3/4: Composing %d scene(s), %d audio clip(s), subtitles=%s...",
+                job_id[:8],
+                len(segment_paths),
+                len([d for d in dialogues if d.get("audio_file_path")]),
+                bool(active_sub_path),
+            )
             await self._render_repo.append_job_log(
                 job_id,
                 "Composing scenes, multi-speaker audio, and subtitles.",
@@ -401,6 +440,11 @@ class RenderService:
                 return
 
             # 4. Automated Quality Checks
+            logger.info(
+                "[Render][job=%s] Step 4/4: Running automated QA checks on %s...",
+                job_id[:8],
+                final_mp4.name,
+            )
             await self._render_repo.append_job_log(
                 job_id,
                 "Running automated video & audio QA checks.",
@@ -441,6 +485,11 @@ class RenderService:
 
             if not qa_passed:
                 failed_names = [c.name for c in qa_checks if not c.passed]
+                logger.warning(
+                    "[Render][job=%s] QA checks failed: %s",
+                    job_id[:8],
+                    ", ".join(failed_names),
+                )
                 await self._render_repo.update_render_job(
                     job_id,
                     {
@@ -467,9 +516,16 @@ class RenderService:
             await self._render_repo.append_job_log(
                 job_id, "Render completed and passed all QA checks."
             )
+            logger.info(
+                "[Render][job=%s] Completed! Export ready at %s (duration=%.1fs).",
+                job_id[:8],
+                rel_mp4,
+                actual_dur,
+            )
             await self._rs_repo.update_project_stage(project_id, ProductionStage.SHORTS.value)
 
         except asyncio.CancelledError:
+            logger.warning("[Render][job=%s] Cancelled while rendering.", job_id[:8])
             await self._render_repo.update_render_job(
                 job_id,
                 {
@@ -480,6 +536,7 @@ class RenderService:
                 },
             )
         except Exception as exc:
+            logger.error("[Render][job=%s] Render failed: %s", job_id[:8], exc)
             await self._render_repo.update_render_job(
                 job_id,
                 {

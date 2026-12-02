@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,8 @@ from app.schemas.character_dialogue import (
 )
 from app.schemas.common import ProductionStage, TaskType
 from app.services.project_service import CostService
+
+logger = logging.getLogger(__name__)
 
 
 def _audio_url(project_id: str, audio_file_path: str | None) -> str | None:
@@ -470,6 +473,13 @@ class CharacterDialogueService:
             )
 
         adapter = self._get_voice_adapter(voice_provider)
+        logger.info(
+            "[Voice] Synthesizing dialogue=%s speaker='%s' via %s/%s...",
+            dialogue_id[:8],
+            char["name"],
+            voice_provider,
+            voice_id,
+        )
         if len(text) > adapter.max_text_length:
             err_msg = (
                 f"Dialogue length ({len(text)} chars) exceeds {voice_provider} "

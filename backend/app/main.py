@@ -23,12 +23,25 @@ from app.repositories.studio_repo import ProjectRepository
 logger = logging.getLogger(__name__)
 
 
+def _configure_console_logging() -> None:
+    """Ensure live studio/video preparation INFO logs print clearly in the terminal."""
+    app_logger = logging.getLogger("app")
+    app_logger.setLevel(logging.INFO)
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s | %(levelname)-7s | %(message)s", "%H:%M:%S")
+        )
+        app_logger.addHandler(handler)
+
+
 def create_app(
     *,
     settings: Settings | None = None,
     db_backend: DatabaseBackend | None = None,
 ) -> FastAPI:
     """Create configured FastAPI app with optional injected settings/DB for tests."""
+    _configure_console_logging()
     resolved_settings = settings or get_settings()
     resolved_db = db_backend or MongoDatabase(resolved_settings)
     storage = StorageService(resolved_settings.storage_root_path)
@@ -44,6 +57,11 @@ def create_app(
                 registry.get_all_task_statuses()
             )
             await RenderRepository(resolved_db).recover_interrupted_jobs()
+            logger.info(
+                "[Studio] Backend ready (default_provider=%s, db=%s).",
+                resolved_settings.default_ai_provider,
+                resolved_settings.mongodb_db_name,
+            )
         except Exception as exc:
             # Allow app startup so /providers/status & clear 503 diagnostics remain accessible
             logger.warning("Startup database initialization skipped/failed: %s", exc)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from app.core.exceptions import (
@@ -32,6 +33,8 @@ from app.schemas.storyboard import (
     aspect_ratio_for_output_format,
 )
 from app.services.project_service import CostService
+
+logger = logging.getLogger(__name__)
 
 PROMPT_REQUIRED_VISUAL_TYPES = {
     SceneVisualType.AI_IMAGE.value,
@@ -129,6 +132,11 @@ class StoryboardService:
 
         characters = await self._cd_repo.list_project_characters(project_id)
         dialogues = await self._cd_repo.list_dialogues(project_id)
+        logger.info(
+            "[Storyboard] Planning scenes for project=%s (%s)...",
+            project_id,
+            project["output_format"],
+        )
 
         char_ref_by_key = {
             c["speaker_key"]: (
