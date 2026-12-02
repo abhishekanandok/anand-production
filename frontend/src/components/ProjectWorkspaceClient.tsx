@@ -19,6 +19,7 @@ import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
+import { StoryboardPanel } from "@/components/StoryboardPanel";
 import type { ProjectDetail } from "@/types/studio";
 
 const WORKSPACE_TABS = [
@@ -208,6 +209,16 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         />
       ) : activeTab === "characters" ? (
         <CharactersPanel projectId={project.id} language={project.language} />
+      ) : activeTab === "storyboard" ? (
+        <StoryboardPanel
+          projectId={project.id}
+          mode="storyboard"
+          onStoryboardApproved={() => {
+            void studioApi.getProject(project.id).then(setProject).catch(() => {});
+          }}
+        />
+      ) : activeTab === "timeline" ? (
+        <StoryboardPanel projectId={project.id} mode="timeline" />
       ) : activeTab === "audio" ? (
         <AudioDialoguePanel projectId={project.id} />
       ) : activeTab === "overview" ? (

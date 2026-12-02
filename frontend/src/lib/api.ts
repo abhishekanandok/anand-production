@@ -13,11 +13,14 @@ import type {
   ProviderCapabilityItem,
   ProvidersStatusResponse,
   ResearchDocument,
+  SceneItem,
+  SceneVisualType,
   ScriptDocument,
   ScriptSection,
   ScriptVersion,
   SectionTransformAction,
   SourceItem,
+  StoryboardDocument,
   VoiceListResponse,
   VoicePreviewResponse,
 } from "@/types/studio";
@@ -332,6 +335,65 @@ export const studioApi = {
       `/projects/${projectId}/dialogues/generate-audio`,
       { method: "POST" }
     ),
+
+  // Phase 4: Storyboard & Scene Planning
+  generateStoryboard: (
+    projectId: string,
+    payload: { preserve_locked_scenes?: boolean; additional_instructions?: string } = {}
+  ) =>
+    request<StoryboardDocument>(`/projects/${projectId}/storyboard`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getStoryboard: (projectId: string) =>
+    request<StoryboardDocument>(`/projects/${projectId}/storyboard`),
+
+  approveStoryboard: (projectId: string) =>
+    request<StoryboardDocument>(`/projects/${projectId}/storyboard/approve`, {
+      method: "POST",
+    }),
+
+  createScene: (
+    projectId: string,
+    payload: {
+      title: string;
+      duration_seconds?: number;
+      visual_type?: SceneVisualType;
+      visual_prompt?: string;
+    }
+  ) =>
+    request<SceneItem>(`/projects/${projectId}/scenes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateScene: (sceneId: string, payload: Partial<SceneItem>) =>
+    request<SceneItem>(`/scenes/${sceneId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  setSceneLock: (sceneId: string, locked: boolean) =>
+    request<SceneItem>(`/scenes/${sceneId}/lock`, {
+      method: "PUT",
+      body: JSON.stringify({ locked }),
+    }),
+
+  regenerateScene: (sceneId: string, instructions?: string) =>
+    request<SceneItem>(`/scenes/${sceneId}/regenerate`, {
+      method: "POST",
+      body: JSON.stringify({ instructions }),
+    }),
+
+  reorderScenes: (projectId: string, sceneIds: string[]) =>
+    request<StoryboardDocument>(`/projects/${projectId}/scenes/reorder`, {
+      method: "PUT",
+      body: JSON.stringify({ scene_ids: sceneIds }),
+    }),
+
+  deleteScene: (sceneId: string) =>
+    request<void>(`/scenes/${sceneId}`, { method: "DELETE" }),
 };
 
 export function formatDuration(seconds: number): string {

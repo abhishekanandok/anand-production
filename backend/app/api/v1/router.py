@@ -15,6 +15,7 @@ from app.providers.executor import ProviderExecutor
 from app.providers.registry import ProviderRegistry
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
+from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.character_dialogue import (
     BatchAudioGenerationResponse,
@@ -55,9 +56,20 @@ from app.schemas.script import (
     ScriptVersionListResponse,
     SectionTransformRequest,
 )
+from app.schemas.storyboard import (
+    SceneCreateRequest,
+    SceneLockRequest,
+    SceneRegenerateRequest,
+    SceneReorderRequest,
+    SceneResponse,
+    SceneUpdateRequest,
+    StoryboardGenerateRequest,
+    StoryboardResponse,
+)
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.project_service import CostService, ProjectService
 from app.services.research_script_service import ResearchScriptService
+from app.services.storyboard_service import StoryboardService
 
 router = APIRouter(prefix="/api/v1")
 
@@ -134,12 +146,33 @@ def get_character_dialogue_service(
     )
 
 
+def get_storyboard_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+) -> StoryboardService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return StoryboardService(
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        sb_repo=StoryboardRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
 CharacterDialogueServiceDep = Annotated[
     CharacterDialogueService, Depends(get_character_dialogue_service)
 ]
+StoryboardServiceDep = Annotated[StoryboardService, Depends(get_storyboard_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -590,3 +623,105 @@ async def serve_audio_file(
         raise NotFoundError("AudioFile", filename)
     media_type = "audio/wav" if safe_file.endswith(".wav") else "audio/mpeg"
     return FileResponse(path, media_type=media_type, filename=safe_file)
+
+
+# --- Phase 4: Storyboard & Scene Planning ---
+
+
+@router.post(
+    "/projects/{project_id}/storyboard",
+    response_model=StoryboardResponse,
+    tags=["storyboard"],
+)
+async def generate_storyboard(
+    project_id: str,
+    service: StoryboardServiceDep,
+    payload: StoryboardGenerateRequest | None = None,
+) -> StoryboardResponse:
+    return await service.generate_storyboard(project_id, payload or StoryboardGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/storyboard",
+    response_model=StoryboardResponse,
+    tags=["storyboard"],
+)
+async def get_storyboard(project_id: str, service: StoryboardServiceDep) -> StoryboardResponse:
+    return await service.get_storyboard(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/storyboard/approve",
+    response_model=StoryboardResponse,
+    tags=["storyboard"],
+)
+async def approve_storyboard(project_id: str, service: StoryboardServiceDep) -> StoryboardResponse:
+    return await service.approve_storyboard(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/scenes",
+    response_model=SceneResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["storyboard"],
+)
+async def create_scene(
+    project_id: str,
+    payload: SceneCreateRequest,
+    service: StoryboardServiceDep,
+) -> SceneResponse:
+    return await service.add_scene(project_id, payload)
+
+
+@router.put(
+    "/projects/{project_id}/scenes/reorder",
+    response_model=StoryboardResponse,
+    tags=["storyboard"],
+)
+async def reorder_scenes(
+    project_id: str,
+    payload: SceneReorderRequest,
+    service: StoryboardServiceDep,
+) -> StoryboardResponse:
+    return await service.reorder_scenes(project_id, payload)
+
+
+@router.put("/scenes/{scene_id}", response_model=SceneResponse, tags=["storyboard"])
+async def update_scene(
+    scene_id: str,
+    payload: SceneUpdateRequest,
+    service: StoryboardServiceDep,
+) -> SceneResponse:
+    return await service.update_scene(scene_id, payload)
+
+
+@router.put("/scenes/{scene_id}/lock", response_model=SceneResponse, tags=["storyboard"])
+async def set_scene_lock(
+    scene_id: str,
+    payload: SceneLockRequest,
+    service: StoryboardServiceDep,
+) -> SceneResponse:
+    return await service.set_scene_lock(scene_id, payload)
+
+
+@router.post(
+    "/scenes/{scene_id}/regenerate",
+    response_model=SceneResponse,
+    tags=["storyboard"],
+)
+async def regenerate_scene(
+    scene_id: str,
+    service: StoryboardServiceDep,
+    payload: SceneRegenerateRequest | None = None,
+) -> SceneResponse:
+    return await service.regenerate_scene(scene_id, payload or SceneRegenerateRequest())
+
+
+@router.delete(
+    "/scenes/{scene_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["storyboard"],
+)
+async def delete_scene(scene_id: str, service: StoryboardServiceDep) -> Response:
+    await service.delete_scene(scene_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

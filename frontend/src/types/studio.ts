@@ -492,3 +492,97 @@ export interface BatchAudioGenerationResponse {
     error: string | null;
   }[];
 }
+
+export type SceneVisualType =
+  | "ai_video"
+  | "ai_image"
+  | "blender_3d"
+  | "motion_graphics_2d"
+  | "text_animation"
+  | "stock_footage"
+  | "user_uploaded"
+  | "meme_reaction"
+  | "character_animation";
+
+export const SCENE_VISUAL_TYPES: { value: SceneVisualType; label: string }[] = [
+  { value: "blender_3d", label: "Blender 3D Animation" },
+  { value: "ai_video", label: "AI-Generated Video" },
+  { value: "ai_image", label: "AI-Generated Image" },
+  { value: "character_animation", label: "Character Animation" },
+  { value: "motion_graphics_2d", label: "2D Motion Graphics" },
+  { value: "text_animation", label: "Text Animation" },
+  { value: "meme_reaction", label: "Meme / Reaction Scene" },
+  { value: "stock_footage", label: "Stock Footage" },
+  { value: "user_uploaded", label: "User-Uploaded Footage" },
+];
+
+export const CAMERA_MOVEMENTS = [
+  "Slow push-in",
+  "Pull-out",
+  "Orbit",
+  "Pan",
+  "Tilt",
+  "Tracking",
+  "Dolly",
+  "Aerial fly-through",
+  "Close-up",
+  "Wide shot",
+  "Over-the-shoulder",
+  "Establishing shot",
+  "Static",
+] as const;
+
+export interface SceneItem {
+  id: string;
+  project_id: string;
+  storyboard_id: string;
+  order_index: number;
+  title: string;
+  duration_seconds: number;
+  section_id: string;
+  dialogue_ids: string[];
+  characters: string[];
+  visual_type: SceneVisualType;
+  visual_description: string;
+  visual_prompt: string;
+  character_reference: string;
+  camera_movement: string;
+  animation_type: string;
+  lighting: string;
+  environment: string;
+  background_music: string;
+  sound_effects: string[];
+  transition: string;
+  aspect_ratio: string;
+  is_locked: boolean;
+  production_decision_reason: string;
+  blender_template: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SceneValidationWarning {
+  scene_id: string;
+  code: string;
+  message: string;
+}
+
+export interface StoryboardDocument {
+  id: string;
+  project_id: string;
+  script_id: string;
+  total_duration_seconds: number;
+  status: string;
+  approved_at: string | null;
+  provider: string;
+  model: string;
+  fallback_used: boolean;
+  original_provider: string | null;
+  original_model: string | null;
+  original_error: string | null;
+  estimated_cost_usd: number;
+  scenes: SceneItem[];
+  validation_warnings: SceneValidationWarning[];
+  created_at: string;
+  updated_at: string;
+}
