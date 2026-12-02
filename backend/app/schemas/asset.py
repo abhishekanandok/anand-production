@@ -12,6 +12,7 @@ from app.schemas.common import ApprovalStatus, AssetType
 class GenerateVisualRequest(BaseModel):
     prompt_override: str | None = Field(default=None, max_length=2000)
     asset_type: AssetType = AssetType.IMAGE
+    use_character_reference: bool = True
     force_regenerate: bool = False
     is_reusable: bool = True
     override_budget: bool = False
@@ -21,9 +22,26 @@ class GenerateVideoRequest(BaseModel):
     prompt_override: str | None = Field(default=None, max_length=2000)
     duration_seconds: int | None = Field(default=None, ge=2, le=30)
     reference_asset_id: str | None = None
+    use_character_reference: bool = True
     force_regenerate: bool = False
     confirm_expensive: bool = False
     override_budget: bool = False
+    is_reusable: bool = True
+
+
+class LipSyncRequest(BaseModel):
+    character_id: str | None = None
+    dialogue_id: str | None = None
+    avatar_asset_id: str | None = None
+    force_regenerate: bool = False
+
+
+class AnimateImageRequest(BaseModel):
+    image_asset_id: str | None = None
+    camera_movement: str | None = Field(default=None, max_length=80)
+    duration_seconds: int | None = Field(default=None, ge=2, le=30)
+    fps: int = Field(default=30, ge=24, le=60)
+    force_regenerate: bool = False
     is_reusable: bool = True
 
 

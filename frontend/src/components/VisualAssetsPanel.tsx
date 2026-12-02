@@ -103,6 +103,26 @@ export function VisualAssetsPanel({
     }
   };
 
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleGenerateVideo = async (sceneId: string, force = false) => {
     setBusyKey(`vid-${sceneId}`);
     setError(null);
@@ -130,6 +150,26 @@ export function VisualAssetsPanel({
     }
   };
 
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleGenerate3D = async (sceneId: string, templateId?: string | null) => {
     setBusyKey(`3d-${sceneId}`);
     setError(null);
@@ -147,6 +187,26 @@ export function VisualAssetsPanel({
           ? "Reused cached Blender 3D render ($0.00)."
           : "Rendered Blender 3D scene."
       );
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError({ message: err.message, hint: err.recoveryHint });
@@ -185,6 +245,72 @@ export function VisualAssetsPanel({
     }
   };
 
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAnimateImage = async (sceneId: string, cameraMovement?: string) => {
+    setBusyKey(`kb-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.animateSceneImage(sceneId, {
+        camera_movement: cameraMovement || undefined,
+      });
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(
+        created.cache_hit
+          ? "Reused cached Ken Burns motion clip ($0.00)."
+          : `Animated scene image (${created.model} Ken Burns MP4).`
+      );
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleUpload = async (file: File | undefined, sceneId?: string) => {
     if (!file || !projectId) return;
     setBusyKey(`up-${sceneId || "project"}`);
@@ -194,6 +320,26 @@ export function VisualAssetsPanel({
       const uploaded = await studioApi.uploadProjectAsset(projectId, file, sceneId);
       setAssets((prev) => [uploaded, ...prev]);
       setNotice(`Uploaded '${file.name}'.`);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleLipSync = async (sceneId: string) => {
+    setBusyKey(`lip-${sceneId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await studioApi.generateSceneLipSync(sceneId, {});
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== created.id);
+        return [created, ...filtered];
+      });
+      setNotice(`Generated lip-synced character video (${created.provider}).`);
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError({ message: err.message, hint: err.recoveryHint });
@@ -335,6 +481,15 @@ export function VisualAssetsPanel({
                   </button>
                   <button
                     type="button"
+                    disabled={busyKey === `kb-${sc.id}`}
+                    onClick={() => void handleAnimateImage(sc.id, sc.camera_movement)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-amber-200"
+                  >
+                    <Film className="h-3.5 w-3.5" />
+                    Animate Image
+                  </button>
+                  <button
+                    type="button"
                     disabled={busyKey === `3d-${sc.id}`}
                     onClick={() => void handleGenerate3D(sc.id, sc.blender_template)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-purple-200"
@@ -365,6 +520,16 @@ export function VisualAssetsPanel({
                   >
                     Preview Frame
                   </button>
+                  {sc.characters && sc.characters.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={busyKey === `lip-${sc.id}`}
+                      onClick={() => void handleLipSync(sc.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-200"
+                    >
+                      Lip-Sync ({sc.characters.join(", ")})
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={busyKey === `img-${sc.id}`}

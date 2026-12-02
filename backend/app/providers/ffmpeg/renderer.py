@@ -24,6 +24,76 @@ class RenderSceneInput:
     camera_movement: str
 
 
+_KEN_BURNS_PRESETS: dict[str, tuple[str, str, str]] = {
+    "push_in": (
+        "min(1.14,1.0+0.14*on/{frames})",
+        "iw/2-(iw/zoom/2)",
+        "ih/2-(ih/zoom/2)",
+    ),
+    "pull_out": (
+        "max(1.0,1.14-0.14*on/{frames})",
+        "iw/2-(iw/zoom/2)",
+        "ih/2-(ih/zoom/2)",
+    ),
+    "pan": (
+        "1.10",
+        "(iw-iw/zoom)*(on/{frames})",
+        "ih/2-(ih/zoom/2)",
+    ),
+    "tilt": (
+        "1.10",
+        "iw/2-(iw/zoom/2)",
+        "(ih-ih/zoom)*(on/{frames})",
+    ),
+    "drift": (
+        "min(1.12,1.0+0.12*on/{frames})",
+        "(iw-iw/zoom)*(0.2+0.6*(on/{frames}))",
+        "(ih-ih/zoom)*(0.2+0.6*(on/{frames}))",
+    ),
+}
+
+
+def build_ken_burns_filter(
+    *,
+    camera_movement: str,
+    width: int,
+    height: int,
+    fps: int,
+    duration_seconds: float,
+) -> tuple[str, bool]:
+    """Return (vf_filter_string, uses_zoompan) for image-to-motion rendering."""
+    normalized = (camera_movement or "Slow push-in").strip().lower()
+    if normalized == "static":
+        vf = (
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
+        )
+        return vf, False
+
+    preset_key = "push_in"
+    if any(k in normalized for k in ("pull", "wide", "establish")):
+        preset_key = "pull_out"
+    elif "pan" in normalized:
+        preset_key = "pan"
+    elif "tilt" in normalized:
+        preset_key = "tilt"
+    elif any(k in normalized for k in ("orbit", "aerial", "fly", "tracking")):
+        preset_key = "drift"
+
+    frames = max(1, int(round(max(0.5, duration_seconds) * fps)))
+    z_tpl, x_tpl, y_tpl = _KEN_BURNS_PRESETS[preset_key]
+    z_expr = z_tpl.format(frames=frames)
+    x_expr = x_tpl.format(frames=frames)
+    y_expr = y_tpl.format(frames=frames)
+    up_w, up_h = width * 2, height * 2
+    vf = (
+        f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase,"
+        f"crop={up_w}:{up_h},setsar=1,"
+        f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={frames}:s={width}x{height}:fps={fps}"
+    )
+    return vf, True
+
+
 class FFmpegEngineProtocol(Protocol):
     def check_installed(self) -> tuple[str, str]: ...
 
@@ -141,27 +211,35 @@ class SubprocessFFmpegEngine:
                     str(output_path),
                 ]
             else:
-                args = [
-                    ffmpeg_exe,
-                    "-y",
-                    "-loop",
-                    "1",
-                    "-i",
-                    str(scene.visual_path),
-                    "-t",
-                    str(dur),
-                    "-vf",
-                    vf,
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "medium",
-                    "-crf",
-                    str(crf),
-                    "-pix_fmt",
-                    "yuv420p",
-                    str(output_path),
-                ]
+                img_vf, uses_zoompan = build_ken_burns_filter(
+                    camera_movement=scene.camera_movement,
+                    width=width,
+                    height=height,
+                    fps=fps,
+                    duration_seconds=dur,
+                )
+                args = [ffmpeg_exe, "-y"]
+                if not uses_zoompan:
+                    args.extend(["-loop", "1"])
+                args.extend(
+                    [
+                        "-i",
+                        str(scene.visual_path),
+                        "-t",
+                        str(dur),
+                        "-vf",
+                        img_vf,
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "medium",
+                        "-crf",
+                        str(crf),
+                        "-pix_fmt",
+                        "yuv420p",
+                        str(output_path),
+                    ]
+                )
         else:
             # Dark studio backdrop segment when a scene has no visual asset yet
             args = [

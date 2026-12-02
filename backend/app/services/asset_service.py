@@ -12,22 +12,33 @@ from typing import Any
 from app.config import Settings
 from app.core.exceptions import (
     BudgetExceededError,
+    ProviderConfigurationError,
+    ProviderExecutionError,
     StudioError,
     WorkflowPreconditionError,
 )
 from app.core.storage import StorageService, sanitize_filename
+from app.providers.ffmpeg.renderer import (
+    FFmpegEngineProtocol,
+    RenderSceneInput,
+    SubprocessFFmpegEngine,
+)
 from app.providers.image.adapters import build_image_adapter
+from app.providers.registry import ProviderRegistry
 from app.providers.video.adapters import build_video_adapter
 from app.repositories.asset_repo import AssetRepository
+from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.asset import (
+    AnimateImageRequest,
     AssetApprovalRequest,
     AssetDetailResponse,
     AssetListResponse,
     GenerateVideoRequest,
     GenerateVisualRequest,
+    LipSyncRequest,
 )
 from app.schemas.common import ApprovalStatus, AssetType, ProductionStage, TaskType
 from app.services.project_service import CostService
@@ -125,6 +136,9 @@ class AssetService:
         cost_service: CostService,
         image_adapter_factory: Any = None,
         video_adapter_factory: Any = None,
+        ffmpeg_engine: FFmpegEngineProtocol | None = None,
+        cd_repo: CharacterDialogueRepository | None = None,
+        lipsync_adapter_factory: Any = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -135,6 +149,9 @@ class AssetService:
         self._cost_service = cost_service
         self._image_factory = image_adapter_factory
         self._video_factory = video_adapter_factory
+        self._ffmpeg = ffmpeg_engine or SubprocessFFmpegEngine(settings)
+        self._cd_repo = cd_repo
+        self._lipsync_factory = lipsync_adapter_factory
 
     def _to_response(self, doc: dict[str, Any], *, cache_hit: bool = False) -> AssetDetailResponse:
         filename = Path(doc["output_path"]).name
@@ -161,6 +178,53 @@ class AssetService:
             return p
         return self._storage.root.parent / p
 
+    async def _resolve_character_consistency(
+        self, project_id: str, scene: dict[str, Any]
+    ) -> tuple[str, list[str], bytes | None]:
+        """Return (consistency_prompt_suffix, ref_asset_ids, primary_ref_bytes)."""
+        if self._cd_repo is None:
+            return "", [], None
+        scene_char_keys = {str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()}
+        if not scene_char_keys and not scene.get("character_reference"):
+            return "", [], None
+
+        chars = await self._cd_repo.list_characters(project_id)
+        matched = [
+            ch
+            for ch in chars
+            if str(ch.get("speaker_key") or "").lower() in scene_char_keys
+            or str(ch.get("name") or "").lower() in scene_char_keys
+            or str(ch.get("id") or "").lower() in scene_char_keys
+        ]
+        notes: list[str] = []
+        ref_urls: set[str] = set()
+        for ch in matched:
+            lock = (ch.get("consistency_instructions") or ch.get("description") or "").strip()
+            if lock:
+                notes.append(f"{ch['name']}: {lock}")
+            if ch.get("visual_reference"):
+                ref_urls.add(str(ch["visual_reference"]))
+
+        if scene.get("character_reference"):
+            notes.append(str(scene["character_reference"]).strip())
+
+        ref_ids: list[str] = []
+        primary_bytes: bytes | None = None
+        if ref_urls:
+            proj_assets = await self._asset_repo.list_project_assets(project_id)
+            for asset in proj_assets:
+                if asset.get("asset_type") == AssetType.CHARACTER_REFERENCE.value:
+                    fname = Path(asset["output_path"]).name
+                    if any(fname in u or asset["output_path"] in u for u in ref_urls):
+                        ref_ids.append(asset["id"])
+                        if primary_bytes is None:
+                            p = self._resolve_disk_path(asset["output_path"])
+                            if p.exists() and str(asset.get("mime_type") or "").startswith("image/"):
+                                primary_bytes = p.read_bytes()
+
+        suffix = f" Character consistency lock: {'; '.join(notes)}." if notes else ""
+        return suffix, ref_ids, primary_bytes
+
     async def generate_scene_visual(
         self, scene_id: str, payload: GenerateVisualRequest
     ) -> AssetDetailResponse:
@@ -168,14 +232,23 @@ class AssetService:
         project_id = scene["project_id"]
         await self._project_repo.get_project(project_id)
 
-        prompt = (payload.prompt_override or scene.get("visual_prompt") or "").strip()
-        if not prompt:
+        base_prompt = (payload.prompt_override or scene.get("visual_prompt") or "").strip()
+        if not base_prompt:
             raise StudioError(
                 f"Scene '{scene['title']}' is missing a visual prompt.",
                 code="MISSING_VISUAL_PROMPT",
                 status_code=422,
                 recovery_hint="Edit the scene visual prompt or pass prompt_override.",
             )
+
+        char_ref_ids: list[str] = []
+        prompt = base_prompt
+        if payload.use_character_reference:
+            char_suffix, char_ref_ids, _ = await self._resolve_character_consistency(
+                project_id, scene
+            )
+            if char_suffix and char_suffix.strip() not in base_prompt:
+                prompt = f"{base_prompt}{char_suffix}"
 
         provider = self._settings.image_provider or "mock"
         model = self._settings.image_model or "mock-image-v1"
@@ -186,6 +259,7 @@ class AssetService:
             asset_type=payload.asset_type.value,
             prompt=prompt,
             aspect_ratio=aspect,
+            reference_asset_ids=char_ref_ids,
         )
 
         if not payload.force_regenerate:
@@ -233,7 +307,7 @@ class AssetService:
                 "provider": res.provider,
                 "model": res.model,
                 "prompt": prompt,
-                "reference_asset_ids": [],
+                "reference_asset_ids": char_ref_ids,
                 "cache_key": cache_key,
                 "output_path": rel_path,
                 "mime_type": res.mime_type,
@@ -290,6 +364,16 @@ class AssetService:
 
         ref_bytes: bytes | None = None
         ref_ids: list[str] = []
+        if payload.use_character_reference:
+            char_suffix, char_ref_ids, char_ref_bytes = await self._resolve_character_consistency(
+                project_id, scene
+            )
+            if char_suffix and char_suffix.strip() not in prompt:
+                prompt = f"{prompt}{char_suffix}"
+            ref_ids.extend(char_ref_ids)
+            if payload.reference_asset_id is None and char_ref_bytes is not None:
+                ref_bytes = char_ref_bytes
+
         if payload.reference_asset_id:
             ref_asset = await self._asset_repo.get_asset(payload.reference_asset_id)
             ref_path = self._resolve_disk_path(ref_asset["output_path"])
@@ -300,7 +384,8 @@ class AssetService:
                     status_code=422,
                 )
             ref_bytes = ref_path.read_bytes()
-            ref_ids = [payload.reference_asset_id]
+            if payload.reference_asset_id not in ref_ids:
+                ref_ids.append(payload.reference_asset_id)
 
         provider = self._settings.video_provider or "mock"
         model = self._settings.video_model or "mock-video-v1"
@@ -326,6 +411,32 @@ class AssetService:
                 return self._to_response(cached, cache_hit=True)
 
         await self._check_budget(payload.override_budget)
+        if self._video_factory is None and provider != "mock":
+            status = ProviderRegistry(self._settings).evaluate_task(TaskType.VIDEO)
+            if not status.is_valid:
+                raise ProviderConfigurationError(
+                    status.message,
+                    code=status.status.upper(),
+                    details={
+                        "provider": status.provider,
+                        "model": status.model,
+                        "supported_capabilities": status.supported_capabilities,
+                    },
+                )
+
+        adapter = (
+            self._video_factory(provider)
+            if self._video_factory is not None
+            else build_video_adapter(self._settings, provider)
+        )
+        if ref_bytes is not None and not getattr(adapter, "supports_image_to_video", True):
+            raise ProviderExecutionError(
+                f"Video provider '{provider}' does not support image-to-video reference frames.",
+                code="UNSUPPORTED_CAPABILITY",
+                status_code=422,
+                recovery_hint="Remove reference_asset_id or animate the image using Ken Burns motion.",
+            )
+
         logger.info(
             "[Assets] Scene '%s': generating AI video clip (%s/%s, aspect=%s, %ss)...",
             scene["title"],
@@ -333,12 +444,6 @@ class AssetService:
             model,
             aspect,
             dur,
-        )
-
-        adapter = (
-            self._video_factory(provider)
-            if self._video_factory is not None
-            else build_video_adapter(self._settings, provider)
         )
         res = await adapter.generate_video(
             prompt=prompt,
@@ -387,6 +492,115 @@ class AssetService:
             output_units=1,
             estimated_cost_usd=res.estimated_cost_usd,
             new_stage=ProductionStage.ASSETS.value,
+        )
+        return self._to_response(doc, cache_hit=False)
+
+    async def animate_scene_image(
+        self, scene_id: str, payload: AnimateImageRequest
+    ) -> AssetDetailResponse:
+        """Turn an existing scene image into a smooth 1080p Ken Burns MP4 motion clip."""
+        scene = await self._sb_repo.get_scene(scene_id)
+        project_id = scene["project_id"]
+        await self._project_repo.get_project(project_id)
+
+        source_asset: dict[str, Any] | None = None
+        if payload.image_asset_id:
+            source_asset = await self._asset_repo.get_asset(payload.image_asset_id)
+        else:
+            project_assets = await self._asset_repo.list_project_assets(project_id)
+            for asset in project_assets:
+                if asset.get("scene_id") == scene_id and str(
+                    asset.get("mime_type") or ""
+                ).startswith("image/"):
+                    source_asset = asset
+                    break
+
+        if not source_asset:
+            raise StudioError(
+                f"Scene '{scene['title']}' has no generated or uploaded image to animate.",
+                code="MISSING_SOURCE_IMAGE",
+                status_code=422,
+                recovery_hint="Generate or upload a scene image first, then animate it.",
+            )
+
+        img_path = self._resolve_disk_path(source_asset["output_path"])
+        if not img_path.exists():
+            raise StudioError(
+                "Source scene image file is missing from disk.",
+                code="MISSING_SOURCE_IMAGE",
+                status_code=422,
+            )
+
+        camera_movement = (
+            payload.camera_movement or scene.get("camera_movement") or "Slow push-in"
+        ).strip()
+        duration_sec = float(
+            payload.duration_seconds or max(3, int(scene.get("duration_seconds") or 6))
+        )
+        aspect = scene.get("aspect_ratio") or "16:9"
+        w, h = (
+            (1080, 1920)
+            if aspect == "9:16"
+            else ((1080, 1080) if aspect == "1:1" else (1920, 1080))
+        )
+
+        cache_key = compute_asset_cache_key(
+            provider="ffmpeg_ken_burns",
+            model=camera_movement.lower(),
+            asset_type=AssetType.VIDEO_CLIP.value,
+            prompt=f"{source_asset['id']}:{camera_movement}:fps={payload.fps}",
+            aspect_ratio=aspect,
+            duration_seconds=int(round(duration_sec)),
+            reference_asset_ids=[source_asset["id"]],
+        )
+        if not payload.force_regenerate:
+            cached = await self._asset_repo.find_cached_asset(
+                project_id=project_id, cache_key=cache_key
+            )
+            if cached and self._resolve_disk_path(cached["output_path"]).exists():
+                return self._to_response(cached, cache_hit=True)
+
+        self._storage.ensure_project_dir(project_id)
+        fname = sanitize_filename(f"motion_{scene_id}_{uuid.uuid4().hex[:8]}.mp4")
+        out_path = self._storage.resolve_within_root(
+            "projects", sanitize_filename(project_id), "assets", fname
+        )
+        await self._ffmpeg.render_scene_segment(
+            scene=RenderSceneInput(
+                scene_id=scene_id,
+                order_index=int(scene.get("order_index") or 0),
+                duration_seconds=duration_sec,
+                visual_path=img_path,
+                is_video=False,
+                camera_movement=camera_movement,
+            ),
+            output_path=out_path,
+            width=w,
+            height=h,
+            fps=payload.fps,
+            crf=20,
+        )
+        rel_path = str(out_path.relative_to(self._storage.root.parent))
+        doc = await self._asset_repo.create_asset(
+            {
+                "project_id": project_id,
+                "scene_id": scene_id,
+                "asset_type": AssetType.VIDEO_CLIP.value,
+                "provider": "ffmpeg_ken_burns",
+                "model": camera_movement,
+                "prompt": f"Ken Burns ({camera_movement}) from image {source_asset['id'][:8]}",
+                "reference_asset_ids": [source_asset["id"]],
+                "cache_key": cache_key,
+                "output_path": rel_path,
+                "mime_type": "video/mp4",
+                "width": w,
+                "height": h,
+                "duration_seconds": duration_sec,
+                "status": "completed",
+                "approval_status": ApprovalStatus.PENDING.value,
+                "cost_usd": 0.0,
+                "is_reusable": payload.is_reusable,
+            }
         )
         return self._to_response(doc, cache_hit=False)
 
@@ -546,3 +760,118 @@ class AssetService:
                 status_code=404,
             )
         return path, doc.get("mime_type", "application/octet-stream"), path.name
+
+    async def generate_lip_sync(
+        self, scene_id: str, payload: LipSyncRequest
+    ) -> AssetDetailResponse:
+        """Capability-gated character lip-sync: never fabricates lip-sync without a configured provider."""
+        scene = await self._sb_repo.get_scene(scene_id)
+        project_id = scene["project_id"]
+        await self._project_repo.get_project(project_id)
+
+        audio_path: Path | None = None
+        if self._cd_repo is not None:
+            dialogues = await self._cd_repo.list_dialogues(project_id)
+            target_dlg = None
+            if payload.dialogue_id:
+                target_dlg = next((d for d in dialogues if d.get("id") == payload.dialogue_id), None)
+            else:
+                linked = set(scene.get("dialogue_ids") or [])
+                target_dlg = next(
+                    (
+                        d
+                        for d in dialogues
+                        if d.get("audio_file_path")
+                        and (not linked or d.get("id") in linked)
+                    ),
+                    None,
+                )
+            if target_dlg and target_dlg.get("audio_file_path"):
+                candidate = self._resolve_disk_path(target_dlg["audio_file_path"])
+                if candidate.exists():
+                    audio_path = candidate
+
+        if audio_path is None:
+            raise StudioError(
+                f"Scene '{scene['title']}' has no generated dialogue audio for lip-sync.",
+                code="MISSING_SOURCE_AUDIO",
+                status_code=422,
+                recovery_hint="Generate voiceover audio in the Characters & Audio step first.",
+            )
+
+        avatar_asset: dict[str, Any] | None = None
+        if payload.avatar_asset_id:
+            avatar_asset = await self._asset_repo.get_asset(payload.avatar_asset_id)
+        else:
+            assets = await self._asset_repo.list_project_assets(project_id)
+            avatar_asset = next(
+                (
+                    a
+                    for a in assets
+                    if str(a.get("mime_type") or "").startswith("image/")
+                    and (
+                        a.get("scene_id") == scene_id
+                        or a.get("asset_type") == AssetType.CHARACTER_REFERENCE.value
+                    )
+                ),
+                None,
+            )
+        if not avatar_asset or not self._resolve_disk_path(avatar_asset["output_path"]).exists():
+            raise StudioError(
+                f"Scene '{scene['title']}' has no character avatar or reference image on disk.",
+                code="MISSING_AVATAR_VISUAL",
+                status_code=422,
+                recovery_hint="Generate a character reference sheet or scene image first.",
+            )
+
+        provider = (self._settings.lipsync_provider or "").strip().lower()
+        api_key = self._settings.get_provider_api_key("lipsync")
+        if self._lipsync_factory is None and (not provider or not api_key):
+            raise ProviderConfigurationError(
+                "Lip-sync generation is disabled because no dedicated lip-sync provider is configured.",
+                code="LIPSYNC_NOT_CONFIGURED",
+                recovery_hint=(
+                    "Configure LIPSYNC_PROVIDER and LIPSYNC_API_KEY in .env, or render character scenes "
+                    "with narrator voiceover and subtitles."
+                ),
+            )
+
+        adapter = self._lipsync_factory(provider or "custom")
+        avatar_bytes = self._resolve_disk_path(avatar_asset["output_path"]).read_bytes()
+        audio_bytes = audio_path.read_bytes()
+        res = await adapter.generate_lip_sync(
+            avatar_bytes=avatar_bytes,
+            audio_bytes=audio_bytes,
+            model=self._settings.lipsync_model or "lipsync-v1",
+            timeout_seconds=self._settings.request_timeout_seconds,
+        )
+
+        self._storage.ensure_project_dir(project_id)
+        fname = sanitize_filename(f"lipsync_{scene_id}_{uuid.uuid4().hex[:8]}.mp4")
+        out_path = self._storage.resolve_within_root(
+            "projects", sanitize_filename(project_id), "assets", fname
+        )
+        out_path.write_bytes(res.video_bytes)
+        rel_path = str(out_path.relative_to(self._storage.root.parent))
+        doc = await self._asset_repo.create_asset(
+            {
+                "project_id": project_id,
+                "scene_id": scene_id,
+                "asset_type": AssetType.VIDEO_CLIP.value,
+                "provider": res.provider,
+                "model": res.model,
+                "prompt": f"Lip-synced character video for scene {scene['title']}",
+                "reference_asset_ids": [avatar_asset["id"]],
+                "cache_key": None,
+                "output_path": rel_path,
+                "mime_type": res.mime_type,
+                "width": res.width,
+                "height": res.height,
+                "duration_seconds": res.duration_seconds,
+                "status": "completed",
+                "approval_status": ApprovalStatus.PENDING.value,
+                "cost_usd": res.estimated_cost_usd,
+                "is_reusable": False,
+            }
+        )
+        return self._to_response(doc, cache_hit=False)

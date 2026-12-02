@@ -372,6 +372,11 @@ export function CharactersPanel({
                       {ch.consistency_instructions}
                     </div>
                   ) : null}
+                  {ch.visual_reference ? (
+                    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                      Reference Sheet Locked
+                    </div>
+                  ) : null}
                   {ch.visual_reference && ch.visual_reference.startsWith("/api/") ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img

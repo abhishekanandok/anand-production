@@ -485,6 +485,21 @@ export const studioApi = {
       body: JSON.stringify(payload),
     }),
 
+  animateSceneImage: (
+    sceneId: string,
+    payload: {
+      image_asset_id?: string;
+      camera_movement?: string;
+      duration_seconds?: number;
+      fps?: number;
+      force_regenerate?: boolean;
+    } = {}
+  ) =>
+    request<AssetDetail>(`/scenes/${sceneId}/animate-image`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   listProjectAssets: (projectId: string) =>
     request<{ items: AssetDetail[]; total: number }>(
       `/projects/${projectId}/assets`
@@ -528,6 +543,20 @@ export const studioApi = {
     request<AssetDetail>(`/characters/${characterId}/generate-reference`, {
       method: "POST",
       body: JSON.stringify({}),
+    }),
+
+  generateSceneLipSync: (
+    sceneId: string,
+    payload: {
+      character_id?: string;
+      dialogue_id?: string;
+      avatar_asset_id?: string;
+      force_regenerate?: boolean;
+    } = {}
+  ) =>
+    request<AssetDetail>(`/scenes/${sceneId}/lip-sync`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   // Phase 7: Memes & Reactions

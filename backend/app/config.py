@@ -60,6 +60,8 @@ class Settings(BaseSettings):
 
     transcription_provider: str = "whisper"
     transcription_model: str = "whisper-1"
+    lipsync_provider: str = ""
+    lipsync_model: str = ""
 
     # Optional explicit fallbacks
     text_fallback_provider: str = ""
@@ -76,6 +78,7 @@ class Settings(BaseSettings):
     google_tts_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None
     runway_api_key: SecretStr | None = None
+    lipsync_api_key: SecretStr | None = None
     openai_tts_model: str = "tts-1"
 
     # 3D Animation & Video Rendering
@@ -109,6 +112,7 @@ class Settings(BaseSettings):
         "video_provider",
         "voice_provider",
         "transcription_provider",
+        "lipsync_provider",
         "text_fallback_provider",
         "research_fallback_provider",
         "structure_fallback_provider",
@@ -153,6 +157,7 @@ class Settings(BaseSettings):
             "google_tts": self.google_tts_api_key,
             "tavily": self.tavily_api_key,
             "runway": self.runway_api_key,
+            "lipsync": self.lipsync_api_key,
         }
         secret = mapping.get(provider.lower())
         if not secret:

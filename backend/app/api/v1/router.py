@@ -35,11 +35,13 @@ from app.repositories.shorts_repo import ShortsRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.asset import (
+    AnimateImageRequest,
     AssetApprovalRequest,
     AssetDetailResponse,
     AssetListResponse,
     GenerateVideoRequest,
     GenerateVisualRequest,
+    LipSyncRequest,
 )
 from app.schemas.blender_3d import (
     CharacterReferenceRequest,
@@ -270,6 +272,9 @@ def get_asset_service(
         cost_service=CostService(project_repo, settings),
         image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
         video_adapter_factory=getattr(request.app.state, "video_adapter_factory", None),
+        ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
+        cd_repo=CharacterDialogueRepository(db),
+        lipsync_adapter_factory=getattr(request.app.state, "lipsync_adapter_factory", None),
     )
 
 
@@ -289,6 +294,7 @@ def get_blender_3d_service(
         asset_repo=AssetRepository(db),
         blender_runner=getattr(request.app.state, "blender_runner", None),
         image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
+        artifacts=ProjectArtifactStore(storage),
     )
 
 
@@ -1077,6 +1083,32 @@ async def generate_scene_video(
     payload: GenerateVideoRequest | None = None,
 ) -> AssetDetailResponse:
     return await service.generate_scene_video(scene_id, payload or GenerateVideoRequest())
+
+
+@router.post(
+    "/scenes/{scene_id}/animate-image",
+    response_model=AssetDetailResponse,
+    tags=["assets"],
+)
+async def animate_scene_image(
+    scene_id: str,
+    service: AssetServiceDep,
+    payload: AnimateImageRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.animate_scene_image(scene_id, payload or AnimateImageRequest())
+
+
+@router.post(
+    "/scenes/{scene_id}/lip-sync",
+    response_model=AssetDetailResponse,
+    tags=["assets", "characters"],
+)
+async def generate_scene_lip_sync(
+    scene_id: str,
+    service: AssetServiceDep,
+    payload: LipSyncRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.generate_lip_sync(scene_id, payload or LipSyncRequest())
 
 
 @router.post(

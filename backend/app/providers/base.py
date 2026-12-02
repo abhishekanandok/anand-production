@@ -17,6 +17,7 @@ class AICapability(StrEnum):
     VIDEO_GENERATION = "video_generation"
     SPEECH_GENERATION = "speech_generation"
     SPEECH_TRANSCRIPTION = "speech_transcription"
+    LIP_SYNC = "lip_sync"
     EMBEDDINGS = "embeddings"
 
 

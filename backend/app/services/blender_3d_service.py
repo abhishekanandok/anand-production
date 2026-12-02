@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
-from app.core.exceptions import StudioError
+from app.core.artifacts import ProjectArtifactStore, write_json_atomic
+from app.core.exceptions import ProviderExecutionError, StudioError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import (
     BLENDER_TEMPLATE_CATALOG,
@@ -54,6 +55,7 @@ class Blender3DService:
         asset_repo: AssetRepository,
         blender_runner: BlenderRunnerProtocol | None = None,
         image_adapter_factory: Any = None,
+        artifacts: ProjectArtifactStore | None = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -64,6 +66,7 @@ class Blender3DService:
         self._asset_repo = asset_repo
         self._runner = blender_runner or SubprocessBlenderRunner(settings)
         self._image_factory = image_adapter_factory
+        self._artifacts = artifacts or ProjectArtifactStore(storage)
 
     def list_templates(self) -> TemplateCatalogResponse:
         probe = SubprocessBlenderRunner(self._settings)
@@ -167,6 +170,35 @@ class Blender3DService:
             output_path=out_path,
             timeout_seconds=max(300, self._settings.request_timeout_seconds),
         )
+        if not out_path.exists() or out_path.stat().st_size == 0:
+            raise ProviderExecutionError(
+                f"Blender template '{template.template_id}' finished without a non-empty MP4 output.",
+                code="BLENDER_RENDER_FAILED",
+                status_code=502,
+            )
+
+        char_ref_ids: list[str] = []
+        scene_char_keys = {str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()}
+        if scene_char_keys:
+            chars = await self._cd_repo.list_characters(project_id)
+            matched_refs = {
+                str(ch.get("visual_reference"))
+                for ch in chars
+                if ch.get("visual_reference")
+                and (
+                    str(ch.get("speaker_key") or "").lower() in scene_char_keys
+                    or str(ch.get("name") or "").lower() in scene_char_keys
+                )
+            }
+            if matched_refs:
+                proj_assets = await self._asset_repo.list_project_assets(project_id)
+                char_ref_ids = [
+                    a["id"]
+                    for a in proj_assets
+                    if a.get("asset_type") == AssetType.CHARACTER_REFERENCE.value
+                    and any(Path(a["output_path"]).name in ref for ref in matched_refs)
+                ]
+
         logger.info(
             "[Blender 3D] Rendered template=%s for scene='%s' -> %s",
             template.template_id,
@@ -188,7 +220,7 @@ class Blender3DService:
                 "provider": "blender",
                 "model": template.template_id,
                 "prompt": f"Blender 3D template '{template.template_id}' ({aspect}, {duration}s)",
-                "reference_asset_ids": [],
+                "reference_asset_ids": char_ref_ids,
                 "cache_key": cache_key,
                 "output_path": rel_path,
                 "mime_type": "video/mp4",
@@ -202,6 +234,15 @@ class Blender3DService:
             }
         )
         await self._rs_repo.update_project_stage(project_id, ProductionStage.ASSETS.value)
+        order_idx = int(scene.get("order_index") or 0) + 1
+        write_json_atomic(
+            self._artifacts.project_dir(project_id) / "scenes" / f"scene-{order_idx:03d}.json",
+            scene,
+        )
+        self._artifacts.append_log(
+            project_id,
+            f"Blender 3D rendered template='{template.template_id}' for scene '{scene.get('title', scene_id)}'.",
+        )
         return AssetDetailResponse(
             **doc,
             cache_hit=False,
