@@ -1,0 +1,325 @@
+"""Versioned API v1 routes for Phase 1 foundation."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Request, Response, status
+
+from app.config import Settings
+from app.core.exceptions import DatabaseUnavailableError
+from app.core.storage import StorageService
+from app.database import DatabaseBackend
+from app.providers.executor import ProviderExecutor
+from app.providers.registry import ProviderRegistry
+from app.repositories.research_script_repo import ResearchScriptRepository
+from app.repositories.studio_repo import ProjectRepository
+from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
+from app.schemas.project import (
+    ProjectCreate,
+    ProjectDetail,
+    ProjectListResponse,
+    ProjectUpdate,
+)
+from app.schemas.provider import (
+    ProvidersCapabilitiesResponse,
+    ProvidersStatusResponse,
+)
+from app.schemas.research import (
+    ResearchDocumentResponse,
+    ResearchGenerateRequest,
+    ResearchUpdateRequest,
+)
+from app.schemas.script import (
+    ScriptDocumentResponse,
+    ScriptGenerateRequest,
+    ScriptUpdateRequest,
+    ScriptVersionListResponse,
+    SectionTransformRequest,
+)
+from app.services.project_service import CostService, ProjectService
+from app.services.research_script_service import ResearchScriptService
+
+router = APIRouter(prefix="/api/v1")
+
+
+def get_settings_dep(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_db_dep(request: Request) -> DatabaseBackend:
+    return request.app.state.db
+
+
+def get_storage_dep(request: Request) -> StorageService:
+    return request.app.state.storage
+
+
+def get_registry_dep(request: Request) -> ProviderRegistry:
+    return request.app.state.provider_registry
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+DbDep = Annotated[DatabaseBackend, Depends(get_db_dep)]
+StorageDep = Annotated[StorageService, Depends(get_storage_dep)]
+RegistryDep = Annotated[ProviderRegistry, Depends(get_registry_dep)]
+
+
+def get_project_service(db: DbDep, storage: StorageDep) -> ProjectService:
+    return ProjectService(ProjectRepository(db), storage)
+
+
+def get_cost_service(db: DbDep, settings: SettingsDep) -> CostService:
+    return CostService(ProjectRepository(db), settings)
+
+
+def get_research_script_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    registry: RegistryDep,
+) -> ResearchScriptService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return ResearchScriptService(
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+    )
+
+
+ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
+CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
+ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
+
+
+@router.get("/health", tags=["system"])
+async def health_check(settings: SettingsDep, db: DbDep) -> dict:
+    db_ok = await db.ping()
+    if not db_ok:
+        raise DatabaseUnavailableError(
+            "Cloud MongoDB is unreachable.",
+            recovery_hint="Check MONGODB_URI in .env and verify Atlas network connectivity.",
+        )
+    return {
+        "status": "ok",
+        "app_name": settings.app_name,
+        "environment": settings.app_env,
+        "database": {"type": "mongodb", "connected": True, "db_name": settings.mongodb_db_name},
+    }
+
+
+@router.post("/projects", response_model=ProjectDetail, tags=["projects"])
+async def create_project(
+    payload: ProjectCreate,
+    response: Response,
+    service: ProjectServiceDep,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> ProjectDetail:
+    project, created = await service.create_project(payload, idempotency_key)
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return project
+
+
+@router.get("/projects", response_model=ProjectListResponse, tags=["projects"])
+async def list_projects(service: ProjectServiceDep) -> ProjectListResponse:
+    return await service.list_projects()
+
+
+@router.get("/projects/{project_id}", response_model=ProjectDetail, tags=["projects"])
+async def get_project(project_id: str, service: ProjectServiceDep) -> ProjectDetail:
+    return await service.get_project(project_id)
+
+
+@router.put("/projects/{project_id}", response_model=ProjectDetail, tags=["projects"])
+async def update_project(
+    project_id: str,
+    payload: ProjectUpdate,
+    service: ProjectServiceDep,
+) -> ProjectDetail:
+    return await service.update_project(project_id, payload)
+
+
+@router.delete(
+    "/projects/{project_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["projects"],
+)
+async def delete_project(project_id: str, service: ProjectServiceDep) -> Response:
+    await service.delete_project(project_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/providers/status", response_model=ProvidersStatusResponse, tags=["providers"])
+async def get_providers_status(
+    settings: SettingsDep,
+    registry: RegistryDep,
+) -> ProvidersStatusResponse:
+    return ProvidersStatusResponse(
+        default_provider=settings.default_ai_provider,
+        tasks=registry.get_all_task_statuses(),
+        system_tools=registry.check_system_tools(),
+    )
+
+
+@router.get(
+    "/providers/capabilities",
+    response_model=ProvidersCapabilitiesResponse,
+    tags=["providers"],
+)
+async def get_providers_capabilities(
+    registry: RegistryDep,
+) -> ProvidersCapabilitiesResponse:
+    return ProvidersCapabilitiesResponse(providers=registry.list_capabilities())
+
+
+@router.get("/costs/summary", response_model=GlobalCostSummary, tags=["costs"])
+async def get_global_costs(service: CostServiceDep) -> GlobalCostSummary:
+    return await service.get_global_summary()
+
+
+@router.get(
+    "/projects/{project_id}/costs",
+    response_model=ProjectCostSummary,
+    tags=["costs"],
+)
+async def get_project_costs(project_id: str, service: CostServiceDep) -> ProjectCostSummary:
+    return await service.get_project_costs(project_id)
+
+
+# --- Phase 2: Research & Script Generation ---
+
+
+@router.post(
+    "/projects/{project_id}/research",
+    response_model=ResearchDocumentResponse,
+    tags=["research"],
+)
+async def generate_research(
+    project_id: str,
+    service: ResearchScriptServiceDep,
+    payload: ResearchGenerateRequest | None = None,
+) -> ResearchDocumentResponse:
+    return await service.generate_research(project_id, payload or ResearchGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/research",
+    response_model=ResearchDocumentResponse,
+    tags=["research"],
+)
+async def get_research(
+    project_id: str, service: ResearchScriptServiceDep
+) -> ResearchDocumentResponse:
+    return await service.get_research(project_id)
+
+
+@router.put(
+    "/projects/{project_id}/research",
+    response_model=ResearchDocumentResponse,
+    tags=["research"],
+)
+async def update_research(
+    project_id: str,
+    payload: ResearchUpdateRequest,
+    service: ResearchScriptServiceDep,
+) -> ResearchDocumentResponse:
+    return await service.update_research(project_id, payload)
+
+
+@router.post(
+    "/projects/{project_id}/research/approve",
+    response_model=ResearchDocumentResponse,
+    tags=["research"],
+)
+async def approve_research(
+    project_id: str, service: ResearchScriptServiceDep
+) -> ResearchDocumentResponse:
+    return await service.approve_research(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/script",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def generate_script(
+    project_id: str,
+    service: ResearchScriptServiceDep,
+    payload: ScriptGenerateRequest | None = None,
+) -> ScriptDocumentResponse:
+    return await service.generate_script(project_id, payload or ScriptGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/script",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def get_script(project_id: str, service: ResearchScriptServiceDep) -> ScriptDocumentResponse:
+    return await service.get_script(project_id)
+
+
+@router.put(
+    "/projects/{project_id}/script",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def update_script(
+    project_id: str,
+    payload: ScriptUpdateRequest,
+    service: ResearchScriptServiceDep,
+) -> ScriptDocumentResponse:
+    return await service.update_script(project_id, payload)
+
+
+@router.post(
+    "/projects/{project_id}/script/sections/{section_id}/transform",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def transform_script_section(
+    project_id: str,
+    section_id: str,
+    payload: SectionTransformRequest,
+    service: ResearchScriptServiceDep,
+) -> ScriptDocumentResponse:
+    return await service.transform_section(project_id, section_id, payload)
+
+
+@router.get(
+    "/projects/{project_id}/script/versions",
+    response_model=ScriptVersionListResponse,
+    tags=["scripts"],
+)
+async def list_script_versions(
+    project_id: str, service: ResearchScriptServiceDep
+) -> ScriptVersionListResponse:
+    return await service.list_versions(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/script/versions/{version_number}/restore",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def restore_script_version(
+    project_id: str,
+    version_number: int,
+    service: ResearchScriptServiceDep,
+) -> ScriptDocumentResponse:
+    return await service.restore_version(project_id, version_number)
+
+
+@router.post(
+    "/projects/{project_id}/script/approve",
+    response_model=ScriptDocumentResponse,
+    tags=["scripts"],
+)
+async def approve_script(
+    project_id: str, service: ResearchScriptServiceDep
+) -> ScriptDocumentResponse:
+    return await service.approve_script(project_id)

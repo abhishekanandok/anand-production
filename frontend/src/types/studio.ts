@@ -1,0 +1,378 @@
+export type ProjectCategory =
+  | "Mystery"
+  | "Science"
+  | "Technology"
+  | "History"
+  | "Interesting Stories"
+  | "Real-life Stories"
+  | "Other";
+
+export type ProjectLanguage = "Hinglish" | "Hindi" | "English";
+
+export type ContentStyle =
+  | "Documentary"
+  | "Cinematic storytelling"
+  | "Educational explanation"
+  | "Mystery narration"
+  | "Animated storytelling"
+  | "Comedy and entertainment";
+
+export type NarrationPreference = "Male" | "Female" | "Multiple speakers";
+
+export type OutputFormat =
+  | "YouTube 16:9"
+  | "Shorts 9:16"
+  | "Reels 9:16"
+  | "Square 1:1";
+
+export type ProductionStage =
+  | "research"
+  | "script"
+  | "characters"
+  | "storyboard"
+  | "assets"
+  | "audio"
+  | "timeline"
+  | "render"
+  | "shorts"
+  | "metadata"
+  | "completed";
+
+export type GenerationStatus =
+  | "draft"
+  | "pending"
+  | "running"
+  | "waiting_for_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  topic: string;
+  category: ProjectCategory;
+  language: ProjectLanguage;
+  target_duration_seconds: number;
+  content_style: ContentStyle;
+  visual_style: string;
+  narration_preference: NarrationPreference;
+  output_format: OutputFormat;
+  humor_level: string;
+  meme_usage_enabled: boolean;
+  current_stage: ProductionStage;
+  status: GenerationStatus;
+  estimated_cost_usd: number;
+  actual_cost_usd: number;
+  completed_tasks: number;
+  pending_tasks: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GenerationJob {
+  id: string;
+  project_id: string;
+  scene_id: string | null;
+  job_type: string;
+  status: GenerationStatus;
+  progress: number;
+  provider: string;
+  model: string;
+  retry_count: number;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetItem {
+  id: string;
+  project_id: string;
+  scene_id: string | null;
+  asset_type: string;
+  provider: string;
+  model: string;
+  prompt: string | null;
+  output_path: string;
+  status: string;
+  approval_status: string;
+  cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CostRecord {
+  id: string;
+  project_id: string;
+  job_id: string | null;
+  provider: string;
+  model: string;
+  task_type: string;
+  input_units: number;
+  output_units: number;
+  estimated_cost_usd: number;
+  actual_cost_usd: number | null;
+  created_at: string;
+}
+
+export interface ProjectDetail extends ProjectSummary {
+  storage_dir: string;
+  jobs: GenerationJob[];
+  assets: AssetItem[];
+  cost_records: CostRecord[];
+}
+
+export interface ProjectCreatePayload {
+  topic: string;
+  title?: string;
+  category: ProjectCategory;
+  language: ProjectLanguage;
+  target_duration_seconds: number;
+  content_style: ContentStyle;
+  visual_style: string;
+  narration_preference: NarrationPreference;
+  output_format: OutputFormat;
+  humor_level: string;
+  meme_usage_enabled: boolean;
+  idempotency_key?: string;
+}
+
+export interface ProjectUpdatePayload {
+  title?: string;
+  topic?: string;
+  category?: ProjectCategory;
+  language?: ProjectLanguage;
+  target_duration_seconds?: number;
+  content_style?: ContentStyle;
+  visual_style?: string;
+  narration_preference?: NarrationPreference;
+  output_format?: OutputFormat;
+  humor_level?: string;
+  meme_usage_enabled?: boolean;
+}
+
+export interface TaskProviderStatus {
+  task_type: string;
+  provider: string;
+  model: string;
+  api_key_configured: boolean;
+  supported_capabilities: string[];
+  is_valid: boolean;
+  status: string;
+  message: string;
+  fallback_provider: string | null;
+  fallback_model: string | null;
+  fallback_ready: boolean;
+}
+
+export interface SystemToolStatus {
+  name: string;
+  installed: boolean;
+  executable: string | null;
+  required_from_phase: string;
+  note: string;
+}
+
+export interface ProvidersStatusResponse {
+  default_provider: string;
+  tasks: TaskProviderStatus[];
+  system_tools: SystemToolStatus[];
+}
+
+export interface ProviderCapabilityItem {
+  provider: string;
+  display_name: string;
+  capabilities: string[];
+  requires_api_key: boolean;
+  api_key_configured: boolean;
+  sample_models: string[];
+  notes: string;
+}
+
+export interface GlobalCostSummary {
+  cost_tracking_enabled: boolean;
+  monthly_budget_usd: number;
+  current_month_estimated_usd: number;
+  current_month_actual_usd: number;
+  remaining_budget_usd: number;
+  budget_exceeded: boolean;
+  require_approval_before_expensive_generation: boolean;
+  by_provider: Record<string, number>;
+  by_model: Record<string, number>;
+}
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+    recovery_hint?: string | null;
+  };
+}
+
+export const CATEGORIES: ProjectCategory[] = [
+  "Mystery",
+  "Science",
+  "Technology",
+  "History",
+  "Interesting Stories",
+  "Real-life Stories",
+  "Other",
+];
+
+export const LANGUAGES: ProjectLanguage[] = ["Hinglish", "Hindi", "English"];
+
+export const CONTENT_STYLES: ContentStyle[] = [
+  "Documentary",
+  "Cinematic storytelling",
+  "Educational explanation",
+  "Mystery narration",
+  "Animated storytelling",
+  "Comedy and entertainment",
+];
+
+export const NARRATION_PREFERENCES: NarrationPreference[] = [
+  "Multiple speakers",
+  "Male",
+  "Female",
+];
+
+export const OUTPUT_FORMATS: OutputFormat[] = [
+  "YouTube 16:9",
+  "Shorts 9:16",
+  "Reels 9:16",
+  "Square 1:1",
+];
+
+export const DURATION_PRESETS = [
+  { label: "1 minute", seconds: 60 },
+  { label: "3 minutes", seconds: 180 },
+  { label: "5 minutes", seconds: 300 },
+  { label: "8 minutes", seconds: 480 },
+  { label: "10 minutes", seconds: 600 },
+  { label: "15 minutes", seconds: 900 },
+] as const;
+
+export type VerificationStatus =
+  | "verified"
+  | "reasonable_interpretation"
+  | "speculation"
+  | "fictional_storytelling";
+
+export interface SourceItem {
+  id?: string;
+  project_id?: string;
+  research_id?: string;
+  title: string;
+  url: string;
+  publisher: string;
+  snippet: string;
+  is_verified?: boolean;
+  created_at?: string;
+}
+
+export interface ResearchFact {
+  claim: string;
+  verification_status: VerificationStatus;
+  source_urls: string[];
+}
+
+export interface ResearchTimelineItem {
+  date_or_period: string;
+  event: string;
+}
+
+export interface ResearchEntity {
+  name: string;
+  role: string;
+  significance: string;
+}
+
+export interface ResearchDocument {
+  id: string;
+  project_id: string;
+  overview: string;
+  important_facts: ResearchFact[];
+  timeline: ResearchTimelineItem[];
+  key_people_and_orgs: ResearchEntity[];
+  interesting_discoveries: string[];
+  supporting_evidence: string[];
+  potential_controversies: string[];
+  important_caveats: string[];
+  sources: SourceItem[];
+  rejected_source_urls: string[];
+  status: string;
+  approved_at: string | null;
+  provider: string;
+  model: string;
+  fallback_used: boolean;
+  original_provider: string | null;
+  original_model: string | null;
+  original_error: string | null;
+  estimated_cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type HinglishScriptStyle = "roman" | "devanagari";
+
+export type SectionTransformAction =
+  | "regenerate"
+  | "expand"
+  | "shorten"
+  | "improve_hook"
+  | "improve_storytelling"
+  | "change_tone";
+
+export interface ScriptSection {
+  section_id: string;
+  title: string;
+  purpose: string;
+  narration_text: string;
+  curiosity_moment: string;
+  estimated_duration_seconds: number;
+}
+
+export interface ScriptVersion {
+  id: string;
+  project_id: string;
+  script_id: string;
+  version_number: number;
+  change_summary: string;
+  title: string;
+  hook: string;
+  sections: ScriptSection[];
+  word_count: number;
+  estimated_duration_seconds: number;
+  created_at: string;
+}
+
+export interface ScriptDocument {
+  id: string;
+  project_id: string;
+  research_id: string;
+  language: string;
+  hinglish_script_style: HinglishScriptStyle;
+  title: string;
+  hook: string;
+  sections: ScriptSection[];
+  full_text: string;
+  word_count: number;
+  estimated_duration_seconds: number;
+  target_duration_seconds: number;
+  duration_fit_note: string;
+  current_version: number;
+  status: string;
+  approved_at: string | null;
+  provider: string;
+  model: string;
+  fallback_used: boolean;
+  original_provider: string | null;
+  original_model: string | null;
+  original_error: string | null;
+  estimated_cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}

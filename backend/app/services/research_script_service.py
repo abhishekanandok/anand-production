@@ -1,0 +1,598 @@
+"""Phase 2 Research and Script Generation services."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.core.exceptions import (
+    BudgetExceededError,
+    NotFoundError,
+    ProviderExecutionError,
+    WorkflowPreconditionError,
+)
+from app.providers.executor import ProviderExecutor
+from app.repositories.research_script_repo import ResearchScriptRepository
+from app.repositories.studio_repo import ProjectRepository
+from app.schemas.common import ProductionStage, ProjectLanguage, TaskType, utc_now
+from app.schemas.research import (
+    AIResearchOutput,
+    ResearchDocumentResponse,
+    ResearchGenerateRequest,
+    ResearchUpdateRequest,
+    SourceResponse,
+    is_valid_http_url,
+)
+from app.schemas.script import (
+    AIScriptOutput,
+    AISectionTransformOutput,
+    HinglishScriptStyle,
+    ScriptDocumentResponse,
+    ScriptGenerateRequest,
+    ScriptSection,
+    ScriptUpdateRequest,
+    ScriptVersionListResponse,
+    ScriptVersionResponse,
+    SectionTransformAction,
+    SectionTransformRequest,
+)
+from app.services.project_service import CostService
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_LATIN_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def compute_script_metrics(
+    hook: str, sections: list[ScriptSection], target_duration_seconds: int
+) -> tuple[str, int, int, str]:
+    """Compute combined narration text, word count, duration estimate, and target fit note."""
+    parts = [s.narration_text.strip() for s in sections if s.narration_text.strip()]
+    full_text = "\n\n".join(parts)
+    words = [w for w in full_text.split() if w]
+    word_count = len(words)
+    # ~140 words/minute natural documentary narration pace (~2.33 words/sec)
+    estimated_seconds = max(1, round(word_count / 2.33))
+
+    ratio = estimated_seconds / max(1, target_duration_seconds)
+    if ratio < 0.7:
+        fit = f"Shorter than target ({estimated_seconds}s vs {target_duration_seconds}s)"
+    elif ratio > 1.3:
+        fit = f"Longer than target ({estimated_seconds}s vs {target_duration_seconds}s)"
+    else:
+        fit = f"On target (~{estimated_seconds}s for {target_duration_seconds}s)"
+    return full_text, word_count, estimated_seconds, fit
+
+
+def validate_script_language(
+    language: str, hinglish_style: HinglishScriptStyle, full_text: str
+) -> None:
+    """Reject blatantly mismatched language scripts (e.g., Devanagari when English requested)."""
+    total_chars = max(1, len(full_text.strip()))
+    devanagari_chars = len(_DEVANAGARI_RE.findall(full_text))
+    latin_words = len(_LATIN_WORD_RE.findall(full_text))
+
+    if language == ProjectLanguage.ENGLISH.value and devanagari_chars / total_chars > 0.2:
+        raise ProviderExecutionError(
+            "Generated script does not match requested language (English).",
+            code="SCRIPT_LANGUAGE_MISMATCH",
+            status_code=502,
+            retryable=True,
+            recovery_hint="Retry script generation to enforce English output.",
+        )
+
+    if language == ProjectLanguage.HINDI.value and devanagari_chars < 10 and latin_words > 15:
+        raise ProviderExecutionError(
+            "Generated Hindi script did not use Hindi Devanagari text.",
+            code="SCRIPT_LANGUAGE_MISMATCH",
+            status_code=502,
+            retryable=True,
+            recovery_hint="Retry script generation to enforce Hindi output.",
+        )
+
+    if (
+        language == ProjectLanguage.HINGLISH.value
+        and hinglish_style == HinglishScriptStyle.ROMAN
+        and devanagari_chars / total_chars > 0.45
+    ):
+        raise ProviderExecutionError(
+            "Generated Hinglish script used Devanagari instead of Roman script.",
+            code="SCRIPT_LANGUAGE_MISMATCH",
+            status_code=502,
+            retryable=True,
+            recovery_hint="Retry script generation or switch Hinglish script style to Devanagari.",
+        )
+
+
+def _merge_and_validate_sources(
+    ai_sources: list[dict[str, str]], grounding_urls: list[dict[str, str]]
+) -> tuple[list[dict[str, str]], list[str]]:
+    valid: list[dict[str, str]] = []
+    rejected: list[str] = []
+    seen_urls: set[str] = set()
+
+    for item in [*ai_sources, *grounding_urls]:
+        url = (item.get("url") or "").strip()
+        if not url:
+            continue
+        if not is_valid_http_url(url):
+            if url not in rejected:
+                rejected.append(url)
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        valid.append(
+            {
+                "title": (item.get("title") or url)[:300],
+                "url": url[:2000],
+                "publisher": (item.get("publisher") or "")[:200],
+                "snippet": (item.get("snippet") or "")[:1000],
+            }
+        )
+    return valid, rejected
+
+
+class ResearchScriptService:
+    """Orchestrates Phase 2 grounded research and Hinglish/Hindi/English script editing."""
+
+    def __init__(
+        self,
+        *,
+        project_repo: ProjectRepository,
+        rs_repo: ResearchScriptRepository,
+        cost_service: CostService,
+        executor: ProviderExecutor,
+    ) -> None:
+        self._project_repo = project_repo
+        self._rs_repo = rs_repo
+        self._cost_service = cost_service
+        self._executor = executor
+
+    async def _check_budget(self, override_budget: bool) -> None:
+        summary = await self._cost_service.get_global_summary()
+        if (
+            summary.cost_tracking_enabled
+            and summary.budget_exceeded
+            and summary.require_approval_before_expensive_generation
+            and not override_budget
+        ):
+            raise BudgetExceededError(summary.current_month_actual_usd, summary.monthly_budget_usd)
+
+    async def generate_research(
+        self, project_id: str, payload: ResearchGenerateRequest
+    ) -> ResearchDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        await self._check_budget(payload.override_budget)
+
+        system_prompt = (
+            "You are a factual documentary researcher. Collect verified facts, timelines, "
+            "key people/organizations, discoveries, evidence, controversies, caveats, and real "
+            "source URLs. NEVER invent or fabricate URLs. Clearly classify every claim into "
+            "'verified', 'reasonable_interpretation', 'speculation', or 'fictional_storytelling'."
+        )
+        focus = (
+            f"\nExtra focus instructions: {payload.focus_instructions}"
+            if payload.focus_instructions
+            else ""
+        )
+        user_prompt = (
+            f"Topic: {project['topic']}\n"
+            f"Category: {project['category']}\n"
+            f"Content Style: {project['content_style']}\n"
+            f"Target Language for downstream script: {project['language']}"
+            f"{focus}"
+        )
+
+        result = await self._executor.execute_structured(
+            task_type=TaskType.RESEARCH,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_schema=AIResearchOutput,
+            enable_search=True,
+        )
+        data = result.parsed_json or {}
+        valid_sources, rejected_urls = _merge_and_validate_sources(
+            data.get("sources") or [], result.grounding_urls
+        )
+
+        # Also sanitize source_urls attached to individual facts
+        facts = []
+        for fact in data.get("important_facts") or []:
+            raw_urls = fact.get("source_urls") or []
+            clean_urls = [u for u in raw_urls if is_valid_http_url(u)]
+            for u in raw_urls:
+                if u and not is_valid_http_url(u) and u not in rejected_urls:
+                    rejected_urls.append(u)
+            facts.append({**fact, "source_urls": clean_urls})
+
+        doc_fields = {
+            "overview": data.get("overview", ""),
+            "important_facts": facts,
+            "timeline": data.get("timeline") or [],
+            "key_people_and_orgs": data.get("key_people_and_orgs") or [],
+            "interesting_discoveries": data.get("interesting_discoveries") or [],
+            "supporting_evidence": data.get("supporting_evidence") or [],
+            "potential_controversies": data.get("potential_controversies") or [],
+            "important_caveats": data.get("important_caveats") or [],
+            "rejected_source_urls": rejected_urls,
+            "status": "draft",
+            "approved_at": None,
+            "provider": result.provider,
+            "model": result.model,
+            "fallback_used": result.fallback_used,
+            "original_provider": result.original_provider,
+            "original_model": result.original_model,
+            "original_error": result.original_error,
+            "estimated_cost_usd": result.estimated_cost_usd,
+        }
+        saved_doc, saved_sources = await self._rs_repo.save_research(
+            project_id=project_id, doc_fields=doc_fields, sources=valid_sources
+        )
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project_id,
+            provider=result.provider,
+            model=result.model,
+            task_type=TaskType.RESEARCH.value,
+            input_units=result.input_units,
+            output_units=result.output_units,
+            estimated_cost_usd=result.estimated_cost_usd,
+        )
+        return ResearchDocumentResponse(
+            **saved_doc,
+            sources=[SourceResponse(**s) for s in saved_sources],
+        )
+
+    async def get_research(self, project_id: str) -> ResearchDocumentResponse:
+        await self._project_repo.get_project(project_id)
+        res = await self._rs_repo.get_latest_research(project_id)
+        if res is None:
+            raise NotFoundError("ResearchDocument", project_id)
+        doc, sources = res
+        return ResearchDocumentResponse(**doc, sources=[SourceResponse(**s) for s in sources])
+
+    async def update_research(
+        self, project_id: str, payload: ResearchUpdateRequest
+    ) -> ResearchDocumentResponse:
+        await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_research(project_id)
+        if current is None:
+            raise NotFoundError("ResearchDocument", project_id)
+        doc, _ = current
+
+        updates = payload.model_dump(exclude_unset=True, exclude={"sources"}, mode="json")
+        sources_payload = (
+            [s.model_dump(mode="json") for s in payload.sources]
+            if payload.sources is not None
+            else None
+        )
+        updated_doc, updated_sources = await self._rs_repo.update_research(
+            research_id=doc["id"],
+            project_id=project_id,
+            updates=updates,
+            replace_sources=sources_payload,
+        )
+        return ResearchDocumentResponse(
+            **updated_doc, sources=[SourceResponse(**s) for s in updated_sources]
+        )
+
+    async def approve_research(self, project_id: str) -> ResearchDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_research(project_id)
+        if current is None:
+            raise WorkflowPreconditionError(
+                "No research document exists yet to approve.",
+                recovery_hint="Generate research first before approving.",
+            )
+        doc, _ = current
+        updated_doc, updated_sources = await self._rs_repo.update_research(
+            research_id=doc["id"],
+            project_id=project_id,
+            updates={"status": "approved", "approved_at": utc_now()},
+        )
+        if project.get("current_stage") == ProductionStage.RESEARCH.value:
+            await self._rs_repo.update_project_stage(project_id, ProductionStage.SCRIPT.value)
+        return ResearchDocumentResponse(
+            **updated_doc, sources=[SourceResponse(**s) for s in updated_sources]
+        )
+
+    async def generate_script(
+        self, project_id: str, payload: ScriptGenerateRequest
+    ) -> ScriptDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        research_pair = await self._rs_repo.get_latest_research(project_id)
+        if research_pair is None or research_pair[0].get("status") != "approved":
+            raise WorkflowPreconditionError(
+                "Research must be reviewed and approved before generating a script.",
+                code="RESEARCH_NOT_APPROVED",
+                recovery_hint="Review and approve the research document first.",
+            )
+        await self._check_budget(payload.override_budget)
+
+        research_doc, sources = research_pair
+        target_seconds = int(project["target_duration_seconds"])
+        target_words = max(80, round((target_seconds / 60) * 140))
+
+        hinglish_guidance = ""
+        if project["language"] == ProjectLanguage.HINGLISH.value:
+            script_pref = (
+                "Roman script (natural conversational Hindi + English words in Latin alphabet, e.g., 'Imagine karo ek aisi jagah...')"
+                if payload.hinglish_script_style == HinglishScriptStyle.ROMAN
+                else "Devanagari script for Hindi words blended naturally with English technical terms"
+            )
+            hinglish_guidance = (
+                f"\nHinglish Style: Use natural conversational Indian Hinglish in {script_pref}. "
+                "Avoid robotic word-for-word translation or unnatural code-switching."
+            )
+
+        system_prompt = (
+            "You are an expert YouTube documentary & storytelling scriptwriter. "
+            "Write scripts with a strong opening hook, engaging intro, logical story progression, "
+            "smooth transitions, curiosity-building moments, clear explanations, strong ending, "
+            "and a natural call to action."
+        )
+        facts_summary = "\n".join(
+            f"- [{f.get('verification_status', 'verified')}] {f.get('claim', '')}"
+            for f in (research_doc.get("important_facts") or [])[:12]
+        )
+        extra = (
+            f"\nExtra instructions: {payload.additional_instructions}"
+            if payload.additional_instructions
+            else ""
+        )
+        user_prompt = (
+            f"Topic: {project['topic']}\n"
+            f"Title: {project['title']}\n"
+            f"Language: {project['language']} ({payload.hinglish_script_style.value} preference)"
+            f"{hinglish_guidance}\n"
+            f"Style: {project['content_style']}\n"
+            f"Target Duration: {target_seconds} seconds (~{target_words} words total across all sections).\n"
+            f"Research Overview: {research_doc.get('overview', '')}\n"
+            f"Key Facts:\n{facts_summary}\n"
+            f"Verified Source Count: {len(sources)}"
+            f"{extra}"
+        )
+
+        result = await self._executor.execute_structured(
+            task_type=TaskType.TEXT,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_schema=AIScriptOutput,
+            enable_search=False,
+        )
+        parsed = result.parsed_json or {}
+        sections = [ScriptSection(**s) for s in parsed.get("sections") or []]
+        full_text, word_count, est_seconds, fit_note = compute_script_metrics(
+            parsed.get("hook", ""), sections, target_seconds
+        )
+        validate_script_language(project["language"], payload.hinglish_script_style, full_text)
+
+        script_fields: dict[str, Any] = {
+            "research_id": research_doc["id"],
+            "language": project["language"],
+            "hinglish_script_style": payload.hinglish_script_style.value,
+            "title": parsed.get("title", project["title"]),
+            "hook": parsed.get("hook", ""),
+            "sections": [s.model_dump(mode="json") for s in sections],
+            "full_text": full_text,
+            "word_count": word_count,
+            "estimated_duration_seconds": est_seconds,
+            "target_duration_seconds": target_seconds,
+            "duration_fit_note": fit_note,
+            "status": "draft",
+            "approved_at": None,
+            "provider": result.provider,
+            "model": result.model,
+            "fallback_used": result.fallback_used,
+            "original_provider": result.original_provider,
+            "original_model": result.original_model,
+            "original_error": result.original_error,
+            "estimated_cost_usd": result.estimated_cost_usd,
+        }
+        saved = await self._rs_repo.save_script(
+            project_id=project_id,
+            script_fields=script_fields,
+            change_summary=f"Initial AI generation ({result.provider}/{result.model})",
+        )
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project_id,
+            provider=result.provider,
+            model=result.model,
+            task_type=TaskType.TEXT.value,
+            input_units=result.input_units,
+            output_units=result.output_units,
+            estimated_cost_usd=result.estimated_cost_usd,
+        )
+        return ScriptDocumentResponse(**saved)
+
+    async def get_script(self, project_id: str) -> ScriptDocumentResponse:
+        await self._project_repo.get_project(project_id)
+        doc = await self._rs_repo.get_latest_script(project_id)
+        if doc is None:
+            raise NotFoundError("Script", project_id)
+        return ScriptDocumentResponse(**doc)
+
+    async def update_script(
+        self, project_id: str, payload: ScriptUpdateRequest
+    ) -> ScriptDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_script(project_id)
+        if current is None:
+            raise NotFoundError("Script", project_id)
+
+        full_text, word_count, est_seconds, fit_note = compute_script_metrics(
+            payload.hook, payload.sections, int(project["target_duration_seconds"])
+        )
+        new_version = int(current.get("current_version") or 1) + 1
+        updated = await self._rs_repo.update_script_with_version(
+            script_id=current["id"],
+            project_id=project_id,
+            updates={
+                "title": payload.title.strip(),
+                "hook": payload.hook.strip(),
+                "sections": [s.model_dump(mode="json") for s in payload.sections],
+                "full_text": full_text,
+                "word_count": word_count,
+                "estimated_duration_seconds": est_seconds,
+                "duration_fit_note": fit_note,
+            },
+            new_version_number=new_version,
+            change_summary=payload.change_summary,
+        )
+        return ScriptDocumentResponse(**updated)
+
+    async def transform_section(
+        self,
+        project_id: str,
+        section_id: str,
+        payload: SectionTransformRequest,
+    ) -> ScriptDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_script(project_id)
+        if current is None:
+            raise NotFoundError("Script", project_id)
+
+        sections = [ScriptSection(**s) for s in current["sections"]]
+        target_idx = next(
+            (i for i, sec in enumerate(sections) if sec.section_id == section_id),
+            None,
+        )
+        if target_idx is None:
+            raise NotFoundError("ScriptSection", section_id)
+
+        await self._check_budget(payload.override_budget)
+        target_section = sections[target_idx]
+
+        action_instructions = {
+            SectionTransformAction.REGENERATE: "Rewrite this section freshly while keeping continuity.",
+            SectionTransformAction.EXPAND: "Expand this section with deeper storytelling, examples, and pacing.",
+            SectionTransformAction.SHORTEN: "Make this section tighter and punchier without losing meaning.",
+            SectionTransformAction.IMPROVE_HOOK: "Make the opening hook and curiosity pull dramatically stronger.",
+            SectionTransformAction.IMPROVE_STORYTELLING: "Enhance emotional pacing, transitions, and narrative flow.",
+            SectionTransformAction.CHANGE_TONE: f"Rewrite this section in tone: {payload.tone or 'cinematic and engaging'}.",
+        }[payload.action]
+
+        system_prompt = (
+            "You are revising ONLY ONE section of an existing video script. "
+            f"Keep language strictly '{current['language']}' ({current['hinglish_script_style']} script)."
+        )
+        user_prompt = (
+            f"Project Topic: {project['topic']}\n"
+            f"Action: {action_instructions}\n"
+            f"Additional notes: {payload.instructions or 'None'}\n"
+            f"Current Section Title: {target_section.title}\n"
+            f"Current Section Purpose: {target_section.purpose}\n"
+            f"Current Narration Text:\n{target_section.narration_text}"
+        )
+
+        result = await self._executor.execute_structured(
+            task_type=TaskType.STRUCTURE,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_schema=AISectionTransformOutput,
+            enable_search=False,
+        )
+        parsed = result.parsed_json or {}
+
+        # Replace ONLY target_idx; unrelated sections remain byte-for-byte untouched
+        sections[target_idx] = ScriptSection(
+            section_id=target_section.section_id,
+            title=parsed.get("title", target_section.title),
+            purpose=target_section.purpose,
+            narration_text=parsed.get("narration_text", target_section.narration_text),
+            curiosity_moment=parsed.get("curiosity_moment", target_section.curiosity_moment),
+            estimated_duration_seconds=int(
+                parsed.get("estimated_duration_seconds", target_section.estimated_duration_seconds)
+            ),
+        )
+
+        full_text, word_count, est_seconds, fit_note = compute_script_metrics(
+            current["hook"], sections, int(project["target_duration_seconds"])
+        )
+        new_version = int(current.get("current_version") or 1) + 1
+        updated = await self._rs_repo.update_script_with_version(
+            script_id=current["id"],
+            project_id=project_id,
+            updates={
+                "sections": [s.model_dump(mode="json") for s in sections],
+                "full_text": full_text,
+                "word_count": word_count,
+                "estimated_duration_seconds": est_seconds,
+                "duration_fit_note": fit_note,
+                "provider": result.provider,
+                "model": result.model,
+                "fallback_used": result.fallback_used,
+                "original_provider": result.original_provider,
+                "original_model": result.original_model,
+                "original_error": result.original_error,
+            },
+            new_version_number=new_version,
+            change_summary=f"Section '{section_id}': {payload.action.value}",
+        )
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project_id,
+            provider=result.provider,
+            model=result.model,
+            task_type=TaskType.STRUCTURE.value,
+            input_units=result.input_units,
+            output_units=result.output_units,
+            estimated_cost_usd=result.estimated_cost_usd,
+        )
+        return ScriptDocumentResponse(**updated)
+
+    async def list_versions(self, project_id: str) -> ScriptVersionListResponse:
+        await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_script(project_id)
+        if current is None:
+            return ScriptVersionListResponse(items=[], total=0)
+        versions = await self._rs_repo.list_script_versions(project_id, current["id"])
+        items = [ScriptVersionResponse(**v) for v in versions]
+        return ScriptVersionListResponse(items=items, total=len(items))
+
+    async def restore_version(self, project_id: str, version_number: int) -> ScriptDocumentResponse:
+        project = await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_script(project_id)
+        if current is None:
+            raise NotFoundError("Script", project_id)
+        target_ver = await self._rs_repo.get_script_version(
+            project_id, current["id"], version_number
+        )
+        sections = [ScriptSection(**s) for s in target_ver["sections"]]
+        full_text, word_count, est_seconds, fit_note = compute_script_metrics(
+            target_ver["hook"], sections, int(project["target_duration_seconds"])
+        )
+        new_version = int(current.get("current_version") or 1) + 1
+        updated = await self._rs_repo.update_script_with_version(
+            script_id=current["id"],
+            project_id=project_id,
+            updates={
+                "title": target_ver["title"],
+                "hook": target_ver["hook"],
+                "sections": target_ver["sections"],
+                "full_text": full_text,
+                "word_count": word_count,
+                "estimated_duration_seconds": est_seconds,
+                "duration_fit_note": fit_note,
+            },
+            new_version_number=new_version,
+            change_summary=f"Restored from version v{version_number}",
+        )
+        return ScriptDocumentResponse(**updated)
+
+    async def approve_script(self, project_id: str) -> ScriptDocumentResponse:
+        await self._project_repo.get_project(project_id)
+        current = await self._rs_repo.get_latest_script(project_id)
+        if current is None:
+            raise WorkflowPreconditionError(
+                "No script exists yet to approve.",
+                recovery_hint="Generate a script first before approving.",
+            )
+        new_version = int(current.get("current_version") or 1)
+        updated = await self._rs_repo.update_script_with_version(
+            script_id=current["id"],
+            project_id=project_id,
+            updates={"status": "approved", "approved_at": utc_now()},
+            new_version_number=new_version + 1,
+            change_summary="Approved script for character & storyboard production",
+        )
+        await self._rs_repo.update_project_stage(project_id, ProductionStage.CHARACTERS.value)
+        return ScriptDocumentResponse(**updated)
