@@ -179,3 +179,65 @@ async def test_invalid_storyboard_json_is_rejected_safely(tmp_path: Path) -> Non
         bad_sb = await ac.post(f"/api/v1/projects/{pid}/storyboard", json={})
         assert bad_sb.status_code == 502
         assert bad_sb.json()["error"]["code"] == "INVALID_PROVIDER_SCHEMA"
+
+
+async def test_storyboard_approval_enforced_in_backend_and_artifacts_saved(
+    tmp_path: Path,
+) -> None:
+    from tests.integration.test_render_api import _FakeFFmpegEngine
+
+    db = InMemoryMongoBackend(available=True)
+    settings = _sb_settings(tmp_path)
+    app = create_app(settings=settings, db_backend=db)
+    app.state.ffmpeg_engine = _FakeFFmpegEngine()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        proj = await ac.post("/api/v1/projects", json={"topic": "Tectonic Plates"})
+        pid = proj.json()["id"]
+        await ac.post(f"/api/v1/projects/{pid}/research", json={})
+        await ac.post(f"/api/v1/projects/{pid}/research/approve")
+        await ac.post(f"/api/v1/projects/{pid}/script", json={})
+        sb = (await ac.post(f"/api/v1/projects/{pid}/storyboard", json={})).json()
+        scenes = sb["scenes"]
+        assert len(scenes) == 3
+
+        # Verify storyboard.json & individual scene-XXX.json files on disk
+        pdir = tmp_path / "storage" / "projects" / pid
+        assert (pdir / "storyboard.json").is_file()
+        assert (pdir / "scenes" / "scene-001.json").is_file()
+
+        # Backend MUST reject rendering when any scene is pending approval
+        blocked_render = await ac.post(
+            f"/api/v1/projects/{pid}/render", json={"run_synchronously": True}
+        )
+        assert blocked_render.status_code == 409
+        assert blocked_render.json()["error"]["code"] == "STORYBOARD_NOT_APPROVED"
+
+        # Approve Scene 1 with feedback -> feedback.jsonl updated, render STILL blocked
+        ap1 = await ac.put(
+            f"/api/v1/scenes/{scenes[0]['id']}/approve",
+            json={"approval_status": "approved", "feedback": "Tight camera framing looks great"},
+        )
+        assert ap1.status_code == 200
+        assert ap1.json()["approval_status"] == "approved"
+        assert "Tight camera framing looks great" in ap1.json()["feedback_notes"]
+        assert "Tight camera framing looks great" in (pdir / "feedback.jsonl").read_text(
+            encoding="utf-8"
+        )
+
+        still_blocked = await ac.post(
+            f"/api/v1/projects/{pid}/render", json={"run_synchronously": True}
+        )
+        assert still_blocked.status_code == 409
+
+        # Approve all remaining scenes -> unlocks backend render cleanly
+        all_ap = await ac.post(f"/api/v1/projects/{pid}/storyboard/approve-all")
+        assert all_ap.status_code == 200
+        assert all_ap.json()["status"] == "approved"
+        assert all(s["approval_status"] == "approved" for s in all_ap.json()["scenes"])
+
+        ok_render = await ac.post(
+            f"/api/v1/projects/{pid}/render", json={"run_synchronously": True}
+        )
+        assert ok_render.status_code == 200
+        assert ok_render.json()["status"] == "completed"

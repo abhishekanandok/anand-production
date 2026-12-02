@@ -174,6 +174,7 @@ async def test_full_render_subtitles_qa_and_resume_preserves_intermediate_scenes
             json={"title": "Scene 2", "duration_seconds": 6, "visual_prompt": "Galaxy"},
         )
         await ac.post(f"/api/v1/scenes/{sc1.json()['id']}/generate-visual", json={})
+        await ac.post(f"/api/v1/projects/{pid}/storyboard/approve-all")
 
         # First render fails on Scene 2 AFTER completing Scene 1
         first = await ac.post(
@@ -227,6 +228,7 @@ async def test_duplicate_job_cancel_startup_recovery_and_qa_failure(
             f"/api/v1/projects/{pid}/scenes",
             json={"title": "Scene 1", "duration_seconds": 5, "visual_prompt": "Stars"},
         )
+        await ac.post(f"/api/v1/projects/{pid}/storyboard/approve-all")
 
         # QA failure marks job failed rather than completed
         qa_fail = await ac.post(f"/api/v1/projects/{pid}/render", json={"run_synchronously": True})

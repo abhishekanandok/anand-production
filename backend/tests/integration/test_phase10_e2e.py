@@ -304,6 +304,8 @@ async def test_e2e_scenario_3_hybrid_storyboard_blender_and_sample_render(
         assert b3d_res.status_code == 200
         assert b3d_res.json()["asset_type"] == "blender_render"
 
+        await ac.post(f"/api/v1/projects/{pid}/storyboard/approve-all")
+
         sample_render = await ac.post(
             f"/api/v1/projects/{pid}/render",
             json={

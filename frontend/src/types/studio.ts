@@ -576,6 +576,12 @@ export type SceneVisualType =
   | "ai_video"
   | "ai_image"
   | "blender_3d"
+  | "remotion_motion_graphics"
+  | "infographic"
+  | "map_animation"
+  | "timeline_animation"
+  | "data_visualization"
+  | "ui_demo"
   | "motion_graphics_2d"
   | "text_animation"
   | "stock_footage"
@@ -584,6 +590,12 @@ export type SceneVisualType =
   | "character_animation";
 
 export const SCENE_VISUAL_TYPES: { value: SceneVisualType; label: string }[] = [
+  { value: "remotion_motion_graphics", label: "Remotion Motion Graphics" },
+  { value: "infographic", label: "Remotion Infographic" },
+  { value: "data_visualization", label: "Remotion Data Visualization" },
+  { value: "timeline_animation", label: "Remotion Timeline" },
+  { value: "map_animation", label: "Remotion Map Animation" },
+  { value: "ui_demo", label: "Remotion UI / Tech Demo" },
   { value: "blender_3d", label: "Blender 3D Animation" },
   { value: "ai_video", label: "AI-Generated Video" },
   { value: "ai_image", label: "AI-Generated Image" },
@@ -626,14 +638,23 @@ export interface SceneItem {
   visual_prompt: string;
   character_reference: string;
   camera_movement: string;
+  camera_angle?: string;
   animation_type: string;
+  character_actions?: string;
+  facial_expressions?: string;
   lighting: string;
   environment: string;
+  foreground_elements?: string;
+  background_elements?: string;
+  on_screen_text?: string;
   background_music: string;
   sound_effects: string[];
   transition: string;
   aspect_ratio: string;
   is_locked: boolean;
+  approval_status?: "pending" | "approved" | "needs_revision";
+  feedback_notes?: string[];
+  audio_segment_ids?: string[];
   production_decision_reason: string;
   blender_template: string | null;
   created_at: string;

@@ -16,10 +16,11 @@ import {
   Trash2,
   Unlock,
 } from "lucide-react";
-import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api";
+import { ApiClientError, formatDuration, formatUsd, resolveBackendUrl, studioApi } from "@/lib/api";
 import {
   CAMERA_MOVEMENTS,
   SCENE_VISUAL_TYPES,
+  type DialogueItem,
   type SceneItem,
   type SceneVisualType,
   type StoryboardDocument,
@@ -51,6 +52,8 @@ export function StoryboardPanel({
 }) {
   const [storyboard, setStoryboard] = useState<StoryboardDocument | null>(null);
   const [scenes, setScenes] = useState<SceneItem[]>([]);
+  const [dialoguesById, setDialoguesById] = useState<Record<string, DialogueItem>>({});
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
   const [selectedTimelineId, setSelectedTimelineId] = useState<string | null>(null);
   const [newSceneTitle, setNewSceneTitle] = useState("");
   const [loading, setLoading] = useState(true);
@@ -67,6 +70,16 @@ export function StoryboardPanel({
 
   useEffect(() => {
     let active = true;
+    studioApi
+      .listDialogues?.(projectId)
+      ?.then((dRes) => {
+        if (!active) return;
+        const map: Record<string, DialogueItem> = {};
+        for (const d of dRes.items) map[d.id] = d;
+        setDialoguesById(map);
+      })
+      .catch(() => {});
+
     studioApi
       .getStoryboard(projectId)
       .then((doc) => {
@@ -178,6 +191,36 @@ export function StoryboardPanel({
       );
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to toggle lock.");
+    } finally {
+      setBusySceneId(null);
+    }
+  };
+
+  const handleSceneApproval = async (
+    scene: SceneItem,
+    approvalStatus: "approved" | "needs_revision"
+  ) => {
+    setBusySceneId(scene.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const note = (feedbackDrafts[scene.id] ?? "").trim();
+      await studioApi.approveScene(scene.id, {
+        approval_status: approvalStatus,
+        feedback: note || undefined,
+      });
+      setFeedbackDrafts((prev) => ({ ...prev, [scene.id]: "" }));
+      await reloadStoryboard();
+      onStoryboardApproved?.();
+      setNotice(
+        approvalStatus === "approved"
+          ? `Approved scene '${scene.title}'.`
+          : `Marked scene '${scene.title}' for revision.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to update scene approval."
+      );
     } finally {
       setBusySceneId(null);
     }
@@ -371,7 +414,7 @@ export function StoryboardPanel({
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-2 text-xs font-medium text-white"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Approve Storyboard
+              Approve All Scenes
             </button>
           ) : null}
         </div>
@@ -496,6 +539,26 @@ export function StoryboardPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      scene.approval_status === "approved"
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : scene.approval_status === "needs_revision"
+                          ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                          : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    {scene.approval_status ?? "pending"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busySceneId === scene.id}
+                    onClick={() => void handleSceneApproval(scene, "approved")}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1 text-[11px] font-medium text-emerald-200"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Approve Scene
+                  </button>
                   <button
                     type="button"
                     aria-label={scene.is_locked ? "Unlock scene" : "Lock scene"}
@@ -696,6 +759,59 @@ export function StoryboardPanel({
               {scene.production_decision_reason ? (
                 <div className="text-[11px] text-indigo-300/90">
                   Production choice: {scene.production_decision_reason}
+                </div>
+              ) : null}
+
+              {scene.dialogue_ids.some((did) => dialoguesById[did]) ? (
+                <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3 space-y-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Linked Narration &amp; Audio Preview
+                  </div>
+                  {scene.dialogue_ids.map((did) => {
+                    const dl = dialoguesById[did];
+                    if (!dl) return null;
+                    return (
+                      <div key={dl.id} className="space-y-1 text-xs">
+                        <div className="text-slate-200">
+                          <span className="font-semibold text-cyan-300">{dl.speaker_name}:</span>{" "}
+                          {dl.text}
+                        </div>
+                        {dl.audio_url ? (
+                          <audio
+                            controls
+                            src={resolveBackendUrl(dl.audio_url)}
+                            className="h-7 w-full"
+                          />
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={feedbackDrafts[scene.id] ?? ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFeedbackDrafts((prev) => ({ ...prev, [scene.id]: val }));
+                  }}
+                  placeholder="Scene feedback note (optional)..."
+                  className="flex-1 min-w-[200px] rounded-lg border border-slate-700 bg-[#07090f] px-3 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <button
+                  type="button"
+                  disabled={busySceneId === scene.id}
+                  onClick={() => void handleSceneApproval(scene, "needs_revision")}
+                  className="rounded-md border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1.5 text-[11px] text-rose-200"
+                >
+                  Request Revision
+                </button>
+              </div>
+              {scene.feedback_notes && scene.feedback_notes.length > 0 ? (
+                <div className="text-[11px] text-slate-400">
+                  Feedback: {scene.feedback_notes.join(" | ")}
                 </div>
               ) : null}
             </div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import (
     BudgetExceededError,
     NotFoundError,
@@ -20,6 +21,7 @@ from app.schemas.common import ProductionStage, TaskType, utc_now
 from app.schemas.storyboard import (
     AISceneItem,
     AIStoryboardOutput,
+    SceneApprovalRequest,
     SceneCreateRequest,
     SceneLockRequest,
     SceneRegenerateRequest,
@@ -89,6 +91,7 @@ class StoryboardService:
         sb_repo: StoryboardRepository,
         cost_service: CostService,
         executor: ProviderExecutor,
+        artifacts: ProjectArtifactStore | None = None,
     ) -> None:
         self._project_repo = project_repo
         self._rs_repo = rs_repo
@@ -96,6 +99,20 @@ class StoryboardService:
         self._sb_repo = sb_repo
         self._cost_service = cost_service
         self._executor = executor
+        self._artifacts = artifacts
+
+    def _sync_artifacts(self, project_id: str, sb_resp: StoryboardResponse) -> None:
+        if self._artifacts is None:
+            return
+        self._artifacts.write_stage_artifact(
+            project_id, "storyboard.json", sb_resp.model_dump(mode="json")
+        )
+        for idx, sc in enumerate(sb_resp.scenes):
+            self._artifacts.write_stage_artifact(
+                project_id,
+                f"scenes/scene-{idx + 1:03d}.json",
+                sc.model_dump(mode="json"),
+            )
 
     async def _build_response(
         self, sb: dict[str, Any], scenes: list[dict[str, Any]]
@@ -103,22 +120,25 @@ class StoryboardService:
         dialogues = await self._cd_repo.list_dialogues(sb["project_id"])
         valid_ids = {d["id"] for d in dialogues}
         warnings = compute_storyboard_warnings(scenes, valid_ids)
-        return StoryboardResponse(
+        resp = StoryboardResponse(
             **sb,
             scenes=[SceneResponse(**s) for s in scenes],
             validation_warnings=warnings,
         )
+        self._sync_artifacts(sb["project_id"], resp)
+        return resp
 
     async def generate_storyboard(
         self, project_id: str, payload: StoryboardGenerateRequest
     ) -> StoryboardResponse:
         project = await self._project_repo.get_project(project_id)
         script = await self._rs_repo.get_latest_script(project_id)
-        if script is None:
+        dialogues = await self._cd_repo.list_dialogues(project_id)
+        if script is None and not dialogues:
             raise WorkflowPreconditionError(
-                "Generate a script before building a storyboard.",
+                "Generate a script or upload audio before building a storyboard.",
                 code="SCRIPT_MISSING",
-                recovery_hint="Create and review a script in Phase 2 first.",
+                recovery_hint="Create and review a script in Phase 2 (or upload audio in Mode 4) first.",
             )
 
         summary = await self._cost_service.get_global_summary()
@@ -131,11 +151,11 @@ class StoryboardService:
             raise BudgetExceededError(summary.current_month_actual_usd, summary.monthly_budget_usd)
 
         characters = await self._cd_repo.list_project_characters(project_id)
-        dialogues = await self._cd_repo.list_dialogues(project_id)
         logger.info(
-            "[Storyboard] Planning scenes for project=%s (%s)...",
+            "[Storyboard] Planning scenes for project=%s (%s, mode=%s)...",
             project_id,
             project["output_format"],
+            project.get("production_mode", "documentary"),
         )
 
         char_ref_by_key = {
@@ -149,10 +169,20 @@ class StoryboardService:
             dialogues_by_section.setdefault(d["section_id"], []).append(d["id"])
 
         aspect = aspect_ratio_for_output_format(project["output_format"])
-        sections_text = "\n\n".join(
-            f"[section_id={s['section_id']}] {s['title']} (~{s['estimated_duration_seconds']}s)\n{s['narration_text']}"
-            for s in script["sections"]
-        )
+        if script is not None:
+            sections_text = "\n\n".join(
+                f"[section_id={s['section_id']}] {s['title']} (~{s['estimated_duration_seconds']}s)\n{s['narration_text']}"
+                for s in script["sections"]
+            )
+            default_section_id = script["sections"][0]["section_id"]
+            script_id_ref = script["id"]
+        else:
+            sections_text = "\n\n".join(
+                f"[section_id={d['section_id']}] ({round(float(d.get('duration_seconds') or 5.0), 1)}s) {d['speaker_name']}: {d['text']}"
+                for d in dialogues
+            )
+            default_section_id = dialogues[0]["section_id"]
+            script_id_ref = "audio_to_video"
         chars_text = "\n".join(f"- {k}: {v}" for k, v in char_ref_by_key.items()) or "Narrator only"
         extra = (
             f"\nExtra instructions: {payload.additional_instructions}"
@@ -161,18 +191,23 @@ class StoryboardService:
         )
 
         system_prompt = (
-            "You are a cinematic video director & storyboard planner. Divide the script into "
-            "dynamic, visually engaging scenes using a smart mix of 'blender_3d', 'ai_video', "
-            "'ai_image', 'character_animation', 'motion_graphics_2d', 'text_animation', and "
-            "'meme_reaction' (only if humor enabled). Do NOT use expensive ai_video for every scene."
+            "You are a cinematic video director & visual planner. Divide the script/audio beats "
+            "into dynamic scenes using intelligent technique selection: use "
+            "'remotion_motion_graphics', 'infographic', 'data_visualization', 'timeline_animation', "
+            "'map_animation', or 'ui_demo' for concepts/stats/timelines/UI; 'blender_3d' for space/labs/3D; "
+            "'ai_video' for dramatic cinematic environments; 'character_animation' for recurring "
+            "characters; 'ai_image' with controlled camera motion; and 'meme_reaction' only if humor enabled. "
+            "Include camera_angle, camera_movement, character_actions, lighting, environment, on_screen_text, "
+            "and production_decision_reason. Do NOT turn the video into a static slideshow."
         )
         user_prompt = (
             f"Topic: {project['topic']}\n"
+            f"Production Mode: {project.get('production_mode', 'documentary')}\n"
             f"Visual Style: {project['visual_style']}\n"
             f"Aspect Ratio: {aspect}\n"
             f"Humor: {project['humor_level']} (Memes enabled: {project['meme_usage_enabled']})\n"
             f"Characters:\n{chars_text}\n\n"
-            f"Script Sections:\n{sections_text}"
+            f"Script / Audio Segments:\n{sections_text}"
             f"{extra}"
         )
 
@@ -187,7 +222,7 @@ class StoryboardService:
 
         scenes_payload: list[dict[str, Any]] = []
         for item in raw_scenes:
-            sec_id = item.get("section_id") or script["sections"][0]["section_id"]
+            sec_id = item.get("section_id") or default_section_id
             d_ids = item.get("dialogue_ids") or dialogues_by_section.get(sec_id, [])
             chars = item.get("characters") or []
             auto_ref = "; ".join(
@@ -199,11 +234,13 @@ class StoryboardService:
                     "dialogue_ids": d_ids,
                     "character_reference": item.get("character_reference") or auto_ref,
                     "aspect_ratio": aspect,
+                    "approval_status": "pending",
+                    "feedback_notes": [],
                 }
             )
 
         sb_fields = {
-            "script_id": script["id"],
+            "script_id": script_id_ref,
             "status": "draft",
             "approved_at": None,
             "provider": result.provider,
@@ -241,6 +278,9 @@ class StoryboardService:
         return await self._build_response(sb_doc, scenes)
 
     async def approve_storyboard(self, project_id: str) -> StoryboardResponse:
+        return await self.approve_all_scenes(project_id)
+
+    async def approve_all_scenes(self, project_id: str) -> StoryboardResponse:
         await self._project_repo.get_project(project_id)
         pair = await self._sb_repo.get_latest_storyboard(project_id)
         if pair is None:
@@ -249,11 +289,59 @@ class StoryboardService:
                 recovery_hint="Generate a storyboard first before approving.",
             )
         sb_doc, scenes = pair
+        updated_scenes: list[dict[str, Any]] = []
+        for sc in scenes:
+            updated_scenes.append(
+                await self._sb_repo.update_scene(sc["id"], {"approval_status": "approved"})
+            )
         updated_sb = await self._sb_repo.update_storyboard(
             sb_doc["id"], {"status": "approved", "approved_at": utc_now()}
         )
         await self._rs_repo.update_project_stage(project_id, ProductionStage.ASSETS.value)
-        return await self._build_response(updated_sb, scenes)
+        if self._artifacts is not None:
+            self._artifacts.append_log(
+                project_id, f"Approved all {len(updated_scenes)} storyboard scene(s)."
+            )
+        return await self._build_response(updated_sb, updated_scenes)
+
+    async def approve_scene(self, scene_id: str, payload: SceneApprovalRequest) -> SceneResponse:
+        current = await self._sb_repo.get_scene(scene_id)
+        project_id = current["project_id"]
+        updates: dict[str, Any] = {"approval_status": payload.approval_status}
+        if payload.feedback and payload.feedback.strip():
+            notes = list(current.get("feedback_notes") or [])
+            notes.append(payload.feedback.strip())
+            updates["feedback_notes"] = notes
+            if self._artifacts is not None:
+                self._artifacts.record_feedback(
+                    project_id,
+                    {
+                        "target_type": "scene",
+                        "target_id": scene_id,
+                        "action": payload.approval_status,
+                        "comment": payload.feedback.strip(),
+                    },
+                )
+        updated = await self._sb_repo.update_scene(scene_id, updates)
+
+        pair = await self._sb_repo.get_latest_storyboard(project_id)
+        if pair is not None:
+            sb_doc, all_scenes = pair
+            all_approved = bool(all_scenes) and all(
+                s.get("approval_status", "pending") == "approved" for s in all_scenes
+            )
+            new_status = "approved" if all_approved else "draft"
+            updated_sb = await self._sb_repo.update_storyboard(
+                sb_doc["id"],
+                {
+                    "status": new_status,
+                    "approved_at": utc_now() if all_approved else None,
+                },
+            )
+            if all_approved:
+                await self._rs_repo.update_project_stage(project_id, ProductionStage.ASSETS.value)
+            await self._build_response(updated_sb, all_scenes)
+        return SceneResponse(**updated)
 
     async def add_scene(self, project_id: str, payload: SceneCreateRequest) -> SceneResponse:
         project = await self._project_repo.get_project(project_id)
@@ -307,7 +395,11 @@ class StoryboardService:
         updates = payload.model_dump(exclude_unset=True, mode="json")
         if not updates:
             return SceneResponse(**current)
+        updates["approval_status"] = "pending"
         updated = await self._sb_repo.update_scene(scene_id, updates)
+        pair = await self._sb_repo.get_latest_storyboard(current["project_id"])
+        if pair is not None:
+            await self._build_response(pair[0], pair[1])
         return SceneResponse(**updated)
 
     async def set_scene_lock(self, scene_id: str, payload: SceneLockRequest) -> SceneResponse:
@@ -393,8 +485,12 @@ class StoryboardService:
             "section_id": current["section_id"],
             "dialogue_ids": current.get("dialogue_ids") or [],
             "aspect_ratio": current["aspect_ratio"],
+            "approval_status": "pending",
         }
         updated = await self._sb_repo.update_scene(scene_id, updates)
+        pair = await self._sb_repo.get_latest_storyboard(current["project_id"])
+        if pair is not None:
+            await self._build_response(pair[0], pair[1])
         await self._rs_repo.record_cost_and_stage(
             project_id=current["project_id"],
             provider=result.provider,

@@ -272,7 +272,8 @@ class AssetService:
         ):
             sb_pair = await self._sb_repo.get_latest_storyboard(project_id)
             sb_approved = sb_pair is not None and sb_pair[0].get("status") == "approved"
-            if not sb_approved:
+            scene_approved = scene.get("approval_status") == "approved"
+            if not (sb_approved or scene_approved):
                 raise WorkflowPreconditionError(
                     "Approval required before expensive AI video generation.",
                     code="APPROVAL_REQUIRED",

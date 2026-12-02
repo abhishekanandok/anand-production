@@ -125,6 +125,7 @@ from app.schemas.shorts import (
     ShortUpdateRequest,
 )
 from app.schemas.storyboard import (
+    SceneApprovalRequest,
     SceneCreateRequest,
     SceneLockRequest,
     SceneRegenerateRequest,
@@ -232,6 +233,7 @@ def get_storyboard_service(
     request: Request,
     db: DbDep,
     settings: SettingsDep,
+    storage: StorageDep,
     registry: RegistryDep,
 ) -> StoryboardService:
     project_repo = ProjectRepository(db)
@@ -245,6 +247,7 @@ def get_storyboard_service(
         sb_repo=StoryboardRepository(db),
         cost_service=CostService(project_repo, settings),
         executor=executor,
+        artifacts=ProjectArtifactStore(storage),
     )
 
 
@@ -930,6 +933,26 @@ async def get_storyboard(project_id: str, service: StoryboardServiceDep) -> Stor
 )
 async def approve_storyboard(project_id: str, service: StoryboardServiceDep) -> StoryboardResponse:
     return await service.approve_storyboard(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/storyboard/approve-all",
+    response_model=StoryboardResponse,
+    tags=["storyboard"],
+)
+async def approve_all_storyboard_scenes(
+    project_id: str, service: StoryboardServiceDep
+) -> StoryboardResponse:
+    return await service.approve_all_scenes(project_id)
+
+
+@router.put("/scenes/{scene_id}/approve", response_model=SceneResponse, tags=["storyboard"])
+async def approve_single_scene(
+    scene_id: str,
+    payload: SceneApprovalRequest,
+    service: StoryboardServiceDep,
+) -> SceneResponse:
+    return await service.approve_scene(scene_id, payload)
 
 
 @router.post(

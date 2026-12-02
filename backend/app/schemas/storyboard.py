@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -12,6 +13,12 @@ class SceneVisualType(StrEnum):
     AI_VIDEO = "ai_video"
     AI_IMAGE = "ai_image"
     BLENDER_3D = "blender_3d"
+    REMOTION_MOTION_GRAPHICS = "remotion_motion_graphics"
+    INFOGRAPHIC = "infographic"
+    MAP_ANIMATION = "map_animation"
+    TIMELINE_ANIMATION = "timeline_animation"
+    DATA_VISUALIZATION = "data_visualization"
+    UI_DEMO = "ui_demo"
     MOTION_GRAPHICS_2D = "motion_graphics_2d"
     TEXT_ANIMATION = "text_animation"
     STOCK_FOOTAGE = "stock_footage"
@@ -57,9 +64,15 @@ class AISceneItem(BaseModel):
     visual_prompt: str = Field(default="", max_length=2000)
     character_reference: str = Field(default="", max_length=1000)
     camera_movement: str = Field(default="Slow push-in", max_length=80)
+    camera_angle: str = Field(default="Eye-level", max_length=80)
     animation_type: str = Field(default="Cinematic motion", max_length=120)
+    character_actions: str = Field(default="", max_length=500)
+    facial_expressions: str = Field(default="", max_length=300)
     lighting: str = Field(default="Dramatic volumetric", max_length=120)
     environment: str = Field(default="Deep space", max_length=200)
+    foreground_elements: str = Field(default="", max_length=300)
+    background_elements: str = Field(default="", max_length=300)
+    on_screen_text: str = Field(default="", max_length=300)
     background_music: str = Field(default="Ambient tension", max_length=200)
     sound_effects: list[str] = Field(default_factory=list)
     transition: str = Field(default="crossfade", max_length=60)
@@ -88,9 +101,15 @@ class SceneCreateRequest(BaseModel):
     visual_prompt: str = Field(default="", max_length=2000)
     character_reference: str = Field(default="", max_length=1000)
     camera_movement: str = Field(default="Slow push-in", max_length=80)
+    camera_angle: str = Field(default="Eye-level", max_length=80)
     animation_type: str = Field(default="Subtle camera motion", max_length=120)
+    character_actions: str = Field(default="", max_length=500)
+    facial_expressions: str = Field(default="", max_length=300)
     lighting: str = Field(default="Cinematic", max_length=120)
     environment: str = Field(default="Studio", max_length=200)
+    foreground_elements: str = Field(default="", max_length=300)
+    background_elements: str = Field(default="", max_length=300)
+    on_screen_text: str = Field(default="", max_length=300)
     background_music: str = Field(default="Ambient", max_length=200)
     sound_effects: list[str] = Field(default_factory=list)
     transition: str = Field(default="crossfade", max_length=60)
@@ -117,9 +136,15 @@ class SceneUpdateRequest(BaseModel):
     visual_prompt: str | None = Field(default=None, max_length=2000)
     character_reference: str | None = Field(default=None, max_length=1000)
     camera_movement: str | None = Field(default=None, max_length=80)
+    camera_angle: str | None = Field(default=None, max_length=80)
     animation_type: str | None = Field(default=None, max_length=120)
+    character_actions: str | None = Field(default=None, max_length=500)
+    facial_expressions: str | None = Field(default=None, max_length=300)
     lighting: str | None = Field(default=None, max_length=120)
     environment: str | None = Field(default=None, max_length=200)
+    foreground_elements: str | None = Field(default=None, max_length=300)
+    background_elements: str | None = Field(default=None, max_length=300)
+    on_screen_text: str | None = Field(default=None, max_length=300)
     background_music: str | None = Field(default=None, max_length=200)
     sound_effects: list[str] | None = None
     transition: str | None = Field(default=None, max_length=60)
@@ -130,6 +155,11 @@ class SceneUpdateRequest(BaseModel):
 
 class SceneLockRequest(BaseModel):
     locked: bool
+
+
+class SceneApprovalRequest(BaseModel):
+    approval_status: str = Field(..., pattern="^(pending|approved|needs_revision)$")
+    feedback: str | None = Field(default=None, max_length=1000)
 
 
 class SceneReorderRequest(BaseModel):
@@ -162,14 +192,24 @@ class SceneResponse(BaseModel):
     visual_prompt: str
     character_reference: str
     camera_movement: str
+    camera_angle: str = "Eye-level"
     animation_type: str
+    character_actions: str = ""
+    facial_expressions: str = ""
     lighting: str
     environment: str
+    foreground_elements: str = ""
+    background_elements: str = ""
+    on_screen_text: str = ""
     background_music: str
     sound_effects: list[str]
     transition: str
     aspect_ratio: str
     is_locked: bool
+    approval_status: str = "pending"
+    feedback_notes: list[str] = Field(default_factory=list)
+    audio_segment_ids: list[str] = Field(default_factory=list)
+    remotion_spec: dict[str, Any] | None = None
     production_decision_reason: str
     blender_template: str | None = None
     created_at: datetime

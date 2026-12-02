@@ -393,6 +393,23 @@ export const studioApi = {
       method: "POST",
     }),
 
+  approveAllStoryboardScenes: (projectId: string) =>
+    request<StoryboardDocument>(`/projects/${projectId}/storyboard/approve-all`, {
+      method: "POST",
+    }),
+
+  approveScene: (
+    sceneId: string,
+    payload: {
+      approval_status: "pending" | "approved" | "needs_revision";
+      feedback?: string;
+    }
+  ) =>
+    request<SceneItem>(`/scenes/${sceneId}/approve`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
   createScene: (
     projectId: string,
     payload: {

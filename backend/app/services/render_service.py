@@ -130,7 +130,16 @@ class RenderService:
             raise WorkflowPreconditionError(
                 "Create storyboard scenes before rendering a video.",
                 code="STORYBOARD_MISSING",
-                recovery_hint="Generate storyboard scenes in Phase 4 first.",
+                recovery_hint="Generate storyboard scenes first.",
+            )
+        unapproved = [
+            s["title"] for s in scenes if s.get("approval_status", "pending") != "approved"
+        ]
+        if unapproved:
+            raise WorkflowPreconditionError(
+                f"Storyboard approval is required before rendering. Pending scenes: {', '.join(unapproved[:3])}.",
+                code="STORYBOARD_NOT_APPROVED",
+                recovery_hint="Review and approve all storyboard scenes in the Storyboard tab before rendering.",
             )
 
         w, h, ar, exp_type = _resolution_for_project(project["output_format"], payload.resolution)
