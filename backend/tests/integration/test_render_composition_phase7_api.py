@@ -170,7 +170,7 @@ async def test_draft_preview_export_transitions_music_ducking_and_sfx(tmp_path: 
                 "run_synchronously": True,
             },
         )
-        assert preview_res.status_code == 202
+        assert preview_res.status_code == 200
         job = preview_res.json()
         assert job["status"] == "completed"
         assert job["resolution"] == "1280x720"
