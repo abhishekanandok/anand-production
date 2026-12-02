@@ -79,6 +79,26 @@ class MockTextAdapter:
                     }
                 ],
             }
+        elif "ShortsExtraction" in schema_name:
+            import re as _re
+
+            scene_ids = _re.findall(r"scene_id=([A-Za-z0-9-]+)", user_prompt)
+            payload = {
+                "shorts": [
+                    {
+                        "title": "Light Cannot Escape Black Holes!",
+                        "hook_text": "Imagine karo ek aisi jagah jahan se light bhi nahi bhaag sakti!",
+                        "middle_summary": "Explains event horizon gravity in crisp 25-second punch.",
+                        "ending_curiosity_gap": "Par kya time sach mein event horizon par ruk jata hai?",
+                        "caption": "Kya hota hai jab aap Event Horizon cross karte ho? #space #blackhole #hinglish",
+                        "hashtags": ["#blackhole", "#spacefacts", "#hinglish", "#science"],
+                        "source_start_seconds": 0.0,
+                        "source_end_seconds": 30.0,
+                        "scene_ids": scene_ids[:2],
+                        "reframing_strategy": "vertical_rerender",
+                    }
+                ]
+            }
         elif "MemeSuggestions" in schema_name:
             # Extract first scene_id from prompt if present
             import re as _re

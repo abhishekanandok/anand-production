@@ -21,6 +21,7 @@ import { MemesPanel } from "@/components/MemesPanel";
 import { RenderPanel } from "@/components/RenderPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
+import { ShortsPanel } from "@/components/ShortsPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
 import { VisualAssetsPanel } from "@/components/VisualAssetsPanel";
 import type { ProjectDetail } from "@/types/studio";
@@ -240,6 +241,8 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         <AudioDialoguePanel projectId={project.id} />
       ) : activeTab === "render" ? (
         <RenderPanel projectId={project.id} />
+      ) : activeTab === "shorts" ? (
+        <ShortsPanel projectId={project.id} />
       ) : activeTab === "overview" ? (
         <div className="space-y-6">
           {editing ? (

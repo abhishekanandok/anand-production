@@ -25,6 +25,8 @@ import type {
   ScriptSection,
   ScriptVersion,
   SectionTransformAction,
+  ShortClipItem,
+  ShortPlatformPreset,
   SourceItem,
   StoryboardDocument,
   TemplateCatalogResponse,
@@ -555,6 +557,45 @@ export const studioApi = {
 
   resumeRenderJob: (jobId: string) =>
     request<RenderJobItem>(`/jobs/${jobId}/resume`, { method: "POST" }),
+
+  // Phase 9: Shorts & Social Media Repurposing
+  extractShorts: (
+    projectId: string,
+    payload: {
+      target_duration_seconds: number;
+      platform_preset: ShortPlatformPreset;
+      count?: number;
+    }
+  ) =>
+    request<{ items: ShortClipItem[]; total: number }>(
+      `/projects/${projectId}/shorts`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+
+  listShorts: (projectId: string) =>
+    request<{ items: ShortClipItem[]; total: number }>(
+      `/projects/${projectId}/shorts`
+    ),
+
+  updateShort: (
+    shortId: string,
+    payload: {
+      title?: string;
+      caption?: string;
+      hashtags?: string[];
+      approval_status?: "pending" | "approved" | "rejected";
+    }
+  ) =>
+    request<ShortClipItem>(`/shorts/${shortId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  renderShort: (shortId: string) =>
+    request<ShortClipItem>(`/shorts/${shortId}/render`, { method: "POST" }),
+
+  deleteShort: (shortId: string) =>
+    request<void>(`/shorts/${shortId}`, { method: "DELETE" }),
 };
 
 export function formatDuration(seconds: number): string {

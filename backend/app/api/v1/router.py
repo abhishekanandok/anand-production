@@ -29,6 +29,7 @@ from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.meme_repo import MemeRepository
 from app.repositories.render_repo import RenderRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
+from app.repositories.shorts_repo import ShortsRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.asset import (
@@ -98,6 +99,12 @@ from app.schemas.script import (
     ScriptVersionListResponse,
     SectionTransformRequest,
 )
+from app.schemas.shorts import (
+    ShortClipListResponse,
+    ShortClipResponse,
+    ShortsGenerateRequest,
+    ShortUpdateRequest,
+)
 from app.schemas.storyboard import (
     SceneCreateRequest,
     SceneLockRequest,
@@ -115,6 +122,7 @@ from app.services.meme_service import MemeService
 from app.services.project_service import CostService, ProjectService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
+from app.services.shorts_service import ShortsService
 from app.services.storyboard_service import StoryboardService
 
 router = APIRouter(prefix="/api/v1")
@@ -293,6 +301,33 @@ def get_render_service(
     )
 
 
+def get_shorts_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> ShortsService:
+    project_repo = ProjectRepository(db)
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return ShortsService(
+        settings=settings,
+        storage=storage,
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        asset_repo=AssetRepository(db),
+        render_repo=RenderRepository(db),
+        shorts_repo=ShortsRepository(db),
+        cost_service=CostService(project_repo, settings),
+        executor=executor,
+        ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
@@ -304,6 +339,7 @@ AssetServiceDep = Annotated[AssetService, Depends(get_asset_service)]
 Blender3DServiceDep = Annotated[Blender3DService, Depends(get_blender_3d_service)]
 MemeServiceDep = Annotated[MemeService, Depends(get_meme_service)]
 RenderServiceDep = Annotated[RenderService, Depends(get_render_service)]
+ShortsServiceDep = Annotated[ShortsService, Depends(get_shorts_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -1235,3 +1271,52 @@ async def download_export(
 ) -> FileResponse:
     path, media_type, filename = await service.get_export_file(export_id, kind)
     return FileResponse(path, media_type=media_type, filename=filename)
+
+
+# --- Phase 9: Shorts & Social Media Repurposing ---
+
+
+@router.post(
+    "/projects/{project_id}/shorts",
+    response_model=ShortClipListResponse,
+    tags=["shorts"],
+)
+async def extract_project_shorts(
+    project_id: str,
+    service: ShortsServiceDep,
+    payload: ShortsGenerateRequest | None = None,
+) -> ShortClipListResponse:
+    return await service.extract_shorts(project_id, payload or ShortsGenerateRequest())
+
+
+@router.get(
+    "/projects/{project_id}/shorts",
+    response_model=ShortClipListResponse,
+    tags=["shorts"],
+)
+async def list_project_shorts(project_id: str, service: ShortsServiceDep) -> ShortClipListResponse:
+    return await service.list_project_shorts(project_id)
+
+
+@router.put("/shorts/{short_id}", response_model=ShortClipResponse, tags=["shorts"])
+async def update_short(
+    short_id: str,
+    payload: ShortUpdateRequest,
+    service: ShortsServiceDep,
+) -> ShortClipResponse:
+    return await service.update_short(short_id, payload)
+
+
+@router.post("/shorts/{short_id}/render", response_model=ShortClipResponse, tags=["shorts"])
+async def render_short(short_id: str, service: ShortsServiceDep) -> ShortClipResponse:
+    return await service.render_short(short_id)
+
+
+@router.delete(
+    "/shorts/{short_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["shorts"],
+)
+async def delete_short(short_id: str, service: ShortsServiceDep) -> Response:
+    await service.delete_short(short_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

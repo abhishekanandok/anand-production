@@ -725,3 +725,36 @@ export interface RenderJobItem {
   created_at: string;
   updated_at: string;
 }
+
+export type ShortPlatformPreset =
+  | "youtube_shorts"
+  | "instagram_reels"
+  | "facebook_reels";
+
+export interface ShortClipItem {
+  id: string;
+  project_id: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  hook_text: string;
+  middle_summary: string;
+  ending_curiosity_gap: string;
+  platform_preset: ShortPlatformPreset;
+  target_duration_seconds: number;
+  source_start_seconds: number;
+  source_end_seconds: number;
+  scene_ids: string[];
+  reframing_strategy: string;
+  approval_status: string;
+  aspect_ratio: string;
+  resolution: string;
+  render_status: string;
+  export_id: string | null;
+  file_url: string | null;
+  subtitle_srt_url: string | null;
+  subtitle_ass_url: string | null;
+  qa_passed: boolean | null;
+  created_at: string;
+  updated_at: string;
+}
