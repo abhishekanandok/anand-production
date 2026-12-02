@@ -36,6 +36,9 @@ class RenderRequest(BaseModel):
     )
     fps: int = Field(default=30, ge=24, le=60)
     quality: RenderQualityPreset = RenderQualityPreset.STANDARD
+    preview_only: bool = False
+    enable_transitions: bool = True
+    background_music_asset_id: str | None = None
     normalize_audio: bool = True
     duck_background_music: bool = True
     trim_silence: bool = False
@@ -65,6 +68,7 @@ class ExportResponse(BaseModel):
     aspect_ratio: str
     duration_seconds: float
     file_size_bytes: int
+    is_preview: bool = False
     qa_passed: bool
     qa_checks: list[QACheckResult] = Field(default_factory=list)
     created_at: datetime

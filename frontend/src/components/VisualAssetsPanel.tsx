@@ -306,7 +306,7 @@ export function VisualAssetsPanel({
               Upload Media
               <input
                 type="file"
-                accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm"
+                accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm,.mp3,.wav,.m4a,.ogg"
                 className="hidden"
                 onChange={(e) => void handleUpload(e.target.files?.[0])}
               />

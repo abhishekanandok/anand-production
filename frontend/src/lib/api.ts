@@ -613,6 +613,9 @@ export const studioApi = {
     projectId: string,
     payload: {
       quality?: "draft" | "standard" | "high";
+      preview_only?: boolean;
+      enable_transitions?: boolean;
+      background_music_asset_id?: string;
       resolution?: string;
       fps?: number;
       normalize_audio?: boolean;

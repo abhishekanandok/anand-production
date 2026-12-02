@@ -27,6 +27,8 @@ export function RenderPanel({ projectId }: { projectId: string }) {
   const [subtitlePos, setSubtitlePos] = useState<"bottom" | "top" | "center">("bottom");
   const [showSpeakerLabels, setShowSpeakerLabels] = useState(true);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
+  const [duckMusic, setDuckMusic] = useState(true);
+  const [enableTransitions, setEnableTransitions] = useState(true);
 
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -74,15 +76,17 @@ export function RenderPanel({ projectId }: { projectId: string }) {
     return () => clearInterval(timer);
   }, [activeJob, projectId]);
 
-  const handleStartRender = async () => {
+  const handleStartRender = async (previewOnly = false) => {
     setWorking(true);
     setError(null);
     setNotice(null);
     try {
       const job = await studioApi.startRender(projectId, {
-        quality,
+        quality: previewOnly ? "draft" : quality,
+        preview_only: previewOnly,
+        enable_transitions: enableTransitions,
         normalize_audio: normalizeAudio,
-        duck_background_music: true,
+        duck_background_music: duckMusic,
         subtitle_config: {
           enabled: true,
           format: subtitleFormat,
@@ -92,7 +96,11 @@ export function RenderPanel({ projectId }: { projectId: string }) {
         },
       });
       setJobs((prev) => [job, ...prev]);
-      setNotice("Render job started.");
+      setNotice(
+        previewOnly
+          ? "Fast 720p draft preview render started."
+          : "Full final render job started."
+      );
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError({ message: err.message, hint: err.recoveryHint });
@@ -150,15 +158,26 @@ export function RenderPanel({ projectId }: { projectId: string }) {
               automated QA checks.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={working || Boolean(activeJob)}
-            onClick={() => void handleStartRender()}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-xs font-medium text-white"
-          >
-            <Play className="h-3.5 w-3.5" />
-            {activeJob ? "Rendering in Progress..." : "Render Full Video"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={working || Boolean(activeJob)}
+              onClick={() => void handleStartRender(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-50 px-3 py-2 text-xs font-medium text-cyan-200"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Draft Preview
+            </button>
+            <button
+              type="button"
+              disabled={working || Boolean(activeJob)}
+              onClick={() => void handleStartRender(false)}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-xs font-medium text-white"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {activeJob ? "Rendering in Progress..." : "Render Full Video"}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
@@ -226,6 +245,24 @@ export function RenderPanel({ projectId }: { projectId: string }) {
                 className="rounded border-slate-600 bg-slate-900"
               />
               Audio loudnorm
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={duckMusic}
+                onChange={(e) => setDuckMusic(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900"
+              />
+              Duck music
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableTransitions}
+                onChange={(e) => setEnableTransitions(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900"
+              />
+              Scene xfade transitions
             </label>
           </div>
         </div>
@@ -359,6 +396,11 @@ export function RenderPanel({ projectId }: { projectId: string }) {
                     {exp.qa_passed ? "QA Passed" : "QA Failed"}
                   </span>
                   <span className="text-slate-300">
+                    {exp.is_preview || exp.export_type === "preview_draft" ? (
+                      <span className="mr-2 rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
+                        Draft Preview
+                      </span>
+                    ) : null}
                     {exp.resolution} ({exp.aspect_ratio}) ·{" "}
                     {formatDuration(Math.round(exp.duration_seconds))}
                   </span>

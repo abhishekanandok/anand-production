@@ -53,6 +53,56 @@ _KEN_BURNS_PRESETS: dict[str, tuple[str, str, str]] = {
 }
 
 
+_XFADE_TRANSITIONS: dict[str, str] = {
+    "crossfade": "fade",
+    "dissolve": "dissolve",
+    "fade": "fade",
+    "dip_to_black": "fadeblack",
+    "slide": "slideleft",
+    "wipe": "wipeleft",
+}
+
+
+def build_xfade_filter_graph(
+    *,
+    segment_durations: list[float],
+    transitions: list[str],
+    fps: int = 30,
+    transition_duration: float = 0.45,
+) -> tuple[str, float]:
+    """Build an FFmpeg xfade filter chain across 2+ segments. Returns (filter_complex, total_duration)."""
+    if len(segment_durations) < 2:
+        return "", float(sum(segment_durations))
+
+    durs = [max(0.5, float(d)) for d in segment_durations]
+    t_dur = max(0.1, min(1.0, float(transition_duration)))
+    chains: list[str] = []
+    # Normalize all segment timebases cleanly so xfade never drifts
+    for idx in range(len(durs)):
+        chains.append(f"[{idx}:v]settb=AVTB,fps={fps}[v{idx}]")
+
+    prev_label = "[v0]"
+    elapsed = durs[0]
+    for idx in range(1, len(durs)):
+        raw_t = (
+            (transitions[idx - 1] if idx - 1 < len(transitions) else "crossfade").strip().lower()
+        )
+        xfade_name = _XFADE_TRANSITIONS.get(raw_t, "fade")
+        step_td = min(t_dur, max(0.05, durs[idx - 1] * 0.35), max(0.05, durs[idx] * 0.35))
+        if raw_t == "cut":
+            step_td = 0.04
+            xfade_name = "fade"
+        offset = max(0.0, elapsed - step_td)
+        out_label = "[vxout]" if idx == len(durs) - 1 else f"[vx{idx}]"
+        chains.append(
+            f"{prev_label}[v{idx}]xfade=transition={xfade_name}:duration={step_td:.3f}:offset={offset:.3f}{out_label}"
+        )
+        prev_label = out_label
+        elapsed = offset + durs[idx]
+
+    return ";".join(chains), elapsed
+
+
 def build_ken_burns_filter(
     *,
     camera_movement: str,
@@ -123,6 +173,12 @@ class FFmpegEngineProtocol(Protocol):
         normalize_audio: bool,
         fade_audio_seconds: float,
         cancel_check: Any = None,
+        scene_transitions: list[str] | None = None,
+        scene_durations: list[float] | None = None,
+        background_music_path: Path | None = None,
+        duck_background_music: bool = True,
+        sfx_tracks: list[tuple[Path, float]] | None = None,
+        transition_duration: float = 0.45,
     ) -> Path: ...
 
     async def run_qa_checks(
@@ -281,63 +337,161 @@ class SubprocessFFmpegEngine:
         normalize_audio: bool,
         fade_audio_seconds: float,
         cancel_check: Any = None,
+        scene_transitions: list[str] | None = None,
+        scene_durations: list[float] | None = None,
+        background_music_path: Path | None = None,
+        duck_background_music: bool = True,
+        sfx_tracks: list[tuple[Path, float]] | None = None,
+        transition_duration: float = 0.45,
     ) -> Path:
         ffmpeg_exe, _ = self.check_installed()
         output_path.parent.mkdir(parents=True, exist_ok=True)
         work_dir = output_path.parent
 
-        concat_txt = work_dir / f"{output_path.stem}_scenes.txt"
-        concat_txt.write_text(
-            "\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_segments),
-            encoding="utf-8",
-        )
         merged_video = work_dir / f"{output_path.stem}_video_only.mp4"
-        rc, _o, err = await self._run_cmd(
-            [
-                ffmpeg_exe,
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat_txt),
-                "-c",
-                "copy",
-                str(merged_video),
-            ]
+        transitions = list(scene_transitions or [])
+        durations = list(scene_durations or [])
+        use_xfade = (
+            len(scene_segments) >= 2
+            and len(durations) == len(scene_segments)
+            and any(
+                (t or "crossfade").strip().lower() != "cut"
+                for t in transitions[:-1] or ["crossfade"]
+            )
         )
+
+        if use_xfade:
+            xfade_graph, expected_total_dur = build_xfade_filter_graph(
+                segment_durations=durations,
+                transitions=transitions,
+                fps=fps,
+                transition_duration=transition_duration,
+            )
+            seg_inputs: list[str] = []
+            for seg in scene_segments:
+                seg_inputs.extend(["-i", str(seg)])
+            rc, _o, err = await self._run_cmd(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    *seg_inputs,
+                    "-filter_complex",
+                    xfade_graph,
+                    "-map",
+                    "[vxout]",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    str(crf),
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(merged_video),
+                ]
+            )
+        else:
+            expected_total_dur = max(
+                1.0, float(sum(durations)) if durations else float(len(scene_segments))
+            )
+            concat_txt = work_dir / f"{output_path.stem}_scenes.txt"
+            concat_txt.write_text(
+                "\n".join(f"file '{p.resolve().as_posix()}'" for p in scene_segments),
+                encoding="utf-8",
+            )
+            rc, _o, err = await self._run_cmd(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(concat_txt),
+                    "-c",
+                    "copy",
+                    str(merged_video),
+                ]
+            )
         if rc != 0:
             raise ProviderExecutionError(
-                f"FFmpeg concat failed: {err.decode('utf-8', errors='ignore')[-300:]}",
+                f"FFmpeg scene composition failed: {err.decode('utf-8', errors='ignore')[-300:]}",
                 code="RENDER_FAILED",
                 status_code=502,
             )
 
-        # Build audio track (concatenated dialogue clips or silent fallback)
+        # Build audio track (dialogue concat + optional ducked music + optional SFX + full-duration pad)
+        total_dur = max(1.0, expected_total_dur)
         audio_track = work_dir / f"{output_path.stem}_audio.m4a"
         existing_audio = [(p, pause) for p, pause in dialogue_audio_paths if p.exists()]
-        if existing_audio:
+        has_music = bool(background_music_path and background_music_path.exists())
+        existing_sfx = [(p, max(0.0, off)) for p, off in (sfx_tracks or []) if p.exists()]
+
+        if existing_audio or has_music or existing_sfx:
             audio_inputs: list[str] = []
             filter_parts: list[str] = []
-            for idx, (clip_path, pause_sec) in enumerate(existing_audio):
-                audio_inputs.extend(["-i", str(clip_path)])
-                pad_s = max(0.05, float(pause_sec))
+            in_idx = 0
+            mix_labels: list[str] = []
+
+            if existing_audio:
+                for d_idx, (clip_path, pause_sec) in enumerate(existing_audio):
+                    audio_inputs.extend(["-i", str(clip_path)])
+                    pad_s = max(0.05, float(pause_sec))
+                    filter_parts.append(
+                        f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad=pad_dur={pad_s:.3f}[da{d_idx}]"
+                    )
+                    in_idx += 1
+                concat_inputs = "".join(f"[da{d_idx}]" for d_idx in range(len(existing_audio)))
                 filter_parts.append(
-                    f"[{idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad=pad_dur={pad_s:.3f}[a{idx}]"
+                    f"{concat_inputs}concat=n={len(existing_audio)}:v=0:a=1[voice_raw]"
                 )
-            concat_inputs = "".join(f"[a{idx}]" for idx in range(len(existing_audio)))
-            af_chain = [f"{concat_inputs}concat=n={len(existing_audio)}:v=0:a=1[mixed]"]
-            post_filters: list[str] = []
-            if normalize_audio:
-                post_filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
-            if fade_audio_seconds > 0:
-                post_filters.append(f"afade=t=in:st=0:d={fade_audio_seconds}")
-            if post_filters:
-                filter_parts.extend(af_chain)
-                filter_parts.append(f"[mixed]{','.join(post_filters)}[aout]")
+                post_voice: list[str] = []
+                if normalize_audio:
+                    post_voice.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+                if fade_audio_seconds > 0:
+                    post_voice.append(f"afade=t=in:st=0:d={fade_audio_seconds}")
+                if post_voice:
+                    filter_parts.append(f"[voice_raw]{','.join(post_voice)}[voice_norm]")
+                else:
+                    filter_parts.append("[voice_raw]anull[voice_norm]")
+                filter_parts.append(f"[voice_norm]apad=whole_dur={total_dur:.3f}[voice_full]")
+                if has_music and duck_background_music:
+                    filter_parts.append("[voice_full]asplit=2[voice_mix][voice_sc]")
+                    mix_labels.append("[voice_mix]")
+                else:
+                    mix_labels.append("[voice_full]")
+
+            if has_music and background_music_path is not None:
+                audio_inputs.extend(["-stream_loop", "-1", "-i", str(background_music_path)])
+                filter_parts.append(
+                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total_dur:.3f},volume=0.22[bgm_base]"
+                )
+                in_idx += 1
+                if existing_audio and duck_background_music:
+                    filter_parts.append(
+                        "[bgm_base][voice_sc]sidechaincompress=threshold=0.03:ratio=8:attack=200:release=800[bgm_ducked]"
+                    )
+                    mix_labels.append("[bgm_ducked]")
+                else:
+                    mix_labels.append("[bgm_base]")
+
+            for s_idx, (sfx_path, offset_sec) in enumerate(existing_sfx):
+                audio_inputs.extend(["-i", str(sfx_path)])
+                delay_ms = max(0, int(round(offset_sec * 1000)))
+                filter_parts.append(
+                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={delay_ms}|{delay_ms},volume=0.55[sfx{s_idx}]"
+                )
+                mix_labels.append(f"[sfx{s_idx}]")
+                in_idx += 1
+
+            if len(mix_labels) == 1:
+                filter_parts.append(f"{mix_labels[0]}atrim=0:{total_dur:.3f}[aout]")
             else:
-                filter_parts.append(f"{concat_inputs}concat=n={len(existing_audio)}:v=0:a=1[aout]")
+                filter_parts.append(
+                    f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0,atrim=0:{total_dur:.3f}[aout]"
+                )
+
             rc_a, _oa, err_a = await self._run_cmd(
                 [
                     ffmpeg_exe,
@@ -370,7 +524,7 @@ class SubprocessFFmpegEngine:
                     "-i",
                     "anullsrc=channel_layout=stereo:sample_rate=44100",
                     "-t",
-                    "1",
+                    f"{total_dur:.3f}",
                     "-c:a",
                     "aac",
                     str(audio_track),

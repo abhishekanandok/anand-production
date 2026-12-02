@@ -799,6 +799,7 @@ export interface ExportItem {
   aspect_ratio: string;
   duration_seconds: number;
   file_size_bytes: number;
+  is_preview?: boolean;
   qa_passed: boolean;
   qa_checks: QACheckResult[];
   created_at: string;

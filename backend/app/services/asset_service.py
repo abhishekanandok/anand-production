@@ -45,6 +45,7 @@ from app.services.project_service import CostService
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm"}
+ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg"}
 logger = logging.getLogger(__name__)
 
 
@@ -114,8 +115,17 @@ def _validate_uploaded_bytes(filename: str, content: bytes, max_bytes: int) -> t
         mime = "video/webm" if ext == ".webm" else "video/mp4"
         return ext, mime, AssetType.VIDEO_CLIP.value
 
+    if ext in ALLOWED_AUDIO_EXTENSIONS:
+        mime_map = {
+            ".mp3": "audio/mpeg",
+            ".wav": "audio/wav",
+            ".m4a": "audio/mp4",
+            ".ogg": "audio/ogg",
+        }
+        return ext, mime_map[ext], AssetType.AUDIO.value
+
     raise StudioError(
-        f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS))}.",
+        f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS | ALLOWED_AUDIO_EXTENSIONS))}.",
         code="UNSUPPORTED_FILE_FORMAT",
         status_code=422,
     )

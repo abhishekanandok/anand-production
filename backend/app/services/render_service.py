@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import StudioError, WorkflowPreconditionError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.ffmpeg.renderer import (
@@ -43,16 +45,28 @@ _ACTIVE_TASKS: dict[str, asyncio.Task[None]] = {}
 logger = logging.getLogger(__name__)
 
 
-def _resolution_for_project(output_format: str, requested: str | None) -> tuple[int, int, str, str]:
+def _resolution_for_project(
+    output_format: str, requested: str | None, *, preview_only: bool = False
+) -> tuple[int, int, str, str]:
     if requested:
         w, h = (int(x) for x in requested.split("x"))
         ar = "9:16" if h > w else ("1:1" if h == w else "16:9")
         exp_type = (
-            "shorts_9_16" if ar == "9:16" else ("square_1_1" if ar == "1:1" else "youtube_16_9")
+            "preview_draft"
+            if preview_only
+            else (
+                "shorts_9_16" if ar == "9:16" else ("square_1_1" if ar == "1:1" else "youtube_16_9")
+            )
         )
         return w, h, ar, exp_type
 
     ar = aspect_ratio_for_output_format(output_format)
+    if preview_only:
+        if ar == "9:16":
+            return 720, 1280, "9:16", "preview_draft"
+        if ar == "1:1":
+            return 720, 720, "1:1", "preview_draft"
+        return 1280, 720, "16:9", "preview_draft"
     if ar == "9:16":
         return 1080, 1920, "9:16", "shorts_9_16"
     if ar == "1:1":
@@ -142,7 +156,12 @@ class RenderService:
                 recovery_hint="Review and approve all storyboard scenes in the Storyboard tab before rendering.",
             )
 
-        w, h, ar, exp_type = _resolution_for_project(project["output_format"], payload.resolution)
+        w, h, ar, exp_type = _resolution_for_project(
+            project["output_format"],
+            payload.resolution,
+            preview_only=payload.preview_only,
+        )
+        effective_quality = RenderQualityPreset.DRAFT if payload.preview_only else payload.quality
         job_doc = await self._render_repo.create_render_job(
             {
                 "project_id": project_id,
@@ -153,7 +172,7 @@ class RenderService:
                 "resolution": f"{w}x{h}",
                 "aspect_ratio": ar,
                 "fps": payload.fps,
-                "quality": payload.quality.value,
+                "quality": effective_quality.value,
                 "export_type": exp_type,
                 "render_options": payload.model_dump(mode="json"),
                 "intermediate_scene_paths": [],
@@ -430,20 +449,107 @@ class RenderService:
                         )
                     )
 
-            export_filename = sanitize_filename(f"{project_id}_{job_id[:8]}.mp4")
-            final_mp4 = self._storage.resolve_within_root("exports", export_filename)
-            await self._engine.compose_final_video(
-                scene_segments=segment_paths,
-                dialogue_audio_paths=dialogue_audio,
-                subtitle_path=active_sub_path,
-                output_path=final_mp4,
-                width=w,
-                height=h,
-                fps=fps,
-                crf=crf,
-                normalize_audio=bool(opts.get("normalize_audio", True)),
-                fade_audio_seconds=float(opts.get("fade_audio_seconds", 0.8)),
+            is_preview = (
+                bool(opts.get("preview_only")) or job["quality"] == RenderQualityPreset.DRAFT.value
             )
+            sub_folder = "preview" if is_preview else "final"
+            export_filename = sanitize_filename(
+                f"{project_id}_{job_id[:8]}{'_preview' if is_preview else ''}.mp4"
+            )
+            final_mp4 = self._storage.resolve_within_root("exports", export_filename)
+            project_render_copy = self._storage.resolve_within_root(
+                "projects", sanitize_filename(project_id), "renders", sub_folder, export_filename
+            )
+            project_render_copy.parent.mkdir(parents=True, exist_ok=True)
+
+            # Auto-discover background music & SFX tracks if present
+            bgm_path: Path | None = None
+            bgm_asset_id = opts.get("background_music_asset_id")
+            if bgm_asset_id:
+                try:
+                    bgm_doc = await self._asset_repo.get_asset(bgm_asset_id)
+                    cand = self._resolve_disk_path(bgm_doc["output_path"])
+                    if cand.exists():
+                        bgm_path = cand
+                except Exception:
+                    bgm_path = None
+            if bgm_path is None:
+                audio_asset = next(
+                    (
+                        a
+                        for a in assets
+                        if a.get("asset_type") == "audio"
+                        and self._resolve_disk_path(a["output_path"]).exists()
+                    ),
+                    None,
+                )
+                if audio_asset:
+                    bgm_path = self._resolve_disk_path(audio_asset["output_path"])
+                else:
+                    music_dir = self._storage.resolve_within_root(
+                        "projects", sanitize_filename(project_id), "assets", "music"
+                    )
+                    if music_dir.exists():
+                        first_bgm = next(
+                            (
+                                p
+                                for p in sorted(music_dir.iterdir())
+                                if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg"}
+                            ),
+                            None,
+                        )
+                        if first_bgm:
+                            bgm_path = first_bgm
+
+            sfx_tracks: list[tuple[Path, float]] = []
+            sfx_dir = self._storage.resolve_within_root(
+                "projects", sanitize_filename(project_id), "assets", "sfx"
+            )
+            if sfx_dir.exists():
+                cursor_t = 0.0
+                for sc in scenes:
+                    for sfx_name in sc.get("sound_effects") or []:
+                        for ext in (".mp3", ".wav", ".m4a"):
+                            cand = sfx_dir / f"{sanitize_filename(str(sfx_name))}{ext}"
+                            if cand.exists():
+                                sfx_tracks.append((cand, cursor_t))
+                                break
+                    cursor_t += float(sc.get("duration_seconds") or 6)
+
+            enable_transitions = bool(opts.get("enable_transitions", True))
+            scene_transitions = [sc.get("transition") or "crossfade" for sc in scenes]
+            scene_durations = [float(sc.get("duration_seconds") or 6) for sc in scenes]
+
+            compose_kwargs: dict[str, Any] = {
+                "scene_segments": segment_paths,
+                "dialogue_audio_paths": dialogue_audio,
+                "subtitle_path": active_sub_path,
+                "output_path": final_mp4,
+                "width": w,
+                "height": h,
+                "fps": fps,
+                "crf": crf,
+                "normalize_audio": bool(opts.get("normalize_audio", True)),
+                "fade_audio_seconds": float(opts.get("fade_audio_seconds", 0.8)),
+            }
+            sig_params = inspect.signature(self._engine.compose_final_video).parameters
+            has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
+            optional_compose = {
+                "scene_transitions": (
+                    scene_transitions if enable_transitions else ["cut"] * len(scenes)
+                ),
+                "scene_durations": scene_durations,
+                "background_music_path": bgm_path,
+                "duck_background_music": bool(opts.get("duck_background_music", True)),
+                "sfx_tracks": sfx_tracks,
+            }
+            for k, v in optional_compose.items():
+                if has_varkw or k in sig_params:
+                    compose_kwargs[k] = v
+
+            await self._engine.compose_final_video(**compose_kwargs)
+            if final_mp4.exists() and final_mp4.stat().st_size > 0:
+                project_render_copy.write_bytes(final_mp4.read_bytes())
 
             if await self._is_cancelled(job_id):
                 return
@@ -487,6 +593,7 @@ class RenderService:
                     "aspect_ratio": job["aspect_ratio"],
                     "duration_seconds": actual_dur,
                     "file_size_bytes": final_mp4.stat().st_size if final_mp4.exists() else 0,
+                    "is_preview": is_preview,
                     "qa_passed": qa_passed,
                     "qa_checks": [c.model_dump(mode="json") for c in qa_checks],
                 }
@@ -532,6 +639,10 @@ class RenderService:
                 actual_dur,
             )
             await self._rs_repo.update_project_stage(project_id, ProductionStage.SHORTS.value)
+            ProjectArtifactStore(self._storage).append_log(
+                project_id,
+                f"Exported {'draft preview' if is_preview else 'final'} render {export_filename} ({actual_dur:.1f}s, qa_passed={qa_passed}).",
+            )
 
         except asyncio.CancelledError:
             logger.warning("[Render][job=%s] Cancelled while rendering.", job_id[:8])
