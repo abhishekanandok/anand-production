@@ -98,6 +98,7 @@ class AssetType(StrEnum):
     IMAGE = "image"
     VIDEO_CLIP = "video_clip"
     BLENDER_RENDER = "blender_render"
+    MOTION_GRAPHICS = "motion_graphics"
     CHARACTER_REFERENCE = "character_reference"
     BACKGROUND = "background"
     DIAGRAM = "diagram"

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import dataclass
 from typing import Protocol
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -198,14 +200,167 @@ class GeminiVideoAdapter:
         )
 
 
+def _image_mime_from_bytes(image_bytes: bytes) -> str:
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
+class RunwayVideoAdapter:
+    """Runway ML REST adapter supporting text-to-video and image-to-video polling."""
+
+    provider_name = "runway"
+    supported_aspect_ratios = frozenset({"16:9", "9:16"})
+    min_duration_seconds = 5
+    max_duration_seconds = 10
+    supports_image_to_video = True
+    _BASE_URL = "https://api.dev.runwayml.com/v1"
+
+    def __init__(self, api_key: str) -> None:
+        if not api_key or not api_key.strip():
+            raise ProviderConfigurationError("RUNWAY_API_KEY is missing.", code="MISSING_API_KEY")
+        self._api_key = api_key.strip()
+
+    async def generate_video(
+        self,
+        *,
+        prompt: str,
+        aspect_ratio: str,
+        duration_seconds: int,
+        model: str,
+        reference_image_bytes: bytes | None = None,
+        timeout_seconds: int = 240,
+    ) -> VideoGenerationResult:
+        if aspect_ratio not in self.supported_aspect_ratios:
+            raise ProviderExecutionError(
+                f"Runway does not support aspect ratio '{aspect_ratio}'.",
+                code="UNSUPPORTED_ASPECT_RATIO",
+                status_code=422,
+                recovery_hint="Use Blender 3D animation or an AI image with Ken Burns motion.",
+            )
+
+        dur = 10 if duration_seconds >= 8 else 5
+        ratio = "1280:720" if aspect_ratio == "16:9" else "720:1280"
+        w, h = (1280, 720) if aspect_ratio == "16:9" else (720, 1280)
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "X-Runway-Version": "2024-11-06",
+            "Content-Type": "application/json",
+        }
+        body: dict = {
+            "promptText": prompt,
+            "model": model or "gen4_turbo",
+            "ratio": ratio,
+            "duration": dur,
+        }
+        endpoint = "/text_to_video"
+        if reference_image_bytes is not None:
+            mime = _image_mime_from_bytes(reference_image_bytes)
+            b64 = base64.b64encode(reference_image_bytes).decode("ascii")
+            body["promptImage"] = f"data:{mime};base64,{b64}"
+            endpoint = "/image_to_video"
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                create_resp = await client.post(
+                    f"{self._BASE_URL}{endpoint}",
+                    headers=headers,
+                    json=body,
+                )
+                if create_resp.status_code == 429:
+                    raise ProviderExecutionError(
+                        "Runway video generation quota exceeded.",
+                        code="QUOTA_EXCEEDED",
+                        status_code=429,
+                        retryable=True,
+                        recovery_hint="Switch scene to AI image with Ken Burns motion or retry later.",
+                    )
+                if create_resp.status_code >= 400:
+                    raise ProviderExecutionError(
+                        f"Runway video API error ({create_resp.status_code}): {create_resp.text[:300]}",
+                        code="VIDEO_GENERATION_FAILED",
+                        status_code=502,
+                    )
+                task_id = create_resp.json().get("id")
+                if not task_id:
+                    raise ProviderExecutionError(
+                        "Runway API did not return a task id.",
+                        code="EMPTY_VIDEO_RESPONSE",
+                        status_code=502,
+                    )
+
+                elapsed = 0.0
+                download_url: str | None = None
+                while elapsed < float(timeout_seconds):
+                    await asyncio.sleep(5)
+                    elapsed += 5.0
+                    poll = await client.get(f"{self._BASE_URL}/tasks/{task_id}", headers=headers)
+                    if poll.status_code >= 400:
+                        raise ProviderExecutionError(
+                            f"Runway task poll error ({poll.status_code}).",
+                            code="VIDEO_GENERATION_FAILED",
+                            status_code=502,
+                        )
+                    pdata = poll.json()
+                    status = str(pdata.get("status") or "").upper()
+                    if status == "SUCCEEDED":
+                        outputs = pdata.get("output") or []
+                        download_url = outputs[0] if outputs else None
+                        break
+                    if status in {"FAILED", "CANCELLED"}:
+                        raise ProviderExecutionError(
+                            f"Runway task failed: {pdata.get('failure') or status}",
+                            code="VIDEO_GENERATION_FAILED",
+                            status_code=502,
+                        )
+
+                if not download_url:
+                    raise ProviderExecutionError(
+                        f"Runway video generation timed out after {timeout_seconds}s.",
+                        code="PROVIDER_TIMEOUT",
+                        status_code=504,
+                        retryable=True,
+                    )
+
+                dl = await client.get(download_url, timeout=60.0)
+                if dl.status_code >= 400 or not dl.content:
+                    raise ProviderExecutionError(
+                        "Failed to download generated Runway MP4 asset.",
+                        code="EMPTY_VIDEO_RESPONSE",
+                        status_code=502,
+                    )
+                return VideoGenerationResult(
+                    video_bytes=dl.content,
+                    file_extension="mp4",
+                    mime_type="video/mp4",
+                    width=w,
+                    height=h,
+                    duration_seconds=float(dur),
+                    provider=self.provider_name,
+                    model=model or "gen4_turbo",
+                    estimated_cost_usd=round(dur * 0.05, 4),
+                )
+        except httpx.TimeoutException as exc:
+            raise ProviderExecutionError(
+                f"Runway video request timed out after {timeout_seconds}s.",
+                code="PROVIDER_TIMEOUT",
+                status_code=504,
+                retryable=True,
+            ) from exc
+
+
 def build_video_adapter(settings: Settings, provider: str) -> VideoProviderAdapter:
     normalized = (provider or "").strip().lower()
     if normalized == "mock":
         return MockVideoAdapter()
     if normalized == "gemini":
         return GeminiVideoAdapter(settings.get_provider_api_key("gemini") or "")
+    if normalized == "runway":
+        return RunwayVideoAdapter(settings.get_provider_api_key("runway") or "")
     raise ProviderConfigurationError(
         f"Video provider '{provider}' does not support AI video generation.",
         code="UNSUPPORTED_VIDEO_PROVIDER",
-        recovery_hint="Use 'gemini' (Veo) or switch this scene to Blender 3D or AI Image with motion.",
+        recovery_hint="Use 'gemini' (Veo) or 'runway' (Gen-4), or animate a scene image with Ken Burns motion.",
     )

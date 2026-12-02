@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+from pathlib import Path
 
 from app.core.exceptions import ProviderExecutionError
 
@@ -14,6 +15,7 @@ async def run_subprocess(
     timeout: int,
     timeout_code: str,
     timeout_label: str,
+    cwd: Path | str | None = None,
 ) -> tuple[int, bytes, bytes]:
     """Run an executable in a worker thread without shell=True.
 
@@ -25,6 +27,7 @@ async def run_subprocess(
     def _exec() -> tuple[int, bytes, bytes]:
         completed = subprocess.run(
             args,
+            cwd=str(cwd) if cwd is not None else None,
             capture_output=True,
             timeout=float(timeout),
             check=False,

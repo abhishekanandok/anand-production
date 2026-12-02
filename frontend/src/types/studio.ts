@@ -938,3 +938,30 @@ export interface PipelineStatusResponse {
   spent_usd: number;
   updated_at: string | null;
 }
+
+export type RemotionTemplateType =
+  | "kinetic_text"
+  | "diagram"
+  | "chart"
+  | "timeline"
+  | "map"
+  | "ui_demo"
+  | "infographic";
+
+export interface RemotionRenderRequest {
+  preview_only?: boolean;
+  frame?: number;
+  template_override?: RemotionTemplateType;
+  force_refresh?: boolean;
+  fps?: number;
+}
+
+export interface RemotionRenderResponse {
+  scene_id: string;
+  asset: AssetDetail;
+  spec: Record<string, unknown>;
+  generated_tsx_path: string;
+  repair_attempts: number;
+  cached: boolean;
+  preview_only: boolean;
+}

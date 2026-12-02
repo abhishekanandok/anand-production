@@ -9,6 +9,7 @@ import {
   Film,
   ImageIcon,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -145,6 +146,35 @@ export function VisualAssetsPanel({
         created.cache_hit
           ? "Reused cached Blender 3D render ($0.00)."
           : "Rendered Blender 3D scene."
+      );
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError({ message: err.message, hint: err.recoveryHint });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleGenerateRemotion = async (sceneId: string, previewOnly: boolean) => {
+    setBusyKey(`remotion-${sceneId}-${previewOnly ? "still" : "video"}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await studioApi.generateSceneRemotion(sceneId, {
+        preview_only: previewOnly,
+      });
+      setAssets((prev) => {
+        const filtered = prev.filter((a) => a.id !== res.asset.id);
+        return [res.asset, ...filtered];
+      });
+      const tpl = String(res.spec.templateType || "motion");
+      setNotice(
+        res.cached
+          ? `Reused cached Remotion ${previewOnly ? "preview frame" : "motion clip"} (${tpl}).`
+          : `Rendered Remotion ${previewOnly ? "preview frame" : "motion graphics MP4"} (${tpl}${
+              res.repair_attempts > 0 ? `, auto-repaired ${res.repair_attempts}x` : ""
+            }).`
       );
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -311,6 +341,29 @@ export function VisualAssetsPanel({
                   >
                     <Box className="h-3.5 w-3.5" />
                     Render 3D Scene
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyKey === `remotion-${sc.id}-video` ||
+                      busyKey === `remotion-${sc.id}-still`
+                    }
+                    onClick={() => void handleGenerateRemotion(sc.id, false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-emerald-200"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Render Motion Graphics
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyKey === `remotion-${sc.id}-video` ||
+                      busyKey === `remotion-${sc.id}-still`
+                    }
+                    onClick={() => void handleGenerateRemotion(sc.id, true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-50"
+                  >
+                    Preview Frame
                   </button>
                   <button
                     type="button"

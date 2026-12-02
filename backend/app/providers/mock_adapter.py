@@ -264,6 +264,37 @@ class MockTextAdapter:
                 "curiosity_moment": "Kya time sach mein event horizon par ruk jata hai?",
                 "estimated_duration_seconds": 65,
             }
+        elif "RemotionSpec" in schema_name:
+            payload = {
+                "template_type": "kinetic_text",
+                "headline": "Event Horizon Physics",
+                "subheadline": "Where gravity bends space, time, and light itself.",
+                "accent_color": "#6366f1",
+                "secondary_color": "#22d3ee",
+                "background_color": "#07090f",
+                "camera_motion": "Slow push-in",
+                "items": [
+                    {
+                        "label": "Escape Velocity",
+                        "value": "> 299,792 km/s",
+                        "detail": "Faster than light inside the horizon.",
+                        "numeric_value": 100.0,
+                    },
+                    {
+                        "label": "Time Dilation",
+                        "value": "Extreme",
+                        "detail": "Clocks slow near intense spacetime curvature.",
+                        "numeric_value": 85.0,
+                    },
+                    {
+                        "label": "Accretion Heat",
+                        "value": "Millions K",
+                        "detail": "Superheated plasma emits X-ray radiation.",
+                        "numeric_value": 72.0,
+                    },
+                ],
+                "custom_tsx_body": None,
+            }
         else:
             is_devanagari = "devanagari" in user_prompt.lower()
             hook_text = (

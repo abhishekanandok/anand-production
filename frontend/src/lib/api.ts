@@ -23,6 +23,8 @@ import type {
   ProviderCapabilityItem,
   ProvidersStatusResponse,
   PublishingMetadataItem,
+  RemotionRenderRequest,
+  RemotionRenderResponse,
   RenderJobItem,
   ResearchDocument,
   SceneItem,
@@ -470,6 +472,15 @@ export const studioApi = {
     } = {}
   ) =>
     request<AssetDetail>(`/scenes/${sceneId}/generate-video`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateSceneRemotion: (
+    sceneId: string,
+    payload: RemotionRenderRequest = {}
+  ) =>
+    request<RemotionRenderResponse>(`/scenes/${sceneId}/generate-remotion`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass
 
@@ -93,6 +94,14 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         sample_models=("whisper-1", "gpt-4o-transcribe"),
         notes="Uses OPENAI_API_KEY for audio transcription and word-level timestamp alignment.",
     ),
+    "runway": ProviderSpec(
+        name="runway",
+        display_name="Runway Gen-4 / Gen-3",
+        capabilities=frozenset({AICapability.VIDEO_GENERATION}),
+        requires_api_key=True,
+        sample_models=("gen4_turbo", "gen3a_turbo", "gen4_aleph"),
+        notes="Requires RUNWAY_API_KEY for text-to-video and image-to-video generation.",
+    ),
     "mock": ProviderSpec(
         name="mock",
         display_name="Deterministic Mock Provider (Tests Only)",
@@ -105,9 +114,10 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
 
 # Model prefixes/hints to detect obvious cross-provider/cross-capability misconfiguration
 _KNOWN_UNSUPPORTED_MODEL_HINTS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gpt-", "o1", "o3", "eleven_", "tts-"),
-    "openai": ("gemini-", "imagen-", "veo-", "eleven_"),
-    "elevenlabs": ("gpt-", "gemini-", "veo-", "imagen-"),
+    "gemini": ("gpt-", "o1", "o3", "eleven_", "tts-", "gen3", "gen4"),
+    "openai": ("gemini-", "imagen-", "veo-", "eleven_", "gen3", "gen4"),
+    "elevenlabs": ("gpt-", "gemini-", "veo-", "imagen-", "gen3", "gen4"),
+    "runway": ("gpt-", "gemini-", "veo-", "imagen-", "eleven_", "tts-"),
 }
 
 
@@ -330,4 +340,21 @@ class ProviderRegistry:
                     else "Blender not installed yet. Install before Phase 6 3D animation."
                 ),
             ),
+            self._remotion_status(),
         ]
+
+    def _remotion_status(self) -> SystemToolStatus:
+        bin_name = "remotion.cmd" if os.name == "nt" else "remotion"
+        local_bin = self._settings.remotion_path / "node_modules" / ".bin" / bin_name
+        remotion_exe = str(local_bin) if local_bin.exists() else shutil.which(bin_name)
+        return SystemToolStatus(
+            name="remotion",
+            installed=remotion_exe is not None,
+            executable=remotion_exe,
+            required_from_phase="Phase 4 (Motion Graphics Engine)",
+            note=(
+                "Remotion CLI detected and ready."
+                if remotion_exe
+                else "Remotion CLI not installed. Run 'cd remotion && npm install'."
+            ),
+        )

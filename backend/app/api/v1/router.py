@@ -101,6 +101,7 @@ from app.schemas.provider import (
     ProvidersCapabilitiesResponse,
     ProvidersStatusResponse,
 )
+from app.schemas.remotion import RemotionRenderRequest, RemotionRenderResponse
 from app.schemas.render import (
     ProjectRendersResponse,
     RenderJobResponse,
@@ -142,6 +143,7 @@ from app.services.meme_service import MemeService
 from app.services.metadata_service import MetadataService
 from app.services.pipeline_service import PipelineService
 from app.services.project_service import CostService, ProjectService
+from app.services.remotion_service import RemotionService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
 from app.services.shorts_service import ShortsService
@@ -290,6 +292,30 @@ def get_blender_3d_service(
     )
 
 
+def get_remotion_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> RemotionService:
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return RemotionService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        asset_repo=AssetRepository(db),
+        executor=executor,
+        artifacts=ProjectArtifactStore(storage),
+        remotion_runner=getattr(request.app.state, "remotion_runner", None),
+    )
+
+
 def get_meme_service(
     request: Request,
     db: DbDep,
@@ -401,6 +427,7 @@ CharacterDialogueServiceDep = Annotated[
 StoryboardServiceDep = Annotated[StoryboardService, Depends(get_storyboard_service)]
 AssetServiceDep = Annotated[AssetService, Depends(get_asset_service)]
 Blender3DServiceDep = Annotated[Blender3DService, Depends(get_blender_3d_service)]
+RemotionServiceDep = Annotated[RemotionService, Depends(get_remotion_service)]
 MemeServiceDep = Annotated[MemeService, Depends(get_meme_service)]
 RenderServiceDep = Annotated[RenderService, Depends(get_render_service)]
 ShortsServiceDep = Annotated[ShortsService, Depends(get_shorts_service)]
@@ -1050,6 +1077,19 @@ async def generate_scene_video(
     payload: GenerateVideoRequest | None = None,
 ) -> AssetDetailResponse:
     return await service.generate_scene_video(scene_id, payload or GenerateVideoRequest())
+
+
+@router.post(
+    "/scenes/{scene_id}/generate-remotion",
+    response_model=RemotionRenderResponse,
+    tags=["assets", "remotion"],
+)
+async def generate_scene_remotion(
+    scene_id: str,
+    service: RemotionServiceDep,
+    payload: RemotionRenderRequest | None = None,
+) -> RemotionRenderResponse:
+    return await service.generate_scene_remotion(scene_id, payload or RemotionRenderRequest())
 
 
 @router.get(

@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     image_provider: str = "gemini"
     image_model: str = "imagen-3.0-generate-002"
 
+    # AI Video Clip Generation:
+    #   gemini -> veo-2.0-generate-001 (requires GEMINI_API_KEY)
+    #   runway -> gen4_turbo, gen3a_turbo (requires RUNWAY_API_KEY)
     video_provider: str = "gemini"
     video_model: str = "veo-2.0-generate-001"
 
@@ -72,6 +75,7 @@ class Settings(BaseSettings):
     elevenlabs_api_key: SecretStr | None = None
     google_tts_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None
+    runway_api_key: SecretStr | None = None
     openai_tts_model: str = "tts-1"
 
     # 3D Animation & Video Rendering
@@ -79,6 +83,8 @@ class Settings(BaseSettings):
     blender_assets_dir: str = "assets/3d"
     ffmpeg_executable: str = "ffmpeg"
     video_output_dir: str = "storage/exports"
+    remotion_dir: str = "remotion"
+    remotion_max_repair_attempts: int = Field(default=2, ge=0, le=5)
 
     # Storage
     storage_root: str = "storage"
@@ -127,6 +133,11 @@ class Settings(BaseSettings):
         path = Path(self.blender_assets_dir)
         return path if path.is_absolute() else (REPO_ROOT / path)
 
+    @property
+    def remotion_path(self) -> Path:
+        path = Path(self.remotion_dir)
+        return path if path.is_absolute() else (REPO_ROOT / path)
+
     def has_mongodb_uri(self) -> bool:
         return bool(self.mongodb_uri and self.mongodb_uri.get_secret_value().strip())
 
@@ -141,6 +152,7 @@ class Settings(BaseSettings):
             "elevenlabs": self.elevenlabs_api_key,
             "google_tts": self.google_tts_api_key,
             "tavily": self.tavily_api_key,
+            "runway": self.runway_api_key,
         }
         secret = mapping.get(provider.lower())
         if not secret:
