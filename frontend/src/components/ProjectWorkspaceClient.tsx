@@ -148,7 +148,12 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
             <ArrowLeft className="h-3.5 w-3.5" />
             All Projects
           </Link>
-          <h1 className="text-2xl font-bold text-white mt-2">{project.title}</h1>
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <h1 className="text-2xl font-bold text-white">{project.title}</h1>
+            <span className="rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium capitalize text-indigo-300">
+              {(project.production_mode || "documentary").replaceAll("_", " ")}
+            </span>
+          </div>
           <p className="text-sm text-slate-400 mt-0.5">Topic: {project.topic}</p>
         </div>
 
@@ -178,7 +183,7 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         </div>
       ) : null}
 
-      <PipelineStatusBar projectId={project.id} />
+      <PipelineStatusBar key={`${project.id}-${activeTab}`} projectId={project.id} />
 
       {/* Workspace Stage Tabs */}
       <div className="border-b border-slate-800 flex gap-1 overflow-x-auto pb-px">
