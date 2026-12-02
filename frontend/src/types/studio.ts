@@ -401,8 +401,12 @@ export interface ScriptDocument {
   language: string;
   hinglish_script_style: HinglishScriptStyle;
   title: string;
+  video_premise?: string;
   hook: string;
+  story_outline?: string[];
   sections: ScriptSection[];
+  music_cues?: string[];
+  sfx_cues?: string[];
   full_text: string;
   word_count: number;
   estimated_duration_seconds: number;
@@ -499,6 +503,34 @@ export interface VoicePreviewResponse {
   warnings: string[];
 }
 
+export interface WordTimingItem {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface VoiceSegmentManifest {
+  id: string;
+  dialogue_id: string | null;
+  speaker_id: string;
+  speaker_key: string;
+  speaker_name: string;
+  text: string;
+  audio_file: string | null;
+  start: number;
+  end: number;
+  duration_seconds: number;
+  words: WordTimingItem[];
+  alignment_source: string;
+}
+
+export interface VoiceManifestResponse {
+  project_id: string;
+  total_duration_seconds: number;
+  alignment_provider: string | null;
+  segments: VoiceSegmentManifest[];
+}
+
 export interface DialogueItem {
   id: string;
   project_id: string;
@@ -518,6 +550,8 @@ export interface DialogueItem {
   audio_file_path: string | null;
   audio_url: string | null;
   duration_seconds: number | null;
+  word_timings?: WordTimingItem[];
+  alignment_provider?: string | null;
   audio_status: string;
   last_error: string | null;
   cost_usd: number;

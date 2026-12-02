@@ -6,6 +6,8 @@ import logging
 import re
 from typing import Any
 
+from app.config import Settings
+from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import (
     BudgetExceededError,
     NotFoundError,
@@ -13,6 +15,7 @@ from app.core.exceptions import (
     WorkflowPreconditionError,
 )
 from app.providers.executor import ProviderExecutor
+from app.providers.research.tavily_adapter import fetch_tavily_sources
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import ProductionStage, ProjectLanguage, TaskType, utc_now
@@ -144,11 +147,44 @@ class ResearchScriptService:
         rs_repo: ResearchScriptRepository,
         cost_service: CostService,
         executor: ProviderExecutor,
+        settings: Settings | None = None,
+        artifacts: ProjectArtifactStore | None = None,
     ) -> None:
         self._project_repo = project_repo
         self._rs_repo = rs_repo
         self._cost_service = cost_service
         self._executor = executor
+        self._settings = settings
+        self._artifacts = artifacts
+
+    def _persist_script_artifacts(
+        self, project_id: str, project: dict[str, Any], resp: ScriptDocumentResponse
+    ) -> None:
+        if self._artifacts is None:
+            return
+        self._artifacts.write_stage_artifact(
+            project_id,
+            "plan.json",
+            {
+                "project_id": project_id,
+                "production_mode": project.get("production_mode", "documentary"),
+                "target_audience": project.get("target_audience", ""),
+                "tone": project.get("tone", ""),
+                "visual_style": project.get("visual_style", ""),
+                "title": resp.title,
+                "video_premise": resp.video_premise,
+                "hook": resp.hook,
+                "story_outline": resp.story_outline,
+                "music_cues": resp.music_cues,
+                "sfx_cues": resp.sfx_cues,
+                "estimated_duration_seconds": resp.estimated_duration_seconds,
+            },
+        )
+        self._artifacts.write_stage_artifact(
+            project_id,
+            "script.json",
+            resp.model_dump(mode="json"),
+        )
 
     async def _check_budget(self, override_budget: bool) -> None:
         summary = await self._cost_service.get_global_summary()
@@ -177,6 +213,13 @@ class ResearchScriptService:
             "source URLs. NEVER invent or fabricate URLs. Clearly classify every claim into "
             "'verified', 'reasonable_interpretation', 'speculation', or 'fictional_storytelling'."
         )
+        refs = project.get("reference_urls") or []
+        ref_line = f"\nCreator Reference URLs: {', '.join(refs[:5])}" if refs else ""
+        extra_proj = (
+            f"\nProject Instructions: {project.get('additional_instructions')}"
+            if project.get("additional_instructions")
+            else ""
+        )
         focus = (
             f"\nExtra focus instructions: {payload.focus_instructions}"
             if payload.focus_instructions
@@ -184,10 +227,20 @@ class ResearchScriptService:
         )
         user_prompt = (
             f"Topic: {project['topic']}\n"
+            f"Production Mode: {project.get('production_mode', 'documentary')}\n"
             f"Category: {project['category']}\n"
             f"Content Style: {project['content_style']}\n"
+            f"Target Audience: {project.get('target_audience', 'General audience')}\n"
+            f"Tone: {project.get('tone', 'Engaging & informative')}\n"
             f"Target Language for downstream script: {project['language']}"
-            f"{focus}"
+            f"{ref_line}{extra_proj}{focus}"
+        )
+
+        tavily_key = self._settings.get_provider_api_key("tavily") if self._settings else None
+        tavily_sources = (
+            await fetch_tavily_sources(api_key=tavily_key, query=project["topic"])
+            if tavily_key
+            else []
         )
 
         result = await self._executor.execute_structured(
@@ -199,7 +252,7 @@ class ResearchScriptService:
         )
         data = result.parsed_json or {}
         valid_sources, rejected_urls = _merge_and_validate_sources(
-            data.get("sources") or [], result.grounding_urls
+            [*tavily_sources, *(data.get("sources") or [])], result.grounding_urls
         )
 
         # Also sanitize source_urls attached to individual facts
@@ -244,10 +297,19 @@ class ResearchScriptService:
             output_units=result.output_units,
             estimated_cost_usd=result.estimated_cost_usd,
         )
-        return ResearchDocumentResponse(
+        resp = ResearchDocumentResponse(
             **saved_doc,
             sources=[SourceResponse(**s) for s in saved_sources],
         )
+        if self._artifacts is not None:
+            self._artifacts.write_stage_artifact(
+                project_id, "research.json", resp.model_dump(mode="json")
+            )
+            self._artifacts.append_log(
+                project_id,
+                f"Research generated ({result.provider}/{result.model}, {len(saved_sources)} sources).",
+            )
+        return resp
 
     async def get_research(self, project_id: str) -> ResearchDocumentResponse:
         await self._project_repo.get_project(project_id)
@@ -338,10 +400,10 @@ class ResearchScriptService:
             )
 
         system_prompt = (
-            "You are an expert YouTube documentary & storytelling scriptwriter. "
-            "Write scripts with a strong opening hook, engaging intro, logical story progression, "
-            "smooth transitions, curiosity-building moments, clear explanations, strong ending, "
-            "and a natural call to action."
+            "You are an expert YouTube scriptwriter and showrunner tailored for Indian & global audiences. "
+            "Adapt narrative structure to the project's Production Mode and Content Style rather than forcing a single template. "
+            "Provide a clear video_premise, strong hook, story_outline, section-by-section narration, "
+            "and suggested music_cues and sfx_cues."
         )
         facts_summary = "\n".join(
             f"- [{f.get('verification_status', 'verified')}] {f.get('claim', '')}"
@@ -355,9 +417,13 @@ class ResearchScriptService:
         user_prompt = (
             f"Topic: {project['topic']}\n"
             f"Title: {project['title']}\n"
+            f"Production Mode: {project.get('production_mode', 'documentary')}\n"
             f"Language: {project['language']} ({payload.hinglish_script_style.value} preference)"
             f"{hinglish_guidance}\n"
             f"Style: {project['content_style']}\n"
+            f"Target Audience: {project.get('target_audience', 'General audience')}\n"
+            f"Tone: {project.get('tone', 'Engaging & informative')}\n"
+            f"Visual Style: {project.get('visual_style', '')}\n"
             f"Target Duration: {target_seconds} seconds (~{target_words} words total across all sections).\n"
             f"Research Overview: {research_doc.get('overview', '')}\n"
             f"Key Facts:\n{facts_summary}\n"
@@ -384,8 +450,12 @@ class ResearchScriptService:
             "language": project["language"],
             "hinglish_script_style": payload.hinglish_script_style.value,
             "title": parsed.get("title", project["title"]),
+            "video_premise": parsed.get("video_premise") or "",
             "hook": parsed.get("hook", ""),
+            "story_outline": parsed.get("story_outline") or [],
             "sections": [s.model_dump(mode="json") for s in sections],
+            "music_cues": parsed.get("music_cues") or [],
+            "sfx_cues": parsed.get("sfx_cues") or [],
             "full_text": full_text,
             "word_count": word_count,
             "estimated_duration_seconds": est_seconds,
@@ -415,7 +485,9 @@ class ResearchScriptService:
             output_units=result.output_units,
             estimated_cost_usd=result.estimated_cost_usd,
         )
-        return ScriptDocumentResponse(**saved)
+        resp = ScriptDocumentResponse(**saved)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp
 
     async def get_script(self, project_id: str) -> ScriptDocumentResponse:
         await self._project_repo.get_project(project_id)
@@ -451,7 +523,9 @@ class ResearchScriptService:
             new_version_number=new_version,
             change_summary=payload.change_summary,
         )
-        return ScriptDocumentResponse(**updated)
+        resp = ScriptDocumentResponse(**updated)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp
 
     async def transform_section(
         self,
@@ -556,7 +630,9 @@ class ResearchScriptService:
             output_units=result.output_units,
             estimated_cost_usd=result.estimated_cost_usd,
         )
-        return ScriptDocumentResponse(**updated)
+        resp = ScriptDocumentResponse(**updated)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp
 
     async def list_versions(self, project_id: str) -> ScriptVersionListResponse:
         await self._project_repo.get_project(project_id)
@@ -595,10 +671,12 @@ class ResearchScriptService:
             new_version_number=new_version,
             change_summary=f"Restored from version v{version_number}",
         )
-        return ScriptDocumentResponse(**updated)
+        resp = ScriptDocumentResponse(**updated)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp
 
     async def approve_script(self, project_id: str) -> ScriptDocumentResponse:
-        await self._project_repo.get_project(project_id)
+        project = await self._project_repo.get_project(project_id)
         current = await self._rs_repo.get_latest_script(project_id)
         if current is None:
             raise WorkflowPreconditionError(
@@ -614,4 +692,6 @@ class ResearchScriptService:
             change_summary="Approved script for character & storyboard production",
         )
         await self._rs_repo.update_project_stage(project_id, ProductionStage.CHARACTERS.value)
-        return ScriptDocumentResponse(**updated)
+        resp = ScriptDocumentResponse(**updated)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp

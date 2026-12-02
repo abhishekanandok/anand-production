@@ -25,6 +25,7 @@ class SubtitleCue:
     speaker_key: str
     speaker_name: str
     text: str
+    word_timings: tuple[dict[str, Any], ...] = ()
 
 
 def _format_srt_ts(seconds: float) -> str:
@@ -66,6 +67,7 @@ def build_subtitle_cues(dialogues: list[dict[str, Any]]) -> list[SubtitleCue]:
                 speaker_key=d.get("speaker_key") or "narrator",
                 speaker_name=d.get("speaker_name") or "Narrator",
                 text=text,
+                word_timings=tuple(d.get("word_timings") or ()),
             )
         )
         cursor = end + pause
@@ -86,7 +88,21 @@ def render_srt(cues: list[SubtitleCue], show_speaker_labels: bool = True) -> str
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
-def _word_highlighted_text(text: str, duration_sec: float) -> str:
+def _word_highlighted_text(
+    text: str, duration_sec: float, word_timings: tuple[dict[str, Any], ...] = ()
+) -> str:
+    if word_timings:
+        parts: list[str] = []
+        for wt in word_timings:
+            word = str(wt.get("word") or "").strip()
+            if not word:
+                continue
+            w_dur = max(0.05, float(wt.get("end", 0.0)) - float(wt.get("start", 0.0)))
+            cs = max(5, int(round(w_dur * 100)))
+            parts.append(f"{{\\k{cs}}}{word}")
+        if parts:
+            return " ".join(parts)
+
     words = text.split()
     if not words:
         return text
@@ -141,7 +157,7 @@ def render_ass(
     for cue in cues:
         style = speaker_styles.get(cue.speaker_key, "Speaker_0")
         body = (
-            _word_highlighted_text(cue.text, cue.end_sec - cue.start_sec)
+            _word_highlighted_text(cue.text, cue.end_sec - cue.start_sec, cue.word_timings)
             if config.word_highlighting
             else cue.text
         )

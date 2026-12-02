@@ -42,8 +42,12 @@ class AIScriptOutput(BaseModel):
     """Structured schema expected from AI script generation."""
 
     title: str = Field(..., min_length=2, max_length=200)
+    video_premise: str = Field(default="", max_length=1000)
     hook: str = Field(..., min_length=5, max_length=2000)
+    story_outline: list[str] = Field(default_factory=list)
     sections: list[ScriptSection] = Field(..., min_length=1)
+    music_cues: list[str] = Field(default_factory=list)
+    sfx_cues: list[str] = Field(default_factory=list)
 
 
 class AISectionTransformOutput(BaseModel):
@@ -82,8 +86,12 @@ class ScriptVersionResponse(BaseModel):
     version_number: int
     change_summary: str
     title: str
+    video_premise: str = ""
     hook: str
+    story_outline: list[str] = Field(default_factory=list)
     sections: list[ScriptSection]
+    music_cues: list[str] = Field(default_factory=list)
+    sfx_cues: list[str] = Field(default_factory=list)
     word_count: int
     estimated_duration_seconds: int
     created_at: datetime
@@ -96,8 +104,12 @@ class ScriptDocumentResponse(BaseModel):
     language: str
     hinglish_script_style: HinglishScriptStyle
     title: str
+    video_premise: str = ""
     hook: str
+    story_outline: list[str] = Field(default_factory=list)
     sections: list[ScriptSection]
+    music_cues: list[str] = Field(default_factory=list)
+    sfx_cues: list[str] = Field(default_factory=list)
     full_text: str
     word_count: int
     estimated_duration_seconds: int

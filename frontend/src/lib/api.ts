@@ -37,6 +37,7 @@ import type {
   StoryboardDocument,
   TemplateCatalogResponse,
   VoiceListResponse,
+  VoiceManifestResponse,
   VoicePreviewResponse,
 } from "@/types/studio";
 
@@ -351,6 +352,28 @@ export const studioApi = {
       `/projects/${projectId}/dialogues/generate-audio`,
       { method: "POST" }
     ),
+
+  getVoiceManifest: (projectId: string) =>
+    request<VoiceManifestResponse>(`/projects/${projectId}/voice/manifest`),
+
+  alignProjectAudio: (
+    projectId: string,
+    payload: { overwrite_existing?: boolean; override_budget?: boolean } = {}
+  ) =>
+    request<VoiceManifestResponse>(`/projects/${projectId}/voice/align`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  uploadAudioTrack: (projectId: string, file: File, speakerName = "Narrator") => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("speaker_name", speakerName);
+    return request<VoiceManifestResponse>(
+      `/projects/${projectId}/voice/upload-audio`,
+      { method: "POST", body: form }
+    );
+  },
 
   // Phase 4: Storyboard & Scene Planning
   generateStoryboard: (

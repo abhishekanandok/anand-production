@@ -85,6 +85,14 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         sample_models=("tts-1", "tts-1-hd", "gpt-4o-mini-tts"),
         notes="Uses OPENAI_API_KEY for speech synthesis.",
     ),
+    "whisper": ProviderSpec(
+        name="whisper",
+        display_name="OpenAI Whisper Alignment",
+        capabilities=frozenset({AICapability.SPEECH_TRANSCRIPTION}),
+        requires_api_key=True,
+        sample_models=("whisper-1", "gpt-4o-transcribe"),
+        notes="Uses OPENAI_API_KEY for audio transcription and word-level timestamp alignment.",
+    ),
     "mock": ProviderSpec(
         name="mock",
         display_name="Deterministic Mock Provider (Tests Only)",
@@ -160,6 +168,13 @@ class ProviderRegistry:
                 TaskType.VOICE,
                 s.voice_provider,
                 s.voice_model,
+                None,
+                None,
+            ),
+            TaskType.TRANSCRIPTION: TaskSelection(
+                TaskType.TRANSCRIPTION,
+                s.transcription_provider,
+                s.transcription_model,
                 None,
                 None,
             ),

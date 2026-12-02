@@ -6,11 +6,13 @@ import {
   ArrowDown,
   ArrowUp,
   AudioLines,
+  Captions,
   Plus,
   RefreshCw,
   Save,
   Sparkles,
   Trash2,
+  Upload,
   Volume2,
 } from "lucide-react";
 import { ApiClientError, resolveBackendUrl, studioApi } from "@/lib/api";
@@ -201,6 +203,56 @@ export function AudioDialoguePanel({ projectId }: { projectId: string }) {
     }
   };
 
+  const handleAlignWords = async () => {
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const manifest = await studioApi.alignProjectAudio(projectId, {
+        overwrite_existing: false,
+      });
+      const latest = await studioApi.listDialogues(projectId);
+      setDialogues(latest.items);
+      const wordCount = manifest.segments.reduce((acc, s) => acc + s.words.length, 0);
+      setNotice(
+        `Aligned ${manifest.segments.length} voice segment(s) (${wordCount} word timestamps saved to voice.json).`
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Word-level audio alignment failed."
+      );
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const manifest = await studioApi.uploadAudioTrack(projectId, file);
+      const [dRes, cRes] = await Promise.all([
+        studioApi.listDialogues(projectId),
+        studioApi.listProjectCharacters(projectId),
+      ]);
+      setDialogues(dRes.items);
+      setCharacters(cRes.items);
+      setNotice(
+        `Transcribed uploaded audio into ${manifest.segments.length} aligned segments.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Audio upload transcription failed."
+      );
+    } finally {
+      setWorking(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="h-48 rounded-xl border border-slate-800 bg-[#0d121d] animate-pulse" />
@@ -240,6 +292,25 @@ export function AudioDialoguePanel({ projectId }: { projectId: string }) {
             <Volume2 className="h-3.5 w-3.5" />
             Generate Pending Audio
           </button>
+          <button
+            type="button"
+            disabled={working || dialogues.length === 0}
+            onClick={() => void handleAlignWords()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-cyan-200"
+          >
+            <Captions className="h-3.5 w-3.5" />
+            Align Words (Whisper)
+          </button>
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
+            <Upload className="h-3.5 w-3.5" />
+            Upload Audio
+            <input
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
+              className="hidden"
+              onChange={(e) => void handleAudioUpload(e)}
+            />
+          </label>
         </div>
       </div>
 
@@ -479,6 +550,29 @@ export function AudioDialoguePanel({ projectId }: { projectId: string }) {
                   <span className="text-[11px] text-slate-400">
                     {d.duration_seconds ? `${d.duration_seconds}s` : ""}
                   </span>
+                </div>
+              ) : null}
+
+              {d.word_timings && d.word_timings.length > 0 ? (
+                <div className="pt-1 space-y-1">
+                  <div className="text-[10px] uppercase tracking-wider text-cyan-300">
+                    Word Timestamps ({d.alignment_provider ?? "whisper"})
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {d.word_timings.slice(0, 24).map((w, wIdx) => (
+                      <span
+                        key={`${d.id}-w-${wIdx}`}
+                        className="rounded border border-slate-800 bg-[#07090f] px-1.5 py-0.5 text-[10px] font-mono text-slate-300"
+                      >
+                        {w.word} ({w.start.toFixed(2)}s)
+                      </span>
+                    ))}
+                    {d.word_timings.length > 24 ? (
+                      <span className="text-[10px] text-slate-500">
+                        +{d.word_timings.length - 24} more words
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>

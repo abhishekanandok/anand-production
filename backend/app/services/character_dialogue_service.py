@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import logging
+import uuid
 from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import (
     BudgetExceededError,
     NotFoundError,
@@ -18,6 +20,7 @@ from app.core.exceptions import (
 )
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.executor import ProviderExecutor
+from app.providers.transcription.adapters import TranscriptionSegment, build_transcription_adapter
 from app.providers.voice.base import VoiceSettings
 from app.providers.voice.factory import build_voice_adapter
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
@@ -38,10 +41,15 @@ from app.schemas.character_dialogue import (
     DialoguesFromScriptRequest,
     DialogueUpdate,
     GenderPresentation,
+    VoiceAlignRequest,
     VoiceListResponse,
+    VoiceManifestResponse,
     VoicePreviewRequest,
     VoicePreviewResponse,
     VoiceProfileResponse,
+    VoiceSegmentManifest,
+    VoiceSettingsSchema,
+    WordTimingItem,
 )
 from app.schemas.common import ProductionStage, TaskType
 from app.services.project_service import CostService
@@ -78,6 +86,8 @@ class CharacterDialogueService:
         cost_service: CostService,
         executor: ProviderExecutor,
         voice_adapter_factory: Any = None,
+        artifacts: ProjectArtifactStore | None = None,
+        transcription_adapter_factory: Any = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -87,6 +97,8 @@ class CharacterDialogueService:
         self._cost_service = cost_service
         self._executor = executor
         self._voice_adapter_factory = voice_adapter_factory
+        self._artifacts = artifacts or ProjectArtifactStore(storage)
+        self._transcription_factory = transcription_adapter_factory
 
     def _get_voice_adapter(self, provider: str):
         if self._voice_adapter_factory is not None:
@@ -570,6 +582,8 @@ class CharacterDialogueService:
                 "voice_model": synth.model,
                 "audio_file_path": rel_path,
                 "duration_seconds": synth.duration_seconds,
+                "word_timings": [],
+                "alignment_provider": None,
                 "audio_status": "completed",
                 "last_error": None,
                 "cost_usd": synth.estimated_cost_usd,
@@ -584,7 +598,266 @@ class CharacterDialogueService:
             output_units=0,
             estimated_cost_usd=synth.estimated_cost_usd,
         )
+        await self._sync_voice_manifest(project["id"])
         return self._to_dialogue_response(updated)
+
+    def _get_transcription_adapter(self, provider: str | None = None):
+        if self._transcription_factory is not None:
+            return self._transcription_factory(provider or self._settings.transcription_provider)
+        return build_transcription_adapter(self._settings, provider)
+
+    def _resolve_disk_path(self, rel_or_abs: str) -> Path:
+        p = Path(rel_or_abs)
+        return p if p.is_absolute() else (self._storage.root.parent / p)
+
+    async def _sync_voice_manifest(self, project_id: str) -> VoiceManifestResponse:
+        dialogues = await self._cd_repo.list_dialogues(project_id)
+        cursor = 0.0
+        segments: list[VoiceSegmentManifest] = []
+        used_provider: str | None = None
+
+        for idx, d in enumerate(dialogues):
+            dur = float(d.get("duration_seconds") or 0.0)
+            pause = max(0.0, float(d.get("pause_after_ms") or 350) / 1000.0)
+            seg_start = round(cursor, 3)
+            seg_end = round(cursor + dur, 3)
+
+            raw_words = d.get("word_timings") or []
+            if d.get("alignment_provider"):
+                used_provider = d["alignment_provider"]
+            words = [
+                WordTimingItem(
+                    word=str(w["word"]),
+                    start=round(seg_start + float(w["start"]), 3),
+                    end=round(seg_start + float(w["end"]), 3),
+                )
+                for w in raw_words
+                if w.get("word")
+            ]
+            segments.append(
+                VoiceSegmentManifest(
+                    id=f"segment-{idx + 1:03d}",
+                    dialogue_id=d["id"],
+                    speaker_id=d["speaker_id"],
+                    speaker_key=d["speaker_key"],
+                    speaker_name=d["speaker_name"],
+                    text=d["text"],
+                    audio_file=d.get("audio_file_path"),
+                    start=seg_start,
+                    end=seg_end,
+                    duration_seconds=round(dur, 3),
+                    words=words,
+                    alignment_source=d.get("alignment_provider") or "unaligned",
+                )
+            )
+            cursor = seg_end + pause if dur > 0 else seg_end
+
+        manifest = VoiceManifestResponse(
+            project_id=project_id,
+            total_duration_seconds=round(segments[-1].end if segments else 0.0, 3),
+            alignment_provider=used_provider,
+            segments=segments,
+        )
+        self._artifacts.write_stage_artifact(
+            project_id, "voice.json", manifest.model_dump(mode="json")
+        )
+        return manifest
+
+    async def get_voice_manifest(self, project_id: str) -> VoiceManifestResponse:
+        await self._project_repo.get_project(project_id)
+        return await self._sync_voice_manifest(project_id)
+
+    async def align_project_audio(
+        self, project_id: str, payload: VoiceAlignRequest
+    ) -> VoiceManifestResponse:
+        project = await self._project_repo.get_project(project_id)
+        summary = await self._cost_service.get_global_summary()
+        if (
+            summary.cost_tracking_enabled
+            and summary.budget_exceeded
+            and summary.require_approval_before_expensive_generation
+            and not payload.override_budget
+        ):
+            raise BudgetExceededError(summary.current_month_actual_usd, summary.monthly_budget_usd)
+
+        adapter = self._get_transcription_adapter()
+        model = self._settings.transcription_model or "whisper-1"
+        dialogues = await self._cd_repo.list_dialogues(project_id)
+
+        for d in dialogues:
+            if not d.get("audio_file_path"):
+                continue
+            if d.get("word_timings") and not payload.overwrite_existing:
+                continue
+            audio_path = self._resolve_disk_path(d["audio_file_path"])
+            logger.info(
+                "[Voice] Aligning dialogue=%s via %s/%s...",
+                d["id"][:8],
+                adapter.provider_name,
+                model,
+            )
+            tr = await adapter.transcribe_with_words(
+                audio_path=audio_path,
+                model=model,
+                language_hint=project.get("language"),
+                text_hint=d.get("text"),
+                duration_hint=d.get("duration_seconds"),
+                timeout_seconds=self._settings.request_timeout_seconds,
+            )
+            word_dicts = [{"word": w.word, "start": w.start, "end": w.end} for w in tr.words]
+            await self._cd_repo.update_dialogue(
+                d["id"],
+                {
+                    "word_timings": word_dicts,
+                    "alignment_provider": tr.provider,
+                    "duration_seconds": d.get("duration_seconds") or tr.duration_seconds,
+                },
+            )
+            await self._rs_repo.record_cost_and_stage(
+                project_id=project_id,
+                provider=tr.provider,
+                model=tr.model,
+                task_type=TaskType.TRANSCRIPTION.value,
+                input_units=len(tr.words),
+                output_units=len(tr.words),
+                estimated_cost_usd=tr.estimated_cost_usd,
+            )
+
+        self._artifacts.append_log(
+            project_id,
+            f"Completed word-level alignment via {adapter.provider_name}/{model}.",
+        )
+        return await self._sync_voice_manifest(project_id)
+
+    async def upload_audio_for_project(
+        self,
+        *,
+        project_id: str,
+        filename: str,
+        file_bytes: bytes,
+        speaker_name: str = "Narrator",
+    ) -> VoiceManifestResponse:
+        """Mode 4 Audio-to-Video ingestion: save uploaded audio, transcribe words & seed segments."""
+        project = await self._project_repo.get_project(project_id)
+        if not file_bytes:
+            raise StudioError("Uploaded audio file is empty.", code="EMPTY_UPLOAD", status_code=422)
+
+        ext = Path(filename or "audio.mp3").suffix.lower()
+        if ext not in {".mp3", ".wav", ".m4a", ".webm", ".ogg"}:
+            raise StudioError(
+                f"Unsupported audio format '{ext}'. Upload MP3, WAV, M4A, WEBM, or OGG.",
+                code="UNSUPPORTED_FILE_FORMAT",
+                status_code=422,
+            )
+
+        self._storage.ensure_project_dir(project_id)
+        safe_name = sanitize_filename(f"uploaded_{uuid.uuid4().hex[:8]}{ext}")
+        out_path = self._storage.resolve_within_root(
+            "projects", sanitize_filename(project_id), "audio", safe_name
+        )
+        out_path.write_bytes(file_bytes)
+        rel_path = str(out_path.relative_to(self._storage.root.parent))
+
+        adapter = self._get_transcription_adapter()
+        model = self._settings.transcription_model or "whisper-1"
+        logger.info(
+            "[Audio-to-Video] Transcribing uploaded audio '%s' via %s/%s...",
+            safe_name,
+            adapter.provider_name,
+            model,
+        )
+        tr = await adapter.transcribe_with_words(
+            audio_path=out_path,
+            model=model,
+            language_hint=project.get("language"),
+            timeout_seconds=max(120, self._settings.request_timeout_seconds),
+        )
+
+        # Ensure narrator character exists for imported audio
+        chars = await self._cd_repo.list_project_characters(project_id)
+        if not chars:
+            narrator = await self._cd_repo.create_character(
+                project_id=project_id,
+                fields={
+                    "speaker_key": "narrator",
+                    "name": speaker_name.strip() or "Narrator",
+                    "role": "Primary Audio Speaker",
+                    "description": "Uploaded audio narration track",
+                    "gender_presentation": GenderPresentation.UNSPECIFIED.value,
+                    "age_range": "adult",
+                    "personality": "engaging",
+                    "language": project["language"],
+                    "voice_provider": self._settings.voice_provider,
+                    "voice_id": "imported_audio",
+                    "voice_model": self._settings.voice_model,
+                    "voice_settings": VoiceSettingsSchema().model_dump(mode="json"),
+                    "visual_reference": "",
+                    "consistency_instructions": "",
+                    "is_reusable": False,
+                },
+            )
+        else:
+            narrator = chars[0]
+
+        segments = tr.segments or (
+            [TranscriptionSegment(start=0.0, end=tr.duration_seconds, text=tr.text, words=tr.words)]
+            if tr.text
+            else []
+        )
+        existing = await self._cd_repo.list_dialogues(project_id)
+        base_order = len(existing)
+
+        for idx, seg in enumerate(segments):
+            seg_dur = max(0.5, round(seg.end - seg.start, 3))
+            rel_words = [
+                {
+                    "word": w.word,
+                    "start": round(max(0.0, w.start - seg.start), 3),
+                    "end": round(max(0.0, w.end - seg.start), 3),
+                }
+                for w in (seg.words or [])
+            ]
+            await self._cd_repo.create_dialogue(
+                project_id=project_id,
+                fields={
+                    "script_id": "uploaded_audio",
+                    "section_id": f"beat_{idx + 1}",
+                    "order_index": base_order + idx,
+                    "speaker_id": narrator["id"],
+                    "speaker_name": narrator["name"],
+                    "speaker_key": narrator["speaker_key"],
+                    "text": seg.text,
+                    "emotion": "neutral",
+                    "pause_after_ms": 0 if len(segments) > 1 else 250,
+                    "delivery_notes": "Imported from uploaded audio",
+                    "voice_id": narrator.get("voice_id"),
+                    "voice_provider": tr.provider,
+                    "voice_model": tr.model,
+                    "audio_file_path": rel_path if idx == 0 else None,
+                    "duration_seconds": seg_dur,
+                    "word_timings": rel_words,
+                    "alignment_provider": tr.provider,
+                    "audio_status": "completed",
+                    "last_error": None,
+                    "cost_usd": tr.estimated_cost_usd if idx == 0 else 0.0,
+                },
+            )
+
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project_id,
+            provider=tr.provider,
+            model=tr.model,
+            task_type=TaskType.TRANSCRIPTION.value,
+            input_units=len(tr.words),
+            output_units=len(tr.words),
+            estimated_cost_usd=tr.estimated_cost_usd,
+            new_stage=ProductionStage.STORYBOARD.value,
+        )
+        self._artifacts.append_log(
+            project_id,
+            f"Ingested uploaded audio '{safe_name}' -> {len(segments)} aligned segment(s).",
+        )
+        return await self._sync_voice_manifest(project_id)
 
     async def generate_all_project_audio(
         self, project_id: str, only_pending: bool = True

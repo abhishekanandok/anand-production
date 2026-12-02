@@ -58,7 +58,9 @@ from app.schemas.character_dialogue import (
     DialogueResponse,
     DialoguesFromScriptRequest,
     DialogueUpdate,
+    VoiceAlignRequest,
     VoiceListResponse,
+    VoiceManifestResponse,
     VoicePreviewRequest,
     VoicePreviewResponse,
 )
@@ -181,6 +183,7 @@ def get_research_script_service(
     request: Request,
     db: DbDep,
     settings: SettingsDep,
+    storage: StorageDep,
     registry: RegistryDep,
 ) -> ResearchScriptService:
     project_repo = ProjectRepository(db)
@@ -192,6 +195,8 @@ def get_research_script_service(
         rs_repo=ResearchScriptRepository(db),
         cost_service=CostService(project_repo, settings),
         executor=executor,
+        settings=settings,
+        artifacts=ProjectArtifactStore(storage),
     )
 
 
@@ -216,6 +221,10 @@ def get_character_dialogue_service(
         cost_service=CostService(project_repo, settings),
         executor=executor,
         voice_adapter_factory=voice_factory,
+        artifacts=ProjectArtifactStore(storage),
+        transcription_adapter_factory=getattr(
+            request.app.state, "transcription_adapter_factory", None
+        ),
     )
 
 
@@ -828,6 +837,50 @@ async def generate_all_dialogue_audio(
     only_pending: bool = Query(default=True),
 ) -> BatchAudioGenerationResponse:
     return await service.generate_all_project_audio(project_id, only_pending=only_pending)
+
+
+@router.get(
+    "/projects/{project_id}/voice/manifest",
+    response_model=VoiceManifestResponse,
+    tags=["voices"],
+)
+async def get_project_voice_manifest(
+    project_id: str, service: CharacterDialogueServiceDep
+) -> VoiceManifestResponse:
+    return await service.get_voice_manifest(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/voice/align",
+    response_model=VoiceManifestResponse,
+    tags=["voices"],
+)
+async def align_project_audio_words(
+    project_id: str,
+    service: CharacterDialogueServiceDep,
+    payload: VoiceAlignRequest | None = None,
+) -> VoiceManifestResponse:
+    return await service.align_project_audio(project_id, payload or VoiceAlignRequest())
+
+
+@router.post(
+    "/projects/{project_id}/voice/upload-audio",
+    response_model=VoiceManifestResponse,
+    tags=["voices"],
+)
+async def upload_audio_to_video_track(
+    project_id: str,
+    service: CharacterDialogueServiceDep,
+    file: Annotated[UploadFile, File(...)],
+    speaker_name: Annotated[str, Form()] = "Narrator",
+) -> VoiceManifestResponse:
+    content = await file.read()
+    return await service.upload_audio_for_project(
+        project_id=project_id,
+        filename=file.filename or "audio.mp3",
+        file_bytes=content,
+        speaker_name=speaker_name,
+    )
 
 
 @router.get("/audio/files/{project_id}/{filename}", tags=["voices"])

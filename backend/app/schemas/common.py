@@ -119,6 +119,7 @@ class TaskType(StrEnum):
     IMAGE = "image"
     VIDEO = "video"
     VOICE = "voice"
+    TRANSCRIPTION = "transcription"
 
 
 DURATION_PRESETS_SECONDS: dict[str, int] = {

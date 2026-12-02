@@ -428,6 +428,32 @@ export function ScriptPanel({
             </div>
           </div>
 
+          {script.video_premise ||
+          (script.story_outline && script.story_outline.length > 0) ||
+          (script.music_cues && script.music_cues.length > 0) ? (
+            <div className="rounded-xl border border-slate-800 bg-[#0d121d] p-4 space-y-2 text-xs">
+              {script.video_premise ? (
+                <div>
+                  <span className="font-semibold text-indigo-300">Premise: </span>
+                  <span className="text-slate-200">{script.video_premise}</span>
+                </div>
+              ) : null}
+              {script.story_outline && script.story_outline.length > 0 ? (
+                <div>
+                  <span className="font-semibold text-cyan-300">Story Outline: </span>
+                  <span className="text-slate-300">{script.story_outline.join(" -> ")}</span>
+                </div>
+              ) : null}
+              {(script.music_cues && script.music_cues.length > 0) ||
+              (script.sfx_cues && script.sfx_cues.length > 0) ? (
+                <div className="text-slate-400">
+                  Music: {(script.music_cues ?? []).join(", ") || "Ambient"} • SFX:{" "}
+                  {(script.sfx_cues ?? []).join(", ") || "Subtle transitions"}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Tone input for Change Tone button */}
           <div className="flex items-center justify-end gap-2 text-xs text-slate-400">
             <span>Tone preset for &ldquo;Change Tone&rdquo;:</span>

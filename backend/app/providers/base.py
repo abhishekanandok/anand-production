@@ -27,6 +27,7 @@ TASK_REQUIRED_CAPABILITY: dict[TaskType, AICapability] = {
     TaskType.IMAGE: AICapability.IMAGE_GENERATION,
     TaskType.VIDEO: AICapability.VIDEO_GENERATION,
     TaskType.VOICE: AICapability.SPEECH_GENERATION,
+    TaskType.TRANSCRIPTION: AICapability.SPEECH_TRANSCRIPTION,
 }
 
 

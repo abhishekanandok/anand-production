@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     voice_provider: str = "elevenlabs"
     voice_model: str = "eleven_multilingual_v2"
 
+    transcription_provider: str = "whisper"
+    transcription_model: str = "whisper-1"
+
     # Optional explicit fallbacks
     text_fallback_provider: str = ""
     text_fallback_model: str = ""
@@ -68,6 +71,7 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     elevenlabs_api_key: SecretStr | None = None
     google_tts_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
     openai_tts_model: str = "tts-1"
 
     # 3D Animation & Video Rendering
@@ -98,6 +102,7 @@ class Settings(BaseSettings):
         "image_provider",
         "video_provider",
         "voice_provider",
+        "transcription_provider",
         "text_fallback_provider",
         "research_fallback_provider",
         "structure_fallback_provider",
@@ -131,8 +136,11 @@ class Settings(BaseSettings):
             "gemini": self.gemini_api_key,
             "openai": self.openai_api_key,
             "openai_tts": self.openai_api_key,
+            "whisper": self.openai_api_key,
+            "openai_whisper": self.openai_api_key,
             "elevenlabs": self.elevenlabs_api_key,
             "google_tts": self.google_tts_api_key,
+            "tavily": self.tavily_api_key,
         }
         secret = mapping.get(provider.lower())
         if not secret:

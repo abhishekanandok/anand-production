@@ -189,6 +189,39 @@ class DialoguesFromScriptRequest(BaseModel):
     override_budget: bool = False
 
 
+class WordTimingItem(BaseModel):
+    word: str
+    start: float = Field(..., ge=0.0)
+    end: float = Field(..., ge=0.0)
+
+
+class VoiceSegmentManifest(BaseModel):
+    id: str
+    dialogue_id: str | None = None
+    speaker_id: str
+    speaker_key: str
+    speaker_name: str
+    text: str
+    audio_file: str | None = None
+    start: float = 0.0
+    end: float = 0.0
+    duration_seconds: float = 0.0
+    words: list[WordTimingItem] = Field(default_factory=list)
+    alignment_source: str = "unaligned"
+
+
+class VoiceManifestResponse(BaseModel):
+    project_id: str
+    total_duration_seconds: float = 0.0
+    alignment_provider: str | None = None
+    segments: list[VoiceSegmentManifest] = Field(default_factory=list)
+
+
+class VoiceAlignRequest(BaseModel):
+    overwrite_existing: bool = False
+    override_budget: bool = False
+
+
 class DialogueResponse(BaseModel):
     id: str
     project_id: str
@@ -208,6 +241,8 @@ class DialogueResponse(BaseModel):
     audio_file_path: str | None = None
     audio_url: str | None = None
     duration_seconds: float | None = None
+    word_timings: list[WordTimingItem] = Field(default_factory=list)
+    alignment_provider: str | None = None
     audio_status: str
     last_error: str | None = None
     cost_usd: float = 0.0
