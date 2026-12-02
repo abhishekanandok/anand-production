@@ -99,6 +99,7 @@ class MongoDatabase:
 
             await db["assets"].create_index([("id", ASCENDING)], unique=True)
             await db["assets"].create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
+            await db["assets"].create_index([("cache_key", ASCENDING)])
 
             await db["provider_configurations"].create_index(
                 [("task_type", ASCENDING)], unique=True

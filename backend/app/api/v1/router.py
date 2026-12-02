@@ -4,7 +4,18 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 
 from app.config import Settings
@@ -13,10 +24,18 @@ from app.core.storage import StorageService, sanitize_filename
 from app.database import DatabaseBackend
 from app.providers.executor import ProviderExecutor
 from app.providers.registry import ProviderRegistry
+from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.schemas.asset import (
+    AssetApprovalRequest,
+    AssetDetailResponse,
+    AssetListResponse,
+    GenerateVideoRequest,
+    GenerateVisualRequest,
+)
 from app.schemas.character_dialogue import (
     BatchAudioGenerationResponse,
     CharacterCreate,
@@ -66,6 +85,7 @@ from app.schemas.storyboard import (
     StoryboardGenerateRequest,
     StoryboardResponse,
 )
+from app.services.asset_service import AssetService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.project_service import CostService, ProjectService
 from app.services.research_script_service import ResearchScriptService
@@ -166,6 +186,26 @@ def get_storyboard_service(
     )
 
 
+def get_asset_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+) -> AssetService:
+    project_repo = ProjectRepository(db)
+    return AssetService(
+        settings=settings,
+        storage=storage,
+        project_repo=project_repo,
+        rs_repo=ResearchScriptRepository(db),
+        sb_repo=StoryboardRepository(db),
+        asset_repo=AssetRepository(db),
+        cost_service=CostService(project_repo, settings),
+        image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
+        video_adapter_factory=getattr(request.app.state, "video_adapter_factory", None),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
@@ -173,6 +213,7 @@ CharacterDialogueServiceDep = Annotated[
     CharacterDialogueService, Depends(get_character_dialogue_service)
 ]
 StoryboardServiceDep = Annotated[StoryboardService, Depends(get_storyboard_service)]
+AssetServiceDep = Annotated[AssetService, Depends(get_asset_service)]
 
 
 @router.get("/health", tags=["system"])
@@ -725,3 +766,147 @@ async def regenerate_scene(
 async def delete_scene(scene_id: str, service: StoryboardServiceDep) -> Response:
     await service.delete_scene(scene_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Phase 5: Visual Asset Generation & Asset Library ---
+
+
+@router.post(
+    "/scenes/{scene_id}/generate-visual",
+    response_model=AssetDetailResponse,
+    tags=["assets"],
+)
+async def generate_scene_visual(
+    scene_id: str,
+    service: AssetServiceDep,
+    payload: GenerateVisualRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.generate_scene_visual(scene_id, payload or GenerateVisualRequest())
+
+
+@router.post(
+    "/scenes/{scene_id}/generate-video",
+    response_model=AssetDetailResponse,
+    tags=["assets"],
+)
+async def generate_scene_video(
+    scene_id: str,
+    service: AssetServiceDep,
+    payload: GenerateVideoRequest | None = None,
+) -> AssetDetailResponse:
+    return await service.generate_scene_video(scene_id, payload or GenerateVideoRequest())
+
+
+@router.get(
+    "/projects/{project_id}/assets",
+    response_model=AssetListResponse,
+    tags=["assets"],
+)
+async def list_project_assets(project_id: str, service: AssetServiceDep) -> AssetListResponse:
+    return await service.list_project_assets(project_id)
+
+
+@router.get("/assets", response_model=AssetListResponse, tags=["assets"])
+async def list_reusable_assets(service: AssetServiceDep) -> AssetListResponse:
+    return await service.list_reusable_assets()
+
+
+@router.post(
+    "/projects/{project_id}/assets/upload",
+    response_model=AssetDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["assets"],
+)
+async def upload_project_asset(
+    project_id: str,
+    service: AssetServiceDep,
+    file: Annotated[UploadFile, File(...)],
+    scene_id: Annotated[str | None, Form()] = None,
+    asset_type: Annotated[str | None, Form()] = None,
+    is_reusable: Annotated[bool, Form()] = True,
+) -> AssetDetailResponse:
+    content = await file.read()
+    return await service.upload_project_asset(
+        project_id=project_id,
+        filename=file.filename or "upload.png",
+        content=content,
+        scene_id=scene_id,
+        asset_type_override=asset_type,
+        is_reusable=is_reusable,
+    )
+
+
+@router.post(
+    "/assets/{asset_id}/replace",
+    response_model=AssetDetailResponse,
+    tags=["assets"],
+)
+async def replace_asset_file(
+    asset_id: str,
+    service: AssetServiceDep,
+    file: Annotated[UploadFile, File(...)],
+) -> AssetDetailResponse:
+    content = await file.read()
+    return await service.replace_asset_file(
+        asset_id=asset_id,
+        filename=file.filename or "upload.png",
+        content=content,
+    )
+
+
+@router.put(
+    "/assets/{asset_id}/approve",
+    response_model=AssetDetailResponse,
+    tags=["assets"],
+)
+async def approve_asset(
+    asset_id: str,
+    payload: AssetApprovalRequest,
+    service: AssetServiceDep,
+) -> AssetDetailResponse:
+    return await service.set_asset_approval(asset_id, payload)
+
+
+@router.post(
+    "/projects/{project_id}/assets/import/{asset_id}",
+    response_model=AssetDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["assets"],
+)
+async def import_asset_to_project(
+    project_id: str,
+    asset_id: str,
+    service: AssetServiceDep,
+    scene_id: str | None = Query(default=None),
+) -> AssetDetailResponse:
+    return await service.import_asset_to_project(project_id, asset_id, scene_id)
+
+
+@router.delete(
+    "/assets/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["assets"],
+)
+async def delete_asset(asset_id: str, service: AssetServiceDep) -> Response:
+    await service.delete_asset(asset_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/assets/files/{project_id}/{filename}", tags=["assets"])
+async def serve_asset_file(
+    project_id: str,
+    filename: str,
+    storage: StorageDep,
+) -> FileResponse:
+    safe_pid = sanitize_filename(project_id)
+    safe_file = sanitize_filename(filename)
+    path = storage.resolve_within_root("projects", safe_pid, "assets", safe_file)
+    if not path.exists() or not path.is_file():
+        raise NotFoundError("AssetFile", filename)
+    return FileResponse(path)
+
+
+@router.get("/assets/{asset_id}/download", tags=["assets"])
+async def download_asset(asset_id: str, service: AssetServiceDep) -> FileResponse:
+    path, media_type, filename = await service.get_asset_file_info(asset_id)
+    return FileResponse(path, media_type=media_type, filename=filename)

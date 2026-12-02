@@ -1,5 +1,6 @@
 import type {
   ApiErrorEnvelope,
+  AssetDetail,
   BatchAudioGenerationResponse,
   CharacterCreatePayload,
   CharacterItem,
@@ -56,12 +57,13 @@ export class ApiClientError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers: {
-        "Content-Type": "application/json",
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
         ...(init?.headers ?? {}),
       },
       cache: "no-store",
@@ -394,6 +396,56 @@ export const studioApi = {
 
   deleteScene: (sceneId: string) =>
     request<void>(`/scenes/${sceneId}`, { method: "DELETE" }),
+
+  // Phase 5: Visual Assets
+  generateSceneVisual: (
+    sceneId: string,
+    payload: { force_regenerate?: boolean; prompt_override?: string } = {}
+  ) =>
+    request<AssetDetail>(`/scenes/${sceneId}/generate-visual`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  generateSceneVideo: (
+    sceneId: string,
+    payload: {
+      force_regenerate?: boolean;
+      confirm_expensive?: boolean;
+      reference_asset_id?: string;
+    } = {}
+  ) =>
+    request<AssetDetail>(`/scenes/${sceneId}/generate-video`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listProjectAssets: (projectId: string) =>
+    request<{ items: AssetDetail[]; total: number }>(
+      `/projects/${projectId}/assets`
+    ),
+
+  listReusableAssets: () =>
+    request<{ items: AssetDetail[]; total: number }>("/assets"),
+
+  uploadProjectAsset: (projectId: string, file: File, sceneId?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (sceneId) form.append("scene_id", sceneId);
+    return request<AssetDetail>(`/projects/${projectId}/assets/upload`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  approveAsset: (assetId: string, approvalStatus: "approved" | "rejected") =>
+    request<AssetDetail>(`/assets/${assetId}/approve`, {
+      method: "PUT",
+      body: JSON.stringify({ approval_status: approvalStatus }),
+    }),
+
+  deleteAsset: (assetId: string) =>
+    request<void>(`/assets/${assetId}`, { method: "DELETE" }),
 };
 
 export function formatDuration(seconds: number): string {

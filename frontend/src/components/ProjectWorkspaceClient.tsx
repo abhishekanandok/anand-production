@@ -20,6 +20,7 @@ import { CharactersPanel } from "@/components/CharactersPanel";
 import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
+import { VisualAssetsPanel } from "@/components/VisualAssetsPanel";
 import type { ProjectDetail } from "@/types/studio";
 
 const WORKSPACE_TABS = [
@@ -219,6 +220,8 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         />
       ) : activeTab === "timeline" ? (
         <StoryboardPanel projectId={project.id} mode="timeline" />
+      ) : activeTab === "assets" ? (
+        <VisualAssetsPanel projectId={project.id} />
       ) : activeTab === "audio" ? (
         <AudioDialoguePanel projectId={project.id} />
       ) : activeTab === "overview" ? (

@@ -586,3 +586,28 @@ export interface StoryboardDocument {
   created_at: string;
   updated_at: string;
 }
+
+export interface AssetDetail {
+  id: string;
+  project_id: string;
+  scene_id: string | null;
+  asset_type: string;
+  provider: string;
+  model: string;
+  prompt: string | null;
+  reference_asset_ids: string[];
+  cache_key: string | null;
+  cache_hit: boolean;
+  output_path: string;
+  file_url: string;
+  mime_type: string;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  status: string;
+  approval_status: string;
+  cost_usd: number;
+  is_reusable: boolean;
+  created_at: string;
+  updated_at: string;
+}
