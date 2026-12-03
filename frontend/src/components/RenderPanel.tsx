@@ -60,7 +60,7 @@ export function RenderPanel({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  // Poll active running/pending job automatically
+  // Poll active running/pending job only while active
   const activeJob = jobs.find((j) => j.status === "running" || j.status === "pending");
   useEffect(() => {
     if (!activeJob) return;
@@ -72,7 +72,7 @@ export function RenderPanel({ projectId }: { projectId: string }) {
           setExportsList(res.exports);
         })
         .catch(() => {});
-    }, 2000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [activeJob, projectId]);
 

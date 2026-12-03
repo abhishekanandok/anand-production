@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Any, AsyncIterator
+from typing import Any
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore, read_json_safe, write_json_atomic
+from app.core.exceptions import NotFoundError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import SubprocessBlenderRunner
 from app.providers.executor import ProviderExecutor
@@ -335,7 +336,6 @@ class AutopilotService:
         )
 
     async def _execute(self, project_id: str, payload: AutopilotRequest) -> None:
-        state = _AUTOPILOT_STATE[project_id]
         pipeline = PipelineService(
             project_repo=self._project_repo,
             rs_repo=self._rs_repo,
@@ -711,7 +711,9 @@ class AutopilotService:
                 detail="Packaging YouTube title, description, tags & thumbnail...",
                 log_line="Generating SEO metadata & thumbnail",
             )
-            if await self._meta_repo.get_metadata(project_id) is None:
+            try:
+                await self._meta_repo.get_metadata(project_id)
+            except NotFoundError:
                 await meta_service.generate_metadata(
                     project_id, MetadataGenerateRequest(override_budget=payload.override_budget)
                 )

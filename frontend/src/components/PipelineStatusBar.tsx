@@ -12,7 +12,13 @@ import {
 import { formatUsd, studioApi } from "@/lib/api";
 import type { ArtifactContent, PipelineStatusResponse } from "@/types/studio";
 
-export function PipelineStatusBar({ projectId }: { projectId: string }) {
+export function PipelineStatusBar({
+  projectId,
+  refreshTrigger = 0,
+}: {
+  projectId: string;
+  refreshTrigger?: number;
+}) {
   const [pipeline, setPipeline] = useState<PipelineStatusResponse | null>(null);
   const [showArtifacts, setShowArtifacts] = useState(false);
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactContent | null>(null);
@@ -29,7 +35,7 @@ export function PipelineStatusBar({ projectId }: { projectId: string }) {
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [projectId, refreshTrigger]);
 
   const handleRefresh = async () => {
     setBusy(true);

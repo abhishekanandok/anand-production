@@ -19,10 +19,11 @@ import {
   ApiClientError,
   formatDuration,
   formatUsd,
-  resolveBackendUrl,
   studioApi,
 } from "@/lib/api";
+import { useAutopilotWorker } from "@/lib/useAutopilotWorker";
 import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
+import { AutoModeStageTracker } from "@/components/AutoModeStageTracker";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { MemesPanel } from "@/components/MemesPanel";
 import { MetadataPanel } from "@/components/MetadataPanel";
@@ -113,21 +114,16 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  useEffect(() => {
-    if (autopilot?.status !== "running") return;
-    const timer = setInterval(() => {
-      studioApi
-        .getProjectAutopilotStatus(projectId)
-        .then((next) => {
-          setAutopilot(next);
-          if (next.status !== "running") {
-            studioApi.getProject(projectId).then(setProject).catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [autopilot?.status, projectId]);
+  useAutopilotWorker({
+    projectId,
+    enabled: autopilot?.status === "running",
+    onStatus: (next) => {
+      setAutopilot(next);
+      if (next.status !== "running") {
+        studioApi.getProject(projectId).then(setProject).catch(() => {});
+      }
+    },
+  });
 
   const handleRunAutopilot = async () => {
     if (!project) return;
@@ -233,7 +229,7 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           >
             <Sparkles className="h-3.5 w-3.5" />
             {autopilot?.status === "running"
-              ? `Autopilot: ${autopilot.current_step.replaceAll("_", " ")}...`
+              ? `Auto Mode: ${autopilot.stage_label || autopilot.current_step.replaceAll("_", " ")} (${autopilot.progress_pct ?? 0}%)`
               : "Auto-Produce Trending Video"}
           </button>
           <button
@@ -262,40 +258,14 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
       ) : null}
 
       {autopilot && autopilot.status !== "idle" ? (
-        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-semibold text-white flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-indigo-400" />
-              YouTube-Trending Autonomous Pipeline ({autopilot.status}) · Step:{" "}
-              {autopilot.current_step.replaceAll("_", " ")}
-            </div>
-            {autopilot.export_url ? (
-              <a
-                href={resolveBackendUrl(autopilot.export_url)}
-                className="rounded-md bg-emerald-600 hover:bg-emerald-500 px-3 py-1 font-medium text-white"
-              >
-                Download Final MP4
-              </a>
-            ) : null}
-          </div>
-          {autopilot.trend_plan ? (
-            <div className="text-slate-300">
-              Trend Hook: {autopilot.trend_plan.viral_hook_angle} · Visual Mix:{" "}
-              {autopilot.trend_plan.visual_direction}
-            </div>
-          ) : null}
-          {autopilot.completed_steps.length > 0 ? (
-            <div className="text-[11px] text-slate-400">
-              Completed: {autopilot.completed_steps.join(" → ")}
-            </div>
-          ) : null}
-          {autopilot.error_message ? (
-            <div className="text-rose-300 font-medium">{autopilot.error_message}</div>
-          ) : null}
-        </div>
+        <AutoModeStageTracker autopilot={autopilot} />
       ) : null}
 
-      <PipelineStatusBar key={`${project.id}-${activeTab}`} projectId={project.id} />
+      <PipelineStatusBar
+        key={project.id}
+        projectId={project.id}
+        refreshTrigger={autopilot?.completed_steps.length ?? 0}
+      />
 
       {/* Workspace Stage Tabs */}
       <div className="border-b border-slate-800 flex gap-1 overflow-x-auto pb-px">

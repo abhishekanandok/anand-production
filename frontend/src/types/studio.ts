@@ -195,12 +195,19 @@ export interface AutopilotStatusResponse {
   project_id: string;
   status: string;
   current_step: string;
+  stage_label?: string;
+  detail?: string;
+  progress_pct?: number;
+  step_index?: number;
+  total_steps?: number;
   completed_steps: string[];
   trend_plan: AutopilotTrendPlan | null;
   export_id: string | null;
   export_url: string | null;
   error_message: string | null;
   warnings: string[];
+  recent_logs?: string[];
+  updated_at?: string | null;
 }
 
 export interface ProjectUpdatePayload {

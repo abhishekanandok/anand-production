@@ -138,3 +138,49 @@ async def test_gemini_transcription_adapter_extracts_word_timings(tmp_path: Path
     assert res.provider == "gemini"
     assert len(res.words) == 2
     assert res.words[1].word == "cosmos"
+
+
+async def test_gemini_voice_adapter_and_registry_tts() -> None:
+    from app.providers.voice.base import VoiceSettings
+    from app.providers.voice.factory import build_voice_adapter
+    from app.providers.voice.gemini_tts_adapter import GeminiVoiceAdapter
+
+    s = Settings(
+        _env_file=None,
+        voice_provider="gemini",
+        voice_model="gemini-3.8-flash-tts",
+        gemini_api_key="test-key",
+    )
+    reg = ProviderRegistry(s)
+    st = reg.evaluate_task(TaskType.VOICE)
+    assert st.is_valid is True
+    assert st.provider == "gemini"
+
+    adapter = build_voice_adapter(s, "gemini")
+    assert isinstance(adapter, GeminiVoiceAdapter)
+
+    async def _fake_generate_tts(**kwargs: Any) -> Any:
+        assert kwargs["model"] == "gemini-3.8-flash-tts"
+        part = SimpleNamespace(
+            inline_data=SimpleNamespace(
+                mime_type="audio/L16;codec=pcm;rate=24000",
+                data=b"\x00\x00" * 12000,  # 0.5s mono 24kHz PCM16
+            )
+        )
+        return SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))])
+
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_generate_tts))
+    )
+    res = await adapter.synthesize(
+        text="Welcome to Swaasta.",
+        voice_id="Aoede",
+        language="English",
+        emotion="warm",
+        settings=VoiceSettings(),
+        model="gemini-3.8-flash-tts",
+    )
+    assert res.provider == "gemini"
+    assert res.file_extension == "wav"
+    assert res.audio_bytes.startswith(b"RIFF")
+    assert abs(res.duration_seconds - 0.5) < 0.05

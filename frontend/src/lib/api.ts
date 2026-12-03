@@ -779,6 +779,14 @@ export const studioApi = {
 
   getProjectAutopilotStatus: (projectId: string) =>
     request<AutopilotStatusResponse>(`/projects/${projectId}/autopilot`),
+
+  getActiveAutopilotJobs: () =>
+    request<AutopilotStatusResponse[]>("/autopilot/active"),
+
+  getAutopilotStreamUrl: (projectId?: string | null) =>
+    projectId
+      ? `${API_BASE_URL}/projects/${projectId}/autopilot/stream`
+      : `${API_BASE_URL}/autopilot/stream`,
 };
 
 export function formatDuration(seconds: number): string {

@@ -143,6 +143,8 @@ async def test_long_creative_prompt_auto_extracted_and_autopilot_runs_without_pr
         ap = ap_res.json()
         assert ap["status"] == "completed"
         assert ap["current_step"] == "completed"
+        assert ap["progress_pct"] == 100
+        assert ap["stage_label"] == "Completed"
         assert ap["trend_plan"] is not None
         assert ap["export_id"] is not None
         assert ap["completed_steps"] == [
@@ -159,3 +161,12 @@ async def test_long_creative_prompt_auto_extracted_and_autopilot_runs_without_pr
         # Generated assets include both images & Ken Burns MP4 motion clips
         assets = (await ac.get(f"/api/v1/projects/{pid}/assets")).json()["items"]
         assert any(a["mime_type"] == "video/mp4" for a in assets)
+
+        active = await ac.get("/api/v1/autopilot/active")
+        assert active.status_code == 200
+        assert any(item["project_id"] == pid for item in active.json())
+
+        stream_res = await ac.get(f"/api/v1/projects/{pid}/autopilot/stream")
+        assert stream_res.status_code == 200
+        assert "data:" in stream_res.text
+        assert '"status": "completed"' in stream_res.text
