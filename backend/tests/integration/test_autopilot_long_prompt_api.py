@@ -170,3 +170,15 @@ async def test_long_creative_prompt_auto_extracted_and_autopilot_runs_without_pr
         assert stream_res.status_code == 200
         assert "data:" in stream_res.text
         assert '"status": "completed"' in stream_res.text
+
+        # Pipeline status bar and project top-level stage stay synced with Auto Mode
+        pipe_res = await ac.get(f"/api/v1/projects/{pid}/pipeline")
+        assert pipe_res.status_code == 200
+        pipe = pipe_res.json()
+        assert pipe["overall_status"] == "completed"
+        for st_name in pipe["stages_order"]:
+            assert pipe["stages"][st_name]["status"] == "completed"
+
+        proj_done = (await ac.get(f"/api/v1/projects/{pid}")).json()
+        assert proj_done["current_stage"] == "completed"
+        assert proj_done["status"] == "completed"

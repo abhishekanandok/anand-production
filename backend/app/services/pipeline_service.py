@@ -9,7 +9,7 @@ from app.core.artifacts import ProjectArtifactStore
 from app.core.exceptions import BudgetExceededError, StudioError
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
-from app.schemas.common import ProductionMode, utc_now
+from app.schemas.common import GenerationStatus, ProductionMode, ProductionStage, utc_now
 from app.schemas.pipeline import (
     ArtifactContentResponse,
     ArtifactInfoResponse,
@@ -24,6 +24,42 @@ from app.schemas.pipeline import (
 from app.services.project_service import _aggregate_costs
 
 logger = logging.getLogger(__name__)
+
+
+_PIPELINE_TO_PROJECT_STAGE: dict[str, str] = {
+    "research": ProductionStage.RESEARCH.value,
+    "script": ProductionStage.SCRIPT.value,
+    "characters": ProductionStage.CHARACTERS.value,
+    "voice": ProductionStage.AUDIO.value,
+    "alignment": ProductionStage.AUDIO.value,
+    "audio_upload": ProductionStage.AUDIO.value,
+    "storyboard": ProductionStage.STORYBOARD.value,
+    "approval": ProductionStage.STORYBOARD.value,
+    "visuals": ProductionStage.ASSETS.value,
+    "remotion_codegen": ProductionStage.ASSETS.value,
+    "composition": ProductionStage.RENDER.value,
+    "render": ProductionStage.RENDER.value,
+    "export": ProductionStage.COMPLETED.value,
+}
+
+
+def _map_project_stage_and_status(
+    *, current_stage: str, overall_status: str
+) -> tuple[str, str]:
+    if overall_status == "completed":
+        return ProductionStage.COMPLETED.value, GenerationStatus.COMPLETED.value
+    proj_stage = _PIPELINE_TO_PROJECT_STAGE.get(current_stage, ProductionStage.RESEARCH.value)
+    if current_stage == "export" and overall_status != "completed":
+        proj_stage = ProductionStage.RENDER.value
+    if overall_status == "failed":
+        proj_status = GenerationStatus.FAILED.value
+    elif overall_status == "cancelled":
+        proj_status = GenerationStatus.CANCELLED.value
+    elif overall_status == current_stage and overall_status not in {"draft"}:
+        proj_status = GenerationStatus.RUNNING.value
+    else:
+        proj_status = GenerationStatus.DRAFT.value
+    return proj_stage, proj_status
 
 
 class PipelineService:
@@ -164,7 +200,15 @@ class PipelineService:
 
         rec["status"] = payload.status
         stages[payload.stage] = rec
+        status_doc["updated_at"] = now_iso
         self._artifacts.save_status(project_id, status_doc)
+        proj_stage, proj_status = _map_project_stage_and_status(
+            current_stage=status_doc.get("current_stage", order[0]),
+            overall_status=status_doc.get("overall_status", "draft"),
+        )
+        await self._project_repo.update_stage_status(
+            project_id, current_stage=proj_stage, status=proj_status
+        )
         self._artifacts.append_log(
             project_id,
             f"Stage '{payload.stage}' -> {payload.status}"
@@ -211,7 +255,15 @@ class PipelineService:
         status_doc["current_stage"] = target
         status_doc["failed_stage"] = None
         status_doc["overall_status"] = "draft"
+        status_doc["updated_at"] = utc_now().isoformat()
         self._artifacts.save_status(project_id, status_doc)
+        proj_stage, proj_status = _map_project_stage_and_status(
+            current_stage=target,
+            overall_status="draft",
+        )
+        await self._project_repo.update_stage_status(
+            project_id, current_stage=proj_stage, status=proj_status
+        )
         self._artifacts.append_log(
             project_id,
             f"Resumed pipeline at stage '{target}' (completed upstream stages preserved).",

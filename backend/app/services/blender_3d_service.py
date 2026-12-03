@@ -99,8 +99,17 @@ class Blender3DService:
         project_id = scene["project_id"]
         await self._project_repo.get_project(project_id)
 
+        scene_tpl = scene.get("blender_template")
+        if not payload.template_id and scene_tpl and scene_tpl not in BLENDER_TEMPLATE_CATALOG:
+            logger.warning(
+                "[Blender3D] Scene %s has unknown AI template '%s'; auto-selecting best valid match.",
+                scene_id[:8],
+                scene_tpl,
+            )
+            scene_tpl = None
+
         template = select_best_template(
-            explicit_template=payload.template_id or scene.get("blender_template"),
+            explicit_template=payload.template_id or scene_tpl,
             visual_type=scene.get("visual_type", "blender_3d"),
             description=scene.get("visual_description", ""),
             environment=scene.get("environment", ""),

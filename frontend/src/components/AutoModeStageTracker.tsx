@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, Loader2, Play, XCircle } from "lucide-react";
 import { resolveBackendUrl } from "@/lib/api";
 import type { AutopilotStatusResponse } from "@/types/studio";
 
@@ -77,11 +77,15 @@ export function AutoModeStageTracker({
   projectTitle,
   projectHref,
   compact = false,
+  onResume,
+  resuming = false,
 }: {
   autopilot: AutopilotStatusResponse;
   projectTitle?: string;
   projectHref?: string;
   compact?: boolean;
+  onResume?: () => void;
+  resuming?: boolean;
 }) {
   const pct = computeFallbackProgress(autopilot);
   const doneSet = new Set(autopilot.completed_steps);
@@ -138,6 +142,21 @@ export function AutoModeStageTracker({
           <span className="rounded-full bg-card border border-border px-3 py-1 text-[11px] font-semibold text-[#fe6e58]">
             {pct}%
           </span>
+          {autopilot.status === "failed" && onResume ? (
+            <button
+              type="button"
+              disabled={resuming}
+              onClick={onResume}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] disabled:opacity-50 px-3.5 py-1 text-[11px] font-semibold text-white shadow-sm transition"
+            >
+              {resuming ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              Resume {activeMeta ? activeMeta.shortLabel : "Auto Mode"}
+            </button>
+          ) : null}
           {projectHref ? (
             <Link
               href={projectHref}

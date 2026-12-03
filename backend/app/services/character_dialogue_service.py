@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import uuid
@@ -707,14 +708,28 @@ class CharacterDialogueService:
                 adapter.provider_name,
                 model,
             )
-            tr = await adapter.transcribe_with_words(
-                audio_path=audio_path,
-                model=model,
-                language_hint=project.get("language"),
-                text_hint=d.get("text"),
-                duration_hint=d.get("duration_seconds"),
-                timeout_seconds=self._settings.request_timeout_seconds,
-            )
+            tr = None
+            for attempt in range(2):
+                try:
+                    tr = await adapter.transcribe_with_words(
+                        audio_path=audio_path,
+                        model=model,
+                        language_hint=project.get("language"),
+                        text_hint=d.get("text"),
+                        duration_hint=d.get("duration_seconds"),
+                        timeout_seconds=self._settings.request_timeout_seconds,
+                    )
+                    break
+                except ProviderExecutionError as exc:
+                    if not exc.retryable or attempt >= 1:
+                        raise
+                    logger.warning(
+                        "[Voice] Retrying alignment for dialogue=%s after %s...",
+                        d["id"][:8],
+                        exc.code,
+                    )
+                    await asyncio.sleep(0.5)
+            assert tr is not None
             word_dicts = [{"word": w.word, "start": w.start, "end": w.end} for w in tr.words]
             await self._cd_repo.update_dialogue(
                 d["id"],

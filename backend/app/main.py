@@ -19,6 +19,7 @@ from app.database import DatabaseBackend, MongoDatabase
 from app.providers.registry import ProviderRegistry
 from app.repositories.render_repo import RenderRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.services.builtin_skills import seed_builtin_skills
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,12 @@ def create_app(
                 registry.get_all_task_statuses()
             )
             await RenderRepository(resolved_db).recover_interrupted_jobs()
+            seeded = await seed_builtin_skills(resolved_db)
             logger.info(
-                "[Studio] Backend ready (default_provider=%s, db=%s).",
+                "[Studio] Backend ready (default_provider=%s, db=%s, seeded_skills=%d).",
                 resolved_settings.default_ai_provider,
                 resolved_settings.mongodb_db_name,
+                seeded,
             )
         except Exception as exc:
             # Allow app startup so /providers/status & clear 503 diagnostics remain accessible

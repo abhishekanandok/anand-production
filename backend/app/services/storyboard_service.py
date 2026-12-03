@@ -12,6 +12,7 @@ from app.core.exceptions import (
     StudioError,
     WorkflowPreconditionError,
 )
+from app.providers.blender.runner import BLENDER_TEMPLATE_CATALOG, select_best_template
 from app.providers.executor import ProviderExecutor
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
@@ -193,6 +194,7 @@ class StoryboardService:
             else ""
         )
 
+        valid_blender_ids = ", ".join(sorted(BLENDER_TEMPLATE_CATALOG))
         system_prompt = (
             "You are a cinematic video director & visual planner. Divide the script/audio beats "
             "into dynamic scenes using intelligent technique selection: use "
@@ -200,6 +202,7 @@ class StoryboardService:
             "'map_animation', or 'ui_demo' for concepts/stats/timelines/UI; 'blender_3d' for space/labs/3D; "
             "'ai_video' for dramatic cinematic environments; 'character_animation' for recurring "
             "characters; 'ai_image' with controlled camera motion; and 'meme_reaction' only if humor enabled. "
+            f"When using 'blender_3d', ONLY pick blender_template from: [{valid_blender_ids}] (or omit it). "
             "Include camera_angle, camera_movement, character_actions, lighting, environment, on_screen_text, "
             "and production_decision_reason. Do NOT turn the video into a static slideshow."
         )
@@ -232,9 +235,21 @@ class StoryboardService:
             auto_ref = "; ".join(
                 char_ref_by_key[k] for k in chars if k in char_ref_by_key and char_ref_by_key[k]
             )
+            raw_bt = item.get("blender_template")
+            if raw_bt and raw_bt not in BLENDER_TEMPLATE_CATALOG:
+                if item.get("visual_type") in {"blender_3d", "character_animation"}:
+                    raw_bt = select_best_template(
+                        explicit_template=None,
+                        visual_type=str(item.get("visual_type") or "blender_3d"),
+                        description=str(item.get("visual_description") or ""),
+                        environment=str(item.get("environment") or ""),
+                    ).template_id
+                else:
+                    raw_bt = None
             scenes_payload.append(
                 {
                     **item,
+                    "blender_template": raw_bt,
                     "dialogue_ids": d_ids,
                     "character_reference": item.get("character_reference") or auto_ref,
                     "aspect_ratio": aspect,

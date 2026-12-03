@@ -149,3 +149,26 @@ async def test_reference_analysis_skill_extraction_immutable_versioning_and_comp
         assert cmp_res.status_code == 200
         assert len(cmp_res.json()["skills"]) == 2
         assert len(cmp_res.json()["shared_techniques"]) >= 1
+
+
+async def test_builtin_creative_skills_seed_idempotently_and_list_cleanly(
+    tmp_path: Path,
+) -> None:
+    from app.services.builtin_skills import BUILTIN_CREATIVE_SKILLS, seed_builtin_skills
+
+    db = InMemoryMongoBackend(available=True)
+    app = create_app(settings=_skills_settings(tmp_path), db_backend=db)
+
+    # Seed twice and verify zero duplicates
+    await db.connect()
+    first = await seed_builtin_skills(db)
+    second = await seed_builtin_skills(db)
+    assert first == len(BUILTIN_CREATIVE_SKILLS)
+    assert second == 0
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        listed = await ac.get("/api/v1/skills?status=approved")
+        assert listed.status_code == 200
+        ids = {item["id"] for item in listed.json()}
+        for item in BUILTIN_CREATIVE_SKILLS:
+            assert item["id"] in ids

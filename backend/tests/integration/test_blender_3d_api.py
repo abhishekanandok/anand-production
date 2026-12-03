@@ -178,3 +178,18 @@ async def test_blender_render_caching_failure_and_character_reference(
         # Missing character fails cleanly (404)
         miss_char = await ac.post("/api/v1/characters/does-not-exist/generate-reference", json={})
         assert miss_char.status_code == 404
+
+        # Scene saved with an unknown AI blender_template falls back cleanly instead of 422
+        sc_ai = await ac.post(
+            f"/api/v1/projects/{pid}/scenes",
+            json={
+                "title": "Victorian Apothecary Bottle Orbit",
+                "visual_type": "blender_3d",
+                "environment": "historical museum shelf",
+                "blender_template": "object_showcase_orbit",
+            },
+        )
+        assert sc_ai.status_code == 201
+        fb_ok = await ac.post(f"/api/v1/scenes/{sc_ai.json()['id']}/generate-3d", json={})
+        assert fb_ok.status_code == 200
+        assert fb_ok.json()["asset_type"] == "blender_render"

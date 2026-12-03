@@ -38,7 +38,7 @@ from app.schemas.character_dialogue import DialoguesFromScriptRequest, VoiceAlig
 from app.schemas.common import ProductionMode, TaskType
 from app.schemas.director import QualityEvaluateRequest
 from app.schemas.metadata import MetadataGenerateRequest, MetadataUpdateRequest
-from app.schemas.pipeline import PipelineStageTransitionRequest
+from app.schemas.pipeline import PipelineStageTransitionRequest, stages_for_mode
 from app.schemas.project import ProjectUpdate
 from app.schemas.remotion import RemotionRenderRequest
 from app.schemas.render import RenderQualityPreset, RenderRequest
@@ -280,26 +280,54 @@ class AutopilotService:
         if existing_task and not existing_task.done():
             return self.get_status(project_id)
 
+        prev_status = self.get_status(project_id)
+        resuming_failed = prev_status.status == "failed"
+        start_step = (
+            prev_status.current_step
+            if resuming_failed and prev_status.current_step in AUTOPILOT_STEP_LABELS
+            else "analyzing_youtube_trends"
+        )
+        _, start_label = AUTOPILOT_STEP_LABELS.get(
+            start_step, (1, "Analyzing YouTube Trends")
+        )
+        preserved_steps = (
+            list(prev_status.completed_steps) if resuming_failed else []
+        )
+        preserved_logs = (
+            list(prev_status.recent_logs[-20:]) if resuming_failed else []
+        )
+
         state = AutopilotStatusResponse(
             project_id=project_id,
             status="running",
-            current_step="analyzing_youtube_trends",
-            stage_label="Analyzing YouTube Trends",
-            detail="Queued autonomous background worker...",
-            progress_pct=3,
-            step_index=1,
+            current_step=start_step,
+            stage_label=start_label,
+            detail=(
+                f"Resuming autonomous worker from {start_label}..."
+                if resuming_failed
+                else "Queued autonomous background worker..."
+            ),
+            progress_pct=max(3, prev_status.progress_pct or 3) if resuming_failed else 3,
+            step_index=AUTOPILOT_STEP_LABELS.get(start_step, (1, ""))[0],
             total_steps=8,
-            completed_steps=[],
+            completed_steps=preserved_steps,
+            trend_plan=prev_status.trend_plan if resuming_failed else None,
+            director_plan_id=prev_status.director_plan_id if resuming_failed else None,
+            recent_logs=preserved_logs,
             updated_at=_now_iso(),
         )
         _AUTOPILOT_STATE[project_id] = state
         self._emit(
             project_id,
-            step="analyzing_youtube_trends",
+            step=start_step,
             status="running",
-            progress_pct=3,
-            detail="Queued autonomous background worker...",
-            log_line="Started autonomous worker pipeline",
+            progress_pct=state.progress_pct,
+            detail=state.detail,
+            log_line=(
+                f"Resuming autonomous worker from {start_step}"
+                if resuming_failed
+                else "Started autonomous worker pipeline"
+            ),
         )
 
         if payload.run_synchronously:
@@ -447,6 +475,29 @@ class AutopilotService:
         try:
             project = await self._project_repo.get_project(project_id)
             mode = str(project.get("production_mode") or ProductionMode.DOCUMENTARY.value)
+            mode_order = stages_for_mode(mode)
+            active_pipeline_stage: list[str | None] = [None]
+
+            async def _sync_pipeline(
+                stage: str,
+                status: str,
+                *,
+                error_message: str | None = None,
+                artifact_name: str | None = None,
+            ) -> None:
+                if stage not in mode_order:
+                    return
+                active_pipeline_stage[0] = stage if status == "running" else None
+                await pipeline.transition_stage(
+                    project_id,
+                    PipelineStageTransitionRequest(
+                        stage=stage,
+                        status=status,
+                        error_message=error_message,
+                        artifact_name=artifact_name,
+                    ),
+                )
+
             dir_plan = (
                 await self._director_repo.get_plan(payload.director_plan_id)
                 if payload.director_plan_id
@@ -462,6 +513,7 @@ class AutopilotService:
 
             # 1. Autonomous YouTube Trend Strategy (or Director Plan strategy)
             trend_extra = ""
+            saved_trend = _AUTOPILOT_STATE[project_id].trend_plan
             if dir_plan and dir_plan.get("status") == "approved":
                 trend_extra = str(dir_plan.get("creative_direction") or "")
                 _complete_step("youtube_trend_strategy")
@@ -470,6 +522,19 @@ class AutopilotService:
                     progress_pct=14,
                     detail=f"Using approved AI Director plan ({len(dir_plan.get('selected_skills') or [])} skills).",
                     log_line=f"Using Director Plan {dir_plan['id'][:8]}",
+                )
+            elif saved_trend is not None:
+                trend_extra = (
+                    f"YouTube Trending Strategy: {saved_trend.viral_hook_angle}. "
+                    f"Pacing: {saved_trend.pacing_tempo}. "
+                    f"Visual Direction: {saved_trend.visual_direction}."
+                )
+                _complete_step("youtube_trend_strategy")
+                self._emit(
+                    project_id,
+                    progress_pct=14,
+                    detail=f"Reusing trend hook: {saved_trend.viral_hook_angle[:80]}",
+                    log_line="Reused saved YouTube trend strategy",
                 )
             elif payload.youtube_trend_strategy:
                 self._emit(
@@ -494,32 +559,66 @@ class AutopilotService:
                     log_line=trend_extra,
                 )
 
+            if not (dir_plan and dir_plan.get("status") == "approved"):
+                approved_skills = await self._skill_repo.list_skills(status="approved")
+                if approved_skills:
+                    topic_words = set(str(project.get("topic") or "").lower().split())
+                    scored_skills = sorted(
+                        approved_skills,
+                        key=lambda sk: (
+                            sum(
+                                1
+                                for w in topic_words
+                                if len(w) > 3
+                                and w
+                                in f"{sk.get('name', '')} {sk.get('description', '')} {sk.get('visual_style', '')}".lower()
+                            ),
+                            float(sk.get("confidence") or 0.0),
+                        ),
+                        reverse=True,
+                    )[:2]
+                    skill_notes = "; ".join(
+                        f"{sk['name']} (camera: {sk.get('camera_language', '')}, "
+                        f"remotion: {','.join(sk.get('remotion_templates') or [])})"
+                        for sk in scored_skills
+                    )
+                    trend_extra = f"{trend_extra} Creative Skills: {skill_notes}".strip()
+                    self._emit(
+                        project_id,
+                        progress_pct=15,
+                        log_line=f"Applied {len(scored_skills)} Creative Skill(s): {', '.join(sk['name'] for sk in scored_skills)}",
+                    )
+
             # 2. Research + Script (auto-approved unless audio_to_video)
             if mode != ProductionMode.AUDIO_TO_VIDEO.value:
-                self._emit(
-                    project_id,
-                    step="research",
-                    progress_pct=18,
-                    detail="Gathering verified topic facts & sources...",
-                    log_line="Starting deep research stage",
-                )
-                if await self._rs_repo.get_latest_research(project_id) is None:
-                    await rs_service.generate_research(
+                if "research" in mode_order:
+                    await _sync_pipeline("research", "running")
+                    self._emit(
                         project_id,
-                        ResearchGenerateRequest(
-                            focus_instructions=trend_extra or None,
-                            override_budget=payload.override_budget,
-                        ),
+                        step="research",
+                        progress_pct=18,
+                        detail="Gathering verified topic facts & sources...",
+                        log_line="Starting deep research stage",
                     )
-                await rs_service.approve_research(project_id)
-                _complete_step("research")
-                self._emit(
-                    project_id,
-                    progress_pct=26,
-                    detail="Research verified & auto-approved.",
-                    log_line="Research complete",
-                )
+                    if await self._rs_repo.get_latest_research(project_id) is None:
+                        await rs_service.generate_research(
+                            project_id,
+                            ResearchGenerateRequest(
+                                focus_instructions=trend_extra or None,
+                                override_budget=payload.override_budget,
+                            ),
+                        )
+                    await rs_service.approve_research(project_id)
+                    await _sync_pipeline("research", "completed", artifact_name="research.json")
+                    _complete_step("research")
+                    self._emit(
+                        project_id,
+                        progress_pct=26,
+                        detail="Research verified & auto-approved.",
+                        log_line="Research complete",
+                    )
 
+                await _sync_pipeline("script", "running")
                 self._emit(
                     project_id,
                     step="script",
@@ -536,6 +635,7 @@ class AutopilotService:
                         ),
                     )
                 await rs_service.approve_script(project_id)
+                await _sync_pipeline("script", "completed", artifact_name="script.json")
                 _complete_step("script")
                 self._emit(
                     project_id,
@@ -545,6 +645,7 @@ class AutopilotService:
                 )
 
                 # 3. Cast Dialogues & Voice + Word Alignment
+                await _sync_pipeline("characters", "running")
                 self._emit(
                     project_id,
                     step="voice_and_alignment",
@@ -558,33 +659,48 @@ class AutopilotService:
                         project_id, DialoguesFromScriptRequest()
                     )
                     dlgs = [d.model_dump() for d in dlgs_res.items]
+                await _sync_pipeline("characters", "completed")
 
                 if dlgs:
-                    self._emit(
-                        project_id,
-                        step="voice_and_alignment",
-                        progress_pct=44,
-                        detail=f"Synthesizing {len(dlgs)} dialogue clip(s) via Gemini TTS...",
-                        log_line=f"Synthesizing {len(dlgs)} voice track(s)",
-                    )
-                    batch = await cd_service.generate_all_project_audio(
-                        project_id, only_pending=True
-                    )
-                    if batch.failed > 0:
-                        _AUTOPILOT_STATE[project_id].warnings.append(
-                            f"Voice synthesis partially skipped ({batch.failed} failed)."
+                    await _sync_pipeline("voice", "running")
+                    pending_voices = [d for d in dlgs if not d.get("audio_file_path")]
+                    if pending_voices:
+                        self._emit(
+                            project_id,
+                            step="voice_and_alignment",
+                            progress_pct=44,
+                            detail=f"Synthesizing {len(pending_voices)} dialogue clip(s) via Gemini TTS...",
+                            log_line=f"Synthesizing {len(pending_voices)} voice track(s)",
                         )
-                    elif batch.succeeded > 0:
+                        batch = await cd_service.generate_all_project_audio(
+                            project_id, only_pending=True
+                        )
+                        if batch.failed > 0:
+                            _AUTOPILOT_STATE[project_id].warnings.append(
+                                f"Voice synthesis partially skipped ({batch.failed} failed)."
+                            )
+                    await _sync_pipeline("voice", "completed", artifact_name="voice.json")
+
+                    dlgs_after = await self._cd_repo.list_dialogues(project_id)
+                    unaligned = [
+                        d for d in dlgs_after if d.get("audio_file_path") and not d.get("word_timings")
+                    ]
+                    await _sync_pipeline("alignment", "running")
+                    if unaligned:
                         self._emit(
                             project_id,
                             step="voice_and_alignment",
                             progress_pct=49,
-                            detail="Aligning word timestamps via Gemini audio understanding...",
-                            log_line="Aligning word-level timestamps",
+                            detail=f"Aligning word timestamps for {len(unaligned)} track(s) via Gemini...",
+                            log_line=f"Aligning word-level timestamps ({len(unaligned)} remaining)",
                         )
                         await cd_service.align_project_audio(
                             project_id, VoiceAlignRequest(override_budget=payload.override_budget)
                         )
+                    await _sync_pipeline("alignment", "completed", artifact_name="voice.json")
+                else:
+                    await _sync_pipeline("voice", "completed")
+                    await _sync_pipeline("alignment", "completed")
                 _complete_step("voice_and_alignment")
                 self._emit(
                     project_id,
@@ -592,8 +708,21 @@ class AutopilotService:
                     detail="Voice tracks & subtitle timing ready.",
                     log_line="Voice & alignment complete",
                 )
+            else:
+                await _sync_pipeline("audio_upload", "completed")
+                dlgs_audio = await self._cd_repo.list_dialogues(project_id)
+                unaligned_audio = [
+                    d for d in dlgs_audio if d.get("audio_file_path") and not d.get("word_timings")
+                ]
+                await _sync_pipeline("alignment", "running")
+                if unaligned_audio:
+                    await cd_service.align_project_audio(
+                        project_id, VoiceAlignRequest(override_budget=payload.override_budget)
+                    )
+                await _sync_pipeline("alignment", "completed")
 
             # 4. Storyboard Planning & Auto-Approve
+            await _sync_pipeline("storyboard", "running")
             self._emit(
                 project_id,
                 step="storyboard",
@@ -614,6 +743,8 @@ class AutopilotService:
                 sb_resp = await sb_service.approve_all_scenes(project_id)
             if sb_resp.status != "approved":
                 sb_resp = await sb_service.approve_all_scenes(project_id)
+            await _sync_pipeline("storyboard", "completed", artifact_name="storyboard.json")
+            await _sync_pipeline("approval", "completed")
             _complete_step("storyboard")
             self._emit(
                 project_id,
@@ -623,6 +754,12 @@ class AutopilotService:
             )
 
             # 5. Intelligent Visual Asset Synthesis per Scene (Remotion / 3D / AI Image + Ken Burns)
+            vis_stage = (
+                "remotion_codegen"
+                if mode == ProductionMode.MOTION_GRAPHICS.value
+                else "visuals"
+            )
+            await _sync_pipeline(vis_stage, "running")
             self._emit(
                 project_id,
                 step="visual_assets",
@@ -688,6 +825,7 @@ class AutopilotService:
                         sc.id,
                         AnimateImageRequest(camera_movement=sc.camera_movement),
                     )
+            await _sync_pipeline(vis_stage, "completed")
             _complete_step("visual_assets")
             self._emit(
                 project_id,
@@ -697,6 +835,8 @@ class AutopilotService:
             )
 
             # 6. Final Composition Render + QA
+            await _sync_pipeline("composition", "completed")
+            await _sync_pipeline("render", "running")
             self._emit(
                 project_id,
                 step="rendering",
@@ -719,6 +859,7 @@ class AutopilotService:
                     run_synchronously=True,
                 ),
             )
+            await _sync_pipeline("render", "completed")
             _complete_step("rendering")
             if job.export_id:
                 st = _AUTOPILOT_STATE[project_id]
@@ -732,6 +873,7 @@ class AutopilotService:
             )
 
             # 7. SEO Packaging
+            await _sync_pipeline("export", "running")
             self._emit(
                 project_id,
                 step="metadata",
@@ -813,24 +955,28 @@ class AutopilotService:
                 log_line=f"Failed at {failed_step}: {exc}",
             )
             step_stage_map = {
-                "analyzing_youtube_trends": "research",
+                "analyzing_youtube_trends": mode_order[0] if mode_order else "research",
                 "research": "research",
                 "script": "script",
                 "voice_and_alignment": "voice",
                 "storyboard": "storyboard",
-                "visual_assets": "visuals",
+                "visual_assets": vis_stage if "vis_stage" in locals() else "visuals",
                 "rendering": "render",
                 "metadata": "export",
             }
+            target_stage = active_pipeline_stage[0] or step_stage_map.get(
+                failed_step, mode_order[0] if mode_order else "research"
+            )
             try:
-                await pipeline.transition_stage(
-                    project_id,
-                    PipelineStageTransitionRequest(
-                        stage=step_stage_map.get(failed_step, "research"),
-                        status="failed",
-                        error_message=str(exc),
-                    ),
-                )
+                if target_stage in mode_order:
+                    await pipeline.transition_stage(
+                        project_id,
+                        PipelineStageTransitionRequest(
+                            stage=target_stage,
+                            status="failed",
+                            error_message=str(exc),
+                        ),
+                    )
             except Exception:
                 self._artifacts.append_log(project_id, f"[Autopilot] Failed: {exc}")
 
