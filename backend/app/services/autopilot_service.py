@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from typing import Any
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any, AsyncIterator
 
 from app.config import Settings
-from app.core.artifacts import ProjectArtifactStore
-from app.core.storage import StorageService
+from app.core.artifacts import ProjectArtifactStore, read_json_safe, write_json_atomic
+from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import SubprocessBlenderRunner
 from app.providers.executor import ProviderExecutor
 from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
@@ -51,6 +54,38 @@ logger = logging.getLogger(__name__)
 
 _AUTOPILOT_TASKS: dict[str, asyncio.Task[None]] = {}
 _AUTOPILOT_STATE: dict[str, AutopilotStatusResponse] = {}
+_SUBSCRIBERS: dict[str, set[asyncio.Queue[AutopilotStatusResponse]]] = {}
+
+AUTOPILOT_STEP_LABELS: dict[str, tuple[int, str]] = {
+    "ready": (0, "Ready"),
+    "analyzing_youtube_trends": (1, "Analyzing YouTube Trends"),
+    "research": (2, "Deep Research"),
+    "script": (3, "Writing Script"),
+    "voice_and_alignment": (4, "Gemini Voice & Alignment"),
+    "storyboard": (5, "Storyboard Planning"),
+    "visual_assets": (6, "Generating Visuals & Motion"),
+    "rendering": (7, "Composing Final Video"),
+    "metadata": (8, "Packaging SEO & Thumbnail"),
+    "completed": (8, "Completed"),
+}
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _notify_subscribers(project_id: str, state: AutopilotStatusResponse) -> None:
+    for key in (project_id, "*"):
+        for q in list(_SUBSCRIBERS.get(key, ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(state)
+            except asyncio.QueueFull:
+                pass
 
 _REMOTION_VISUAL_TYPES = {
     "remotion_motion_graphics",
@@ -107,15 +142,119 @@ class AutopilotService:
         self._blender_runner = blender_runner
         self._remotion_runner = remotion_runner
 
+    def _status_file_path(self, project_id: str):
+        return self._storage.resolve_within_root(
+            "projects", sanitize_filename(project_id), "autopilot_status.json"
+        )
+
+    def _emit(
+        self,
+        project_id: str,
+        *,
+        step: str | None = None,
+        progress_pct: int | None = None,
+        detail: str | None = None,
+        status: str | None = None,
+        log_line: str | None = None,
+    ) -> AutopilotStatusResponse:
+        state = _AUTOPILOT_STATE.get(project_id)
+        if state is None:
+            state = AutopilotStatusResponse(
+                project_id=project_id,
+                status="running",
+                current_step="analyzing_youtube_trends",
+                completed_steps=[],
+            )
+            _AUTOPILOT_STATE[project_id] = state
+
+        if status is not None:
+            state.status = status
+        if step is not None:
+            state.current_step = step
+            idx, label = AUTOPILOT_STEP_LABELS.get(step, (state.step_index, step))
+            state.step_index = idx
+            state.stage_label = label
+        if progress_pct is not None:
+            state.progress_pct = max(0, min(100, int(progress_pct)))
+        if detail is not None:
+            state.detail = detail
+        if log_line:
+            entry = f"{datetime.now(UTC).strftime('%H:%M:%S')} · {log_line}"
+            state.recent_logs = [*state.recent_logs[-11:], entry]
+            self._artifacts.append_log(project_id, f"[Worker] {log_line}")
+
+        state.updated_at = _now_iso()
+        snapshot = state.model_copy(deep=True)
+        _AUTOPILOT_STATE[project_id] = snapshot
+        try:
+            write_json_atomic(self._status_file_path(project_id), snapshot.model_dump(mode="json"))
+        except Exception:
+            pass
+        _notify_subscribers(project_id, snapshot)
+        return snapshot
+
+    @asynccontextmanager
+    async def subscribe_updates(
+        self, project_id: str | None = None
+    ) -> AsyncIterator[asyncio.Queue[AutopilotStatusResponse]]:
+        key = project_id or "*"
+        q: asyncio.Queue[AutopilotStatusResponse] = asyncio.Queue(maxsize=32)
+        _SUBSCRIBERS.setdefault(key, set()).add(q)
+        try:
+            yield q
+        finally:
+            subs = _SUBSCRIBERS.get(key)
+            if subs is not None:
+                subs.discard(q)
+                if not subs:
+                    _SUBSCRIBERS.pop(key, None)
+
     def get_status(self, project_id: str) -> AutopilotStatusResponse:
         if project_id in _AUTOPILOT_STATE:
-            return _AUTOPILOT_STATE[project_id]
-        return AutopilotStatusResponse(
-            project_id=project_id,
-            status="idle",
-            current_step="ready",
-            completed_steps=[],
-        )
+            state = _AUTOPILOT_STATE[project_id]
+        else:
+            persisted = read_json_safe(self._status_file_path(project_id))
+            if isinstance(persisted, dict):
+                try:
+                    state = AutopilotStatusResponse(**persisted)
+                except Exception:
+                    state = None
+            else:
+                state = None
+
+        if state is None:
+            return AutopilotStatusResponse(
+                project_id=project_id,
+                status="idle",
+                current_step="ready",
+                stage_label="Ready",
+                detail="Waiting to start autonomous pipeline.",
+                progress_pct=0,
+                step_index=0,
+                total_steps=8,
+                completed_steps=[],
+            )
+
+        if state.status == "running":
+            task = _AUTOPILOT_TASKS.get(project_id)
+            if task is None or task.done():
+                # Process restarted while worker was in-flight
+                state = state.model_copy(
+                    update={
+                        "status": "failed",
+                        "detail": "Worker interrupted by server restart. Click Auto-Produce to resume.",
+                        "error_message": state.error_message
+                        or "Worker interrupted by server restart.",
+                    }
+                )
+        return state
+
+    def list_active_statuses(self) -> list[AutopilotStatusResponse]:
+        items: list[AutopilotStatusResponse] = []
+        for pid in list(_AUTOPILOT_STATE):
+            items.append(self.get_status(pid))
+        items.sort(key=lambda item: item.updated_at or "", reverse=True)
+        return items
 
     async def start_autopilot(
         self, project_id: str, payload: AutopilotRequest
@@ -132,18 +271,32 @@ class AutopilotService:
             project_id=project_id,
             status="running",
             current_step="analyzing_youtube_trends",
+            stage_label="Analyzing YouTube Trends",
+            detail="Queued autonomous background worker...",
+            progress_pct=3,
+            step_index=1,
+            total_steps=8,
             completed_steps=[],
+            updated_at=_now_iso(),
         )
         _AUTOPILOT_STATE[project_id] = state
+        self._emit(
+            project_id,
+            step="analyzing_youtube_trends",
+            status="running",
+            progress_pct=3,
+            detail="Queued autonomous background worker...",
+            log_line="Started autonomous worker pipeline",
+        )
 
         if payload.run_synchronously:
             await self._execute(project_id, payload)
-            return _AUTOPILOT_STATE[project_id]
+            return self.get_status(project_id)
 
         task = asyncio.create_task(self._execute(project_id, payload))
         _AUTOPILOT_TASKS[project_id] = task
         task.add_done_callback(lambda _t: _AUTOPILOT_TASKS.pop(project_id, None))
-        return state
+        return self.get_status(project_id)
 
     async def _decide_youtube_trend_strategy(self, project: dict[str, Any]) -> AIYouTubeTrendPlan:
         prompt = (
@@ -283,22 +436,45 @@ class AutopilotService:
             project = await self._project_repo.get_project(project_id)
             mode = str(project.get("production_mode") or ProductionMode.DOCUMENTARY.value)
 
+            def _complete_step(step_name: str) -> None:
+                st = _AUTOPILOT_STATE[project_id]
+                if step_name not in st.completed_steps:
+                    st.completed_steps.append(step_name)
+
             # 1. Autonomous YouTube Trend Strategy
             trend_extra = ""
             if payload.youtube_trend_strategy:
+                self._emit(
+                    project_id,
+                    step="analyzing_youtube_trends",
+                    progress_pct=8,
+                    detail="Analyzing viral hooks, pacing & visual mix via Gemini...",
+                    log_line="Analyzing YouTube trend strategy",
+                )
                 trend_plan = await self._decide_youtube_trend_strategy(project)
-                state.trend_plan = trend_plan
+                _AUTOPILOT_STATE[project_id].trend_plan = trend_plan
                 trend_extra = (
                     f"YouTube Trending Strategy: {trend_plan.viral_hook_angle}. "
                     f"Pacing: {trend_plan.pacing_tempo}. "
                     f"Visual Direction: {trend_plan.visual_direction}."
                 )
-                self._artifacts.append_log(project_id, f"[Autopilot] {trend_extra}")
-                state.completed_steps.append("youtube_trend_strategy")
+                _complete_step("youtube_trend_strategy")
+                self._emit(
+                    project_id,
+                    progress_pct=14,
+                    detail=f"Hook selected: {trend_plan.viral_hook_angle[:80]}",
+                    log_line=trend_extra,
+                )
 
             # 2. Research + Script (auto-approved unless audio_to_video)
             if mode != ProductionMode.AUDIO_TO_VIDEO.value:
-                state.current_step = "research"
+                self._emit(
+                    project_id,
+                    step="research",
+                    progress_pct=18,
+                    detail="Gathering verified topic facts & sources...",
+                    log_line="Starting deep research stage",
+                )
                 if await self._rs_repo.get_latest_research(project_id) is None:
                     await rs_service.generate_research(
                         project_id,
@@ -308,9 +484,21 @@ class AutopilotService:
                         ),
                     )
                 await rs_service.approve_research(project_id)
-                state.completed_steps.append("research")
+                _complete_step("research")
+                self._emit(
+                    project_id,
+                    progress_pct=26,
+                    detail="Research verified & auto-approved.",
+                    log_line="Research complete",
+                )
 
-                state.current_step = "script"
+                self._emit(
+                    project_id,
+                    step="script",
+                    progress_pct=30,
+                    detail="Writing multi-scene narrative & dialogue script...",
+                    log_line="Writing script",
+                )
                 if await self._rs_repo.get_latest_script(project_id) is None:
                     await rs_service.generate_script(
                         project_id,
@@ -320,10 +508,22 @@ class AutopilotService:
                         ),
                     )
                 await rs_service.approve_script(project_id)
-                state.completed_steps.append("script")
+                _complete_step("script")
+                self._emit(
+                    project_id,
+                    progress_pct=38,
+                    detail="Script approved & locked.",
+                    log_line="Script complete",
+                )
 
                 # 3. Cast Dialogues & Voice + Word Alignment
-                state.current_step = "voice_and_alignment"
+                self._emit(
+                    project_id,
+                    step="voice_and_alignment",
+                    progress_pct=40,
+                    detail="Casting voices & extracting speaker dialogue lines...",
+                    log_line="Preparing character dialogues",
+                )
                 dlgs = await self._cd_repo.list_dialogues(project_id)
                 if not dlgs:
                     dlgs_res = await cd_service.convert_script_to_dialogues(
@@ -332,21 +532,47 @@ class AutopilotService:
                     dlgs = [d.model_dump() for d in dlgs_res.items]
 
                 if dlgs:
+                    self._emit(
+                        project_id,
+                        step="voice_and_alignment",
+                        progress_pct=44,
+                        detail=f"Synthesizing {len(dlgs)} dialogue clip(s) via Gemini TTS...",
+                        log_line=f"Synthesizing {len(dlgs)} voice track(s)",
+                    )
                     batch = await cd_service.generate_all_project_audio(
                         project_id, only_pending=True
                     )
                     if batch.failed > 0:
-                        state.warnings.append(
+                        _AUTOPILOT_STATE[project_id].warnings.append(
                             f"Voice synthesis partially skipped ({batch.failed} failed)."
                         )
                     elif batch.succeeded > 0:
+                        self._emit(
+                            project_id,
+                            step="voice_and_alignment",
+                            progress_pct=49,
+                            detail="Aligning word timestamps via Gemini audio understanding...",
+                            log_line="Aligning word-level timestamps",
+                        )
                         await cd_service.align_project_audio(
                             project_id, VoiceAlignRequest(override_budget=payload.override_budget)
                         )
-                state.completed_steps.append("voice_and_alignment")
+                _complete_step("voice_and_alignment")
+                self._emit(
+                    project_id,
+                    progress_pct=52,
+                    detail="Voice tracks & subtitle timing ready.",
+                    log_line="Voice & alignment complete",
+                )
 
             # 4. Storyboard Planning & Auto-Approve
-            state.current_step = "storyboard"
+            self._emit(
+                project_id,
+                step="storyboard",
+                progress_pct=55,
+                detail="Planning shot-by-shot visual storyboard...",
+                log_line="Generating storyboard scenes",
+            )
             existing_sb = await self._sb_repo.get_latest_storyboard(project_id)
             if existing_sb is None:
                 sb_resp = await sb_service.generate_storyboard(
@@ -360,10 +586,22 @@ class AutopilotService:
                 sb_resp = await sb_service.approve_all_scenes(project_id)
             if sb_resp.status != "approved":
                 sb_resp = await sb_service.approve_all_scenes(project_id)
-            state.completed_steps.append("storyboard")
+            _complete_step("storyboard")
+            self._emit(
+                project_id,
+                progress_pct=60,
+                detail=f"Planned & approved {len(sb_resp.scenes)} scene(s).",
+                log_line=f"Storyboard ready ({len(sb_resp.scenes)} scenes)",
+            )
 
             # 5. Intelligent Visual Asset Synthesis per Scene (Remotion / 3D / AI Image + Ken Burns)
-            state.current_step = "visual_assets"
+            self._emit(
+                project_id,
+                step="visual_assets",
+                progress_pct=62,
+                detail=f"Preparing visual generation across {len(sb_resp.scenes)} scene(s)...",
+                log_line="Starting visual synthesis",
+            )
             has_remotion = remotion_runner.find_executable() is not None
             has_blender = blender_runner.find_executable() is not None
             ffmpeg_probe = self._ffmpeg_engine or SubprocessFFmpegEngine(self._settings)
@@ -373,30 +611,71 @@ class AutopilotService:
             except Exception:
                 has_ffmpeg = False
 
-            for sc in sb_resp.scenes:
+            total_scenes = max(1, len(sb_resp.scenes))
+            for idx, sc in enumerate(sb_resp.scenes, start=1):
+                scene_pct = 62 + int((idx - 1) / total_scenes * 22)
                 vtype = sc.visual_type.value
                 if vtype in _REMOTION_VISUAL_TYPES and has_remotion:
+                    self._emit(
+                        project_id,
+                        step="visual_assets",
+                        progress_pct=scene_pct,
+                        detail=f"Scene {idx}/{total_scenes}: Rendering Remotion motion graphic...",
+                        log_line=f"Scene {idx}/{total_scenes}: Remotion ({vtype})",
+                    )
                     await remotion_service.generate_scene_remotion(
                         sc.id, RemotionRenderRequest(preview_only=False)
                     )
                     continue
                 if vtype == "blender_3d" and has_blender:
+                    self._emit(
+                        project_id,
+                        step="visual_assets",
+                        progress_pct=scene_pct,
+                        detail=f"Scene {idx}/{total_scenes}: Rendering Blender 3D shot...",
+                        log_line=f"Scene {idx}/{total_scenes}: Blender 3D",
+                    )
                     await blender_service.render_scene_3d(sc.id, Render3DSceneRequest())
                     continue
 
+                self._emit(
+                    project_id,
+                    step="visual_assets",
+                    progress_pct=scene_pct,
+                    detail=f"Scene {idx}/{total_scenes}: Generating visual via {self._settings.image_model}...",
+                    log_line=f"Scene {idx}/{total_scenes}: AI visual ({vtype})",
+                )
                 await asset_service.generate_scene_visual(
                     sc.id,
                     GenerateVisualRequest(override_budget=payload.override_budget),
                 )
                 if has_ffmpeg:
+                    self._emit(
+                        project_id,
+                        step="visual_assets",
+                        progress_pct=min(84, scene_pct + 2),
+                        detail=f"Scene {idx}/{total_scenes}: Applying Ken Burns camera motion...",
+                    )
                     await asset_service.animate_scene_image(
                         sc.id,
                         AnimateImageRequest(camera_movement=sc.camera_movement),
                     )
-            state.completed_steps.append("visual_assets")
+            _complete_step("visual_assets")
+            self._emit(
+                project_id,
+                progress_pct=85,
+                detail="All scene visuals & motion clips ready.",
+                log_line="Visual assets complete",
+            )
 
             # 6. Final Composition Render + QA
-            state.current_step = "rendering"
+            self._emit(
+                project_id,
+                step="rendering",
+                progress_pct=88,
+                detail="Compositing final MP4, subtitles & audio mix via FFmpeg...",
+                log_line="Rendering final MP4 composition",
+            )
             job = await render_service.start_render(
                 project_id,
                 RenderRequest(
@@ -412,37 +691,59 @@ class AutopilotService:
                     run_synchronously=True,
                 ),
             )
-            state.completed_steps.append("rendering")
+            _complete_step("rendering")
             if job.export_id:
-                state.export_id = job.export_id
-                state.export_url = f"/api/v1/exports/{job.export_id}/download?kind=video"
+                st = _AUTOPILOT_STATE[project_id]
+                st.export_id = job.export_id
+                st.export_url = f"/api/v1/exports/{job.export_id}/download?kind=video"
+            self._emit(
+                project_id,
+                progress_pct=94,
+                detail="Final MP4 render & QA checks passed.",
+                log_line=f"Final video rendered (export={job.export_id})",
+            )
 
             # 7. SEO Packaging
-            state.current_step = "metadata"
-            await meta_service.generate_metadata(
-                project_id, MetadataGenerateRequest(override_budget=payload.override_budget)
+            self._emit(
+                project_id,
+                step="metadata",
+                progress_pct=96,
+                detail="Packaging YouTube title, description, tags & thumbnail...",
+                log_line="Generating SEO metadata & thumbnail",
             )
+            if await self._meta_repo.get_metadata(project_id) is None:
+                await meta_service.generate_metadata(
+                    project_id, MetadataGenerateRequest(override_budget=payload.override_budget)
+                )
             await meta_service.update_metadata(
                 project_id, MetadataUpdateRequest(approval_status="approved")
             )
-            state.completed_steps.append("metadata")
+            _complete_step("metadata")
 
             await pipeline.transition_stage(
                 project_id,
                 PipelineStageTransitionRequest(stage="export", status="completed"),
             )
-            state.status = "completed"
-            state.current_step = "completed"
-            self._artifacts.append_log(
+            self._emit(
                 project_id,
-                f"[Autopilot] Autonomous production completed cleanly (export={state.export_id}).",
+                step="completed",
+                status="completed",
+                progress_pct=100,
+                detail="Video production complete and ready to download.",
+                log_line=f"Autonomous production completed cleanly (export={_AUTOPILOT_STATE[project_id].export_id}).",
             )
         except Exception as exc:
+            failed_step = _AUTOPILOT_STATE[project_id].current_step
             logger.exception(
-                "[Autopilot] Project %s failed at step %s", project_id, state.current_step
+                "[Autopilot] Project %s failed at step %s", project_id, failed_step
             )
-            state.status = "failed"
-            state.error_message = str(exc)
+            _AUTOPILOT_STATE[project_id].error_message = str(exc)
+            self._emit(
+                project_id,
+                status="failed",
+                detail=f"Failed at {failed_step.replace('_', ' ')}: {str(exc)[:180]}",
+                log_line=f"Failed at {failed_step}: {exc}",
+            )
             step_stage_map = {
                 "analyzing_youtube_trends": "research",
                 "research": "research",
@@ -457,7 +758,7 @@ class AutopilotService:
                 await pipeline.transition_stage(
                     project_id,
                     PipelineStageTransitionRequest(
-                        stage=step_stage_map.get(state.current_step, "research"),
+                        stage=step_stage_map.get(failed_step, "research"),
                         status="failed",
                         error_message=str(exc),
                     ),

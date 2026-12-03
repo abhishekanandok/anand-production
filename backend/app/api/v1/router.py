@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Annotated
 
 from fastapi import (
@@ -16,7 +18,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore
@@ -597,6 +599,76 @@ async def get_project_autopilot_status(
     service: AutopilotServiceDep,
 ) -> AutopilotStatusResponse:
     return service.get_status(project_id)
+
+
+@router.get(
+    "/projects/{project_id}/autopilot/stream",
+    tags=["pipeline", "autopilot"],
+)
+async def stream_project_autopilot_status(
+    project_id: str,
+    request: Request,
+    service: AutopilotServiceDep,
+) -> StreamingResponse:
+    async def _event_stream():
+        initial = service.get_status(project_id)
+        yield f"data: {json.dumps(initial.model_dump(mode='json'))}\n\n"
+        if initial.status in {"idle", "completed", "failed"}:
+            return
+        async with service.subscribe_updates(project_id) as queue:
+            while not await request.is_disconnected():
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"data: {json.dumps(item.model_dump(mode='json'))}\n\n"
+                if item.status in {"completed", "failed"}:
+                    return
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get(
+    "/autopilot/active",
+    response_model=list[AutopilotStatusResponse],
+    tags=["pipeline", "autopilot"],
+)
+async def list_active_autopilot_jobs(
+    service: AutopilotServiceDep,
+) -> list[AutopilotStatusResponse]:
+    return service.list_active_statuses()
+
+
+@router.get(
+    "/autopilot/stream",
+    tags=["pipeline", "autopilot"],
+)
+async def stream_all_autopilot_updates(
+    request: Request,
+    service: AutopilotServiceDep,
+) -> StreamingResponse:
+    async def _event_stream():
+        initial = [s.model_dump(mode="json") for s in service.list_active_statuses()]
+        yield f"event: snapshot\ndata: {json.dumps(initial)}\n\n"
+        async with service.subscribe_updates(None) as queue:
+            while not await request.is_disconnected():
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"event: update\ndata: {json.dumps(item.model_dump(mode='json'))}\n\n"
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # --- Phase 2: Research & Script Generation ---

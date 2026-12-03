@@ -29,9 +29,16 @@ class AutopilotStatusResponse(BaseModel):
     project_id: str
     status: str
     current_step: str
+    stage_label: str = "Ready"
+    detail: str = ""
+    progress_pct: int = Field(default=0, ge=0, le=100)
+    step_index: int = Field(default=0, ge=0)
+    total_steps: int = Field(default=8, ge=1)
     completed_steps: list[str] = Field(default_factory=list)
     trend_plan: AIYouTubeTrendPlan | None = None
     export_id: str | None = None
     export_url: str | None = None
     error_message: str | None = None
     warnings: list[str] = Field(default_factory=list)
+    recent_logs: list[str] = Field(default_factory=list)
+    updated_at: str | None = None
