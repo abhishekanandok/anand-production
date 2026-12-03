@@ -11,7 +11,6 @@ import {
   Layers,
   Mic,
   Moon,
-  Plus,
   Settings,
   Sun,
   Users,
@@ -41,7 +40,7 @@ function SidebarNavLinks() {
   const pathname = usePathname();
 
   return (
-    <nav className="flex-1 px-3 space-y-1">
+    <nav className="flex-1 px-3 py-4 space-y-1">
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const active =
@@ -125,29 +124,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
       {/* Floating Apple Glass Sidebar */}
       <aside className="relative z-10 w-64 shrink-0 p-3 hidden md:flex">
         <div className="glass-surface w-full flex flex-col overflow-hidden">
-          <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2">
-            <div>
-              <div className="font-bricolage text-base font-bold tracking-tight text-foreground">
-                AI Creator Studio
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Production Workspace
-              </div>
-            </div>
-            <span className="h-2.5 w-2.5 rounded-full bg-[#fe6e58] shadow-[0_0_10px_rgba(254,110,88,0.8)]" />
-          </div>
-
-          <div className="p-4">
-            <Link
-              href="/projects/new"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] px-4 py-2.5 text-sm font-semibold text-white transition shadow-[0_10px_26px_-6px_rgba(254,110,88,0.65)]"
-            >
-              <Plus className="h-4 w-4" />
-              New Project
-            </Link>
-          </div>
-
-          <Suspense fallback={<div className="flex-1 px-3" />}>
+          <Suspense fallback={<div className="flex-1 px-3 py-4" />}>
             <SidebarNavLinks />
           </Suspense>
 

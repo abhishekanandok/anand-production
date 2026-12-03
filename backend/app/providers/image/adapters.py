@@ -17,6 +17,11 @@ from openai import AsyncOpenAI
 
 from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
+from app.providers.gemini.debug_log import (
+    log_gemini_error,
+    log_gemini_request,
+    log_gemini_response,
+)
 
 SUPPORTED_ASPECT_RATIOS: dict[str, tuple[int, int]] = {
     "16:9": (1280, 720),
@@ -135,13 +140,22 @@ class GeminiImageAdapter:
                 code="UNSUPPORTED_ASPECT_RATIO",
                 status_code=422,
             )
+        op_name = "models.generate_images"
+        start_time = 0.0
         try:
             normalized = model.strip().lower()
             if "nano-banana" in normalized:
+                op_name = "interactions.create"
+                interaction_input = f"{prompt}\n\nAspect ratio: {aspect_ratio}."
+                start_time = log_gemini_request(
+                    operation=op_name,
+                    model=model,
+                    payload={"input": interaction_input, "aspect_ratio": aspect_ratio},
+                )
                 resp = await asyncio.wait_for(
                     self._client.aio.interactions.create(
                         model=model,
-                        input=f"{prompt}\n\nAspect ratio: {aspect_ratio}.",
+                        input=interaction_input,
                     ),
                     timeout=timeout_seconds,
                 )
@@ -158,14 +172,21 @@ class GeminiImageAdapter:
                 )
                 mime_type = str(getattr(out_img, "mime_type", "") or "image/jpeg")
             elif normalized.startswith("gemini-"):
+                op_name = "models.generate_content"
+                gen_config = types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                    image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
+                )
+                start_time = log_gemini_request(
+                    operation=op_name,
+                    model=model,
+                    payload={"contents": prompt, "config": gen_config},
+                )
                 resp = await asyncio.wait_for(
                     self._client.aio.models.generate_content(
                         model=model,
                         contents=prompt,
-                        config=types.GenerateContentConfig(
-                            response_modalities=["IMAGE"],
-                            image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
-                        ),
+                        config=gen_config,
                     ),
                     timeout=timeout_seconds,
                 )
@@ -192,14 +213,21 @@ class GeminiImageAdapter:
                 img_bytes = bytes(img_part.data)
                 mime_type = str(getattr(img_part, "mime_type", "") or "image/png")
             else:
+                op_name = "models.generate_images"
+                img_config = types.GenerateImagesConfig(
+                    number_of_images=1,
+                    aspect_ratio=aspect_ratio,
+                )
+                start_time = log_gemini_request(
+                    operation=op_name,
+                    model=model,
+                    payload={"prompt": prompt, "config": img_config},
+                )
                 resp = await asyncio.wait_for(
                     self._client.aio.models.generate_images(
                         model=model,
                         prompt=prompt,
-                        config=types.GenerateImagesConfig(
-                            number_of_images=1,
-                            aspect_ratio=aspect_ratio,
-                        ),
+                        config=img_config,
                     ),
                     timeout=timeout_seconds,
                 )
@@ -212,8 +240,15 @@ class GeminiImageAdapter:
                     )
                 img_bytes = generated[0].image.image_bytes
                 mime_type = "image/png"
+            log_gemini_response(
+                operation=op_name,
+                model=model,
+                start_time=start_time,
+                delivered={"mime_type": mime_type, "image_bytes": len(img_bytes)},
+            )
             ext = "jpg" if "jpeg" in mime_type else ("webp" if "webp" in mime_type else "png")
         except TimeoutError as exc:
+            log_gemini_error(operation=op_name, model=model, start_time=start_time, error=exc)
             raise ProviderExecutionError(
                 f"Gemini image generation timed out after {timeout_seconds}s.",
                 code="PROVIDER_TIMEOUT",
@@ -221,6 +256,7 @@ class GeminiImageAdapter:
                 retryable=True,
             ) from exc
         except genai_errors.APIError as exc:
+            log_gemini_error(operation=op_name, model=model, start_time=start_time, error=exc)
             code = getattr(exc, "code", 500) or 500
             if code in (401, 403):
                 raise ProviderConfigurationError(

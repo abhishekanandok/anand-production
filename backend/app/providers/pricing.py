@@ -2,6 +2,9 @@
 
 # Price per 1M tokens in USD: (input_per_million, output_per_million)
 MODEL_PRICING_USD_PER_M: dict[str, tuple[float, float]] = {
+    "gemini-4-carbon": (1.25, 10.00),
+    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),

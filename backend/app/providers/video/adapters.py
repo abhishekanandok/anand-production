@@ -14,6 +14,11 @@ from google.genai import types
 
 from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
+from app.providers.gemini.debug_log import (
+    log_gemini_error,
+    log_gemini_request,
+    log_gemini_response,
+)
 
 
 @dataclass
@@ -141,6 +146,15 @@ class GeminiVideoAdapter:
         if reference_image_bytes is not None:
             kwargs["image"] = types.Image(image_bytes=reference_image_bytes, mime_type="image/png")
 
+        start_time = log_gemini_request(
+            operation="models.generate_videos",
+            model=model,
+            payload={
+                "prompt": prompt,
+                "config": kwargs["config"],
+                "has_reference_image": reference_image_bytes is not None,
+            },
+        )
         try:
             operation = await asyncio.wait_for(
                 self._client.aio.models.generate_videos(**kwargs),
@@ -154,6 +168,12 @@ class GeminiVideoAdapter:
                 elapsed += 5
                 operation = await self._client.aio.operations.get(operation)
         except TimeoutError as exc:
+            log_gemini_error(
+                operation="models.generate_videos",
+                model=model,
+                start_time=start_time,
+                error=exc,
+            )
             raise ProviderExecutionError(
                 f"Video generation timed out after {timeout_seconds}s.",
                 code="PROVIDER_TIMEOUT",
@@ -162,6 +182,12 @@ class GeminiVideoAdapter:
                 recovery_hint="Retry or switch this scene to Blender 3D / image-with-motion.",
             ) from exc
         except genai_errors.APIError as exc:
+            log_gemini_error(
+                operation="models.generate_videos",
+                model=model,
+                start_time=start_time,
+                error=exc,
+            )
             code = getattr(exc, "code", 500) or 500
             if code == 402:
                 raise ProviderExecutionError(
@@ -195,6 +221,18 @@ class GeminiVideoAdapter:
         video_obj = gen_videos[0].video
         video_bytes = await self._client.aio.files.download(file=video_obj)
         w, h = (1280, 720) if aspect_ratio == "16:9" else (720, 1280)
+        log_gemini_response(
+            operation="models.generate_videos",
+            model=model,
+            start_time=start_time,
+            delivered={
+                "mime_type": "video/mp4",
+                "video_bytes": len(video_bytes),
+                "width": w,
+                "height": h,
+                "duration_seconds": float(clamped),
+            },
+        )
         return VideoGenerationResult(
             video_bytes=video_bytes,
             file_extension="mp4",

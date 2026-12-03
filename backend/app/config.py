@@ -38,10 +38,10 @@ class Settings(BaseSettings):
 
     # Task-specific providers & models
     text_provider: str = "gemini"
-    text_model: str = "gemini-2.5-flash"
+    text_model: str = "gemini-3.8-flash"
 
     research_provider: str = "gemini"
-    research_model: str = "gemini-2.5-flash"
+    research_model: str = "gemini-3.8-flash"
 
     structure_provider: str = "openai"
     structure_model: str = "gpt-4o-mini"

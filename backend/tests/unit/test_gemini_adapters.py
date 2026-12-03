@@ -184,3 +184,127 @@ async def test_gemini_voice_adapter_and_registry_tts() -> None:
     assert res.file_extension == "wav"
     assert res.audio_bytes.startswith(b"RIFF")
     assert abs(res.duration_seconds - 0.5) < 0.05
+
+
+async def test_gemini_adapter_search_uses_two_step_grounding_and_search_model() -> None:
+    from pydantic import BaseModel
+
+    from app.providers.gemini.adapter import GeminiAdapter
+
+    class _MiniResearch(BaseModel):
+        overview: str
+        sources: list[dict[str, str]]
+
+    adapter = GeminiAdapter("test-key")
+    calls: list[dict[str, Any]] = []
+
+    async def _fake_generate_content(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return SimpleNamespace(
+                text="Dr. Archibald patented tomato pills in 1834.",
+                candidates=[
+                    SimpleNamespace(
+                        grounding_metadata=SimpleNamespace(
+                            grounding_chunks=[
+                                SimpleNamespace(
+                                    web=SimpleNamespace(
+                                        uri="https://example.com/ketchup-history",
+                                        title="Ketchup History",
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ],
+                usage_metadata=SimpleNamespace(prompt_token_count=100, candidates_token_count=50),
+            )
+        return SimpleNamespace(
+            text=json.dumps(
+                {
+                    "overview": "Tomato ketchup was sold as pills in the 1830s.",
+                    "sources": [
+                        {
+                            "title": "Ketchup History",
+                            "url": "https://example.com/ketchup-history",
+                        }
+                    ],
+                }
+            ),
+            candidates=[],
+            usage_metadata=SimpleNamespace(prompt_token_count=200, candidates_token_count=80),
+        )
+
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_generate_content))
+    )
+
+    res = await adapter.generate_structured(
+        model="gemini-4-carbon",
+        system_prompt="Research fact checker.",
+        user_prompt="Research tomato ketchup medicine myth.",
+        response_schema=_MiniResearch,
+        enable_search=True,
+    )
+
+    assert len(calls) == 2
+    assert calls[0]["model"] == "gemini-3.8-flash"
+    assert calls[0]["config"].tools is not None
+    assert calls[0]["config"].response_mime_type is None
+
+    assert calls[1]["model"] == "gemini-3.8-flash"
+    assert calls[1]["config"].tools is None
+    assert calls[1]["config"].response_mime_type == "application/json"
+    assert "https://example.com/ketchup-history" in calls[1]["contents"]
+
+    assert res.model == "gemini-3.8-flash"
+    assert res.parsed_json["overview"].startswith("Tomato ketchup")
+    assert res.grounding_urls == [
+        {"url": "https://example.com/ketchup-history", "title": "Ketchup History"}
+    ]
+    assert res.input_units == 300
+    assert res.output_units == 130
+
+
+async def test_gemini_adapter_logs_request_and_delivered_payload_safely(caplog: Any) -> None:
+    import logging
+
+    from pydantic import BaseModel
+
+    from app.providers.gemini.adapter import GeminiAdapter
+    from app.providers.gemini.debug_log import sanitize_for_log
+
+    assert sanitize_for_log({"api_key": "secret-123", "raw": b"binarydata"}) == {
+        "api_key": "<redacted>",
+        "raw": "<bytes len=10>",
+    }
+
+    class _Mini(BaseModel):
+        answer: str
+
+    adapter = GeminiAdapter("test-key")
+
+    async def _fake_generate_content(**kwargs: Any) -> Any:
+        return SimpleNamespace(
+            text=json.dumps({"answer": "Verified tomato fact"}),
+            candidates=[],
+            usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=5),
+        )
+
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_generate_content))
+    )
+
+    with caplog.at_level(logging.INFO, logger="app.providers.gemini"):
+        res = await adapter.generate_structured(
+            model="gemini-3.8-flash",
+            system_prompt="Be concise.",
+            user_prompt="Tell me one ketchup fact.",
+            response_schema=_Mini,
+        )
+
+    assert res.parsed_json["answer"] == "Verified tomato fact"
+    assert "[Gemini >> REQUEST]" in caplog.text
+    assert "Tell me one ketchup fact." in caplog.text
+    assert "[Gemini << DELIVERED]" in caplog.text
+    assert "Verified tomato fact" in caplog.text

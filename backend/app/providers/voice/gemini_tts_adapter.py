@@ -12,6 +12,11 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
+from app.providers.gemini.debug_log import (
+    log_gemini_error,
+    log_gemini_request,
+    log_gemini_response,
+)
 from app.providers.voice.base import (
     VoiceProfileInfo,
     VoiceSettings,
@@ -189,6 +194,11 @@ class GeminiVoiceAdapter:
             ),
         )
 
+        start_time = log_gemini_request(
+            operation="models.generate_content (tts)",
+            model=chosen_model,
+            payload={"contents": text, "config": config},
+        )
         try:
             resp = await asyncio.wait_for(
                 self._client.aio.models.generate_content(
@@ -199,6 +209,12 @@ class GeminiVoiceAdapter:
                 timeout=timeout_seconds,
             )
         except TimeoutError as exc:
+            log_gemini_error(
+                operation="models.generate_content (tts)",
+                model=chosen_model,
+                start_time=start_time,
+                error=exc,
+            )
             raise ProviderExecutionError(
                 f"Gemini TTS timed out after {timeout_seconds}s.",
                 code="PROVIDER_TIMEOUT",
@@ -206,6 +222,12 @@ class GeminiVoiceAdapter:
                 retryable=True,
             ) from exc
         except genai_errors.APIError as exc:
+            log_gemini_error(
+                operation="models.generate_content (tts)",
+                model=chosen_model,
+                start_time=start_time,
+                error=exc,
+            )
             code = getattr(exc, "code", 500) or 500
             if code in (401, 403):
                 raise ProviderConfigurationError(
@@ -270,6 +292,17 @@ class GeminiVoiceAdapter:
             audio_bytes = raw_bytes
 
         est_duration = _wav_duration_seconds(audio_bytes, text)
+        log_gemini_response(
+            operation="models.generate_content (tts)",
+            model=chosen_model,
+            start_time=start_time,
+            delivered={
+                "mime_type": mime if "wav" in mime else "audio/wav",
+                "audio_bytes": len(audio_bytes),
+                "duration_seconds": est_duration,
+                "voice_id": resolved_voice,
+            },
+        )
         est_cost = round((len(text) / 1_000_000) * 10.0, 6)
         return VoiceSynthesisResult(
             audio_bytes=audio_bytes,

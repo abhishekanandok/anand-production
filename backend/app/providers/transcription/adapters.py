@@ -16,6 +16,11 @@ from openai import AsyncOpenAI
 
 from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
+from app.providers.gemini.debug_log import (
+    log_gemini_error,
+    log_gemini_request,
+    log_gemini_response,
+)
 
 
 @dataclass
@@ -290,17 +295,37 @@ class GeminiTranscriptionAdapter:
             f"Language hint: {language_hint or 'Hinglish'}. "
             + (f"Transcript hint: {text_hint[:300]}" if text_hint else "")
         )
+        chosen_model = model or "gemini-3.8-flash"
+        config = types.GenerateContentConfig(response_mime_type="application/json")
+        audio_bytes = audio_path.read_bytes()
+        audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime)
+        start_time = log_gemini_request(
+            operation="models.generate_content (transcription)",
+            model=chosen_model,
+            payload={"contents": [prompt, audio_part], "config": config},
+        )
         try:
-            audio_part = types.Part.from_bytes(data=audio_path.read_bytes(), mime_type=mime)
             resp = await asyncio.wait_for(
                 self._client.aio.models.generate_content(
-                    model=model or "gemini-2.5-flash",
+                    model=chosen_model,
                     contents=[prompt, audio_part],
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                    config=config,
                 ),
                 timeout=timeout_seconds,
             )
+            log_gemini_response(
+                operation="models.generate_content (transcription)",
+                model=chosen_model,
+                start_time=start_time,
+                delivered={"text": getattr(resp, "text", None)},
+            )
         except TimeoutError as exc:
+            log_gemini_error(
+                operation="models.generate_content (transcription)",
+                model=chosen_model,
+                start_time=start_time,
+                error=exc,
+            )
             raise ProviderExecutionError(
                 f"Gemini audio alignment timed out after {timeout_seconds}s.",
                 code="PROVIDER_TIMEOUT",
@@ -308,6 +333,12 @@ class GeminiTranscriptionAdapter:
                 retryable=True,
             ) from exc
         except genai_errors.APIError as exc:
+            log_gemini_error(
+                operation="models.generate_content (transcription)",
+                model=chosen_model,
+                start_time=start_time,
+                error=exc,
+            )
             code = getattr(exc, "code", 500) or 500
             if code in (401, 403):
                 raise ProviderConfigurationError(
@@ -358,7 +389,7 @@ class GeminiTranscriptionAdapter:
             segments=segments,
             words=words,
             provider=self.provider_name,
-            model=model or "gemini-2.5-flash",
+            model=chosen_model,
             estimated_cost_usd=0.001,
         )
 
