@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Award,
@@ -18,18 +18,18 @@ export function QualityEvaluationCard({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const items = await studioApi.listProjectQualityEvaluations(projectId);
-      setEvals(items);
-    } catch {
-      // ignore if none exist yet
-    }
-  }, [projectId]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    studioApi
+      .listProjectQualityEvaluations(projectId)
+      .then((items) => {
+        if (active) setEvals(items);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   const latest = evals[0] ?? null;
 

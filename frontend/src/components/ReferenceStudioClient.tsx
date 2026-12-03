@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Clapperboard,
@@ -61,48 +61,56 @@ export function ReferenceStudioClient() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [colsRes, refsRes, skillsRes] = await Promise.all([
-        studioApi.listReferenceCollections(),
-        studioApi.listReferences(
-          selectedCollection ? { collection_id: selectedCollection } : undefined
-        ),
-        studioApi.listSkills({
-          status: skillStatusFilter || undefined,
-          q: skillQuery || undefined,
-        }),
-      ]);
-      setCollections(colsRes);
-      setReferences(refsRes.items);
-      setSkills(skillsRes);
-      if (refsRes.items.length > 0 && !selectedRef) {
-        setSelectedRef(refsRes.items[0]);
-      }
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load Reference Learning Studio."
-      );
-    }
-  }, [selectedCollection, skillStatusFilter, skillQuery, selectedRef]);
-
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    let active = true;
+    Promise.all([
+      studioApi.listReferenceCollections(),
+      studioApi.listReferences(
+        selectedCollection ? { collection_id: selectedCollection } : undefined
+      ),
+      studioApi.listSkills({
+        status: skillStatusFilter || undefined,
+        q: skillQuery || undefined,
+      }),
+    ])
+      .then(([colsRes, refsRes, skillsRes]) => {
+        if (!active) return;
+        setCollections(colsRes);
+        setReferences(refsRes.items);
+        setSkills(skillsRes);
+        setSelectedRef((cur) => cur ?? refsRes.items[0] ?? null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Failed to load Reference Learning Studio."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCollection, skillStatusFilter, skillQuery]);
 
   // Load scenes whenever selected reference changes
   useEffect(() => {
-    if (!selectedRef) {
-      setScenes([]);
-      return;
-    }
+    if (!selectedRef) return;
+    let active = true;
     studioApi
       .listReferenceScenes(selectedRef.id)
-      .then((res) => setScenes(res.items))
-      .catch(() => setScenes([]));
+      .then((res) => {
+        if (active) setScenes(res.items);
+      })
+      .catch(() => {
+        if (active) setScenes([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedRef]);
+
+  const visibleScenes = selectedRef ? scenes : [];
 
   // SSE subscription while active reference is processing or analyzing
   useEffect(() => {
@@ -546,16 +554,16 @@ export function ReferenceStudioClient() {
       </div>
 
       {/* Scene-by-Scene Breakdown & Keyframe Gallery */}
-      {selectedRef && scenes.length > 0 ? (
+      {selectedRef && visibleScenes.length > 0 ? (
         <section className="glass-surface p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bricolage text-lg font-bold text-foreground flex items-center gap-2">
               <Film className="h-4 w-4 text-primary" />
-              Scene Breakdown &amp; Keyframe Gallery ({scenes.length} Scenes)
+              Scene Breakdown &amp; Keyframe Gallery ({visibleScenes.length} Scenes)
             </h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {scenes.map((sc) => {
+            {visibleScenes.map((sc) => {
               const obs = (sc.analysis ?? {}) as Record<string, unknown>;
               const palette = Array.isArray(obs.color_palette)
                 ? (obs.color_palette as string[])
