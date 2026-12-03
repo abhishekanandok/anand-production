@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Cpu,
@@ -11,7 +12,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   Video,
 } from "lucide-react";
@@ -32,13 +32,13 @@ function statusPillClass(status: string): string {
     case "completed":
       return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35";
     case "running":
-      return "bg-primary/15 text-primary border-primary/40";
+      return "bg-[#fe6e58]/15 text-[#fe6e58] border-[#fe6e58]/40";
     case "failed":
       return "bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35";
     case "waiting_for_approval":
       return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35";
     default:
-      return "bg-white/60 dark:bg-white/10 text-muted-foreground border-black/10 dark:border-white/15";
+      return "bg-muted text-muted-foreground border-border";
   }
 }
 
@@ -185,30 +185,26 @@ export function DashboardClient() {
       {/* Apple Glass Hero Header */}
       <header className="glass-surface p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary mb-3">
-            <Sparkles className="h-3.5 w-3.5" />
-            Gemini Autonomous Pipeline
-          </div>
           <h1 className="font-bricolage text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
             Production Studio
           </h1>
           <p className="text-sm text-muted-foreground mt-1.5 max-w-xl">
-            Orchestrate cinematic documentaries, 3D visuals, and short-form stories with
-            live background worker tracking.
+            Manage reference skills, direct multi-engine scenes, and monitor autonomous
+            background workers in real time.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => void loadData()}
-            className="inline-flex items-center gap-2 rounded-full border border-white/60 dark:border-white/15 bg-white/70 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 px-4 py-2.5 text-sm font-medium text-foreground transition backdrop-blur-xl"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 hover:border-[#fe6e58]/60 px-4 py-2.5 text-sm font-medium text-foreground transition backdrop-blur-xl"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
           <Link
             href="/projects/new"
-            className="inline-flex items-center gap-2 rounded-full bg-primary hover:opacity-95 px-5 py-2.5 text-sm font-semibold text-primary-foreground transition shadow-[0_10px_28px_-6px_hsl(var(--primary)/0.65)]"
+            className="inline-flex items-center gap-2 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] px-5 py-2.5 text-sm font-semibold text-white transition shadow-[0_10px_28px_-6px_rgba(254,110,88,0.65)]"
           >
             <Plus className="h-4 w-4" />
             Create Project
@@ -222,7 +218,7 @@ export function DashboardClient() {
           className="glass-surface border-rose-500/45 bg-rose-500/10 p-4 flex items-start justify-between gap-4"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
             <div>
               <div className="text-sm font-medium text-rose-600 dark:text-rose-200">
                 {error.message}
@@ -260,7 +256,7 @@ export function DashboardClient() {
                 : "Stored in Cloud MongoDB"}
             </div>
           </div>
-          <div className="h-12 w-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+          <div className="h-12 w-12 rounded-2xl bg-[#fe6e58]/14 border border-[#fe6e58]/30 flex items-center justify-center text-[#fe6e58] shrink-0">
             <Video className="h-5 w-5" />
           </div>
         </div>
@@ -275,14 +271,14 @@ export function DashboardClient() {
                 {costs ? formatUsd(costs.current_month_actual_usd) : "$0.00"}
               </div>
             </div>
-            <div className="h-12 w-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0">
+            <div className="h-12 w-12 rounded-2xl bg-[#fe6e58]/14 border border-[#fe6e58]/30 flex items-center justify-center text-[#fe6e58] shrink-0">
               <DollarSign className="h-5 w-5" />
             </div>
           </div>
           <div className="space-y-1">
             <div className="h-1.5 w-full rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-[#fe6e58] transition-all"
                 style={{ width: `${budgetPct}%` }}
               />
             </div>
@@ -302,12 +298,12 @@ export function DashboardClient() {
             </div>
             <Link
               href="/settings"
-              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:opacity-80"
+              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#fe6e58] hover:opacity-80"
             >
               Inspect providers &amp; tools <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
-          <div className="h-12 w-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-500 shrink-0">
+          <div className="h-12 w-12 rounded-2xl bg-[#fe6e58]/14 border border-[#fe6e58]/30 flex items-center justify-center text-[#fe6e58] shrink-0">
             <Cpu className="h-5 w-5" />
           </div>
         </div>
@@ -316,12 +312,10 @@ export function DashboardClient() {
       {/* Live Auto Mode Background Worker Spotlight */}
       {activeWorkers.length > 0 ? (
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bricolage text-sm font-semibold uppercase tracking-wider text-primary flex items-center gap-2">
-              <Sparkles className="h-4 w-4" />
-              Live Auto Mode Worker
-            </h2>
-          </div>
+          <h2 className="font-bricolage text-sm font-semibold uppercase tracking-wider text-[#fe6e58] flex items-center gap-2">
+            <Activity className="h-4 w-4" />
+            Live Auto Mode Worker
+          </h2>
           <div className="space-y-3">
             {activeWorkers.map((w) => {
               const proj = projects.find((p) => p.id === w.project_id);
@@ -355,10 +349,10 @@ export function DashboardClient() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search projects..."
-                  className="rounded-full border border-white/60 dark:border-white/10 bg-white/65 dark:bg-white/5 pl-8 pr-3.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 backdrop-blur-xl"
+                  className="rounded-full border border-border bg-card/80 pl-8 pr-3.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#fe6e58]/50 backdrop-blur-xl"
                 />
               </div>
-              <div className="inline-flex rounded-full border border-white/60 dark:border-white/10 bg-white/60 dark:bg-white/5 p-0.5 backdrop-blur-xl text-xs">
+              <div className="inline-flex rounded-full border border-border bg-card/75 p-0.5 backdrop-blur-xl text-xs">
                 {(
                   [
                     ["all", "All"],
@@ -373,7 +367,7 @@ export function DashboardClient() {
                     onClick={() => setFilterMode(id)}
                     className={`rounded-full px-3 py-1 transition font-medium ${
                       filterMode === id
-                        ? "bg-primary text-primary-foreground shadow-sm"
+                        ? "bg-[#fe6e58] text-white shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -388,15 +382,12 @@ export function DashboardClient() {
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {[1, 2].map((n) => (
-              <div
-                key={n}
-                className="h-48 glass-surface animate-pulse"
-              />
+              <div key={n} className="h-48 glass-surface animate-pulse" />
             ))}
           </div>
         ) : projects.length === 0 ? (
           <div className="glass-surface border-dashed p-12 text-center">
-            <div className="h-14 w-14 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary mx-auto">
+            <div className="h-14 w-14 rounded-2xl bg-[#fe6e58]/14 border border-[#fe6e58]/30 flex items-center justify-center text-[#fe6e58] mx-auto">
               <Video className="h-7 w-7" />
             </div>
             <h3 className="mt-4 font-bricolage text-lg font-semibold text-foreground">
@@ -408,7 +399,7 @@ export function DashboardClient() {
             </p>
             <Link
               href="/projects/new"
-              className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary hover:opacity-95 px-5 py-2.5 text-sm font-semibold text-primary-foreground transition shadow-[0_10px_28px_-6px_hsl(var(--primary)/0.65)]"
+              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] px-5 py-2.5 text-sm font-semibold text-white transition shadow-[0_10px_28px_-6px_rgba(254,110,88,0.65)]"
             >
               <Plus className="h-4 w-4" />
               Create First Project
@@ -425,7 +416,7 @@ export function DashboardClient() {
               return (
                 <article
                   key={project.id}
-                  className="glass-surface hover:border-primary/40 p-5 flex flex-col justify-between transition duration-200 hover:-translate-y-0.5"
+                  className="glass-surface hover:border-[#fe6e58]/50 p-5 flex flex-col justify-between transition duration-200 hover:-translate-y-0.5"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -447,38 +438,37 @@ export function DashboardClient() {
                     </div>
 
                     <div className="mt-4 flex flex-wrap gap-2 text-xs text-foreground/90">
-                      <span className="rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-2.5 py-1">
+                      <span className="rounded-full bg-muted/70 border border-border px-2.5 py-1">
                         {project.category}
                       </span>
-                      <span className="rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-2.5 py-1">
+                      <span className="rounded-full bg-muted/70 border border-border px-2.5 py-1">
                         {project.language}
                       </span>
-                      <span className="rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-2.5 py-1">
+                      <span className="rounded-full bg-muted/70 border border-border px-2.5 py-1">
                         {formatDuration(project.target_duration_seconds)}
                       </span>
-                      <span className="rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/10 px-2.5 py-1">
+                      <span className="rounded-full bg-muted/70 border border-border px-2.5 py-1">
                         {project.output_format}
                       </span>
                       {project.autonomous_mode ? (
-                        <span className="rounded-full bg-primary/15 border border-primary/35 text-primary px-2.5 py-1 font-medium inline-flex items-center gap-1">
-                          <Sparkles className="h-3 w-3" />
+                        <span className="rounded-full bg-[#fe6e58]/14 border border-[#fe6e58]/35 text-[#fe6e58] px-2.5 py-1 font-medium">
                           Auto Mode
                         </span>
                       ) : null}
                     </div>
 
                     {worker ? (
-                      <div className="mt-3.5 glass-subtle px-3.5 py-2.5 text-[11px] space-y-1.5 border-primary/25">
+                      <div className="mt-3.5 glass-subtle px-3.5 py-2.5 text-[11px] space-y-1.5 border-[#fe6e58]/30">
                         <div className="flex items-center justify-between font-semibold text-foreground">
                           <span>
                             {worker.stage_label ||
                               worker.current_step.replaceAll("_", " ")}
                           </span>
-                          <span className="text-primary">{worker.progress_pct ?? 0}%</span>
+                          <span className="text-[#fe6e58]">{worker.progress_pct ?? 0}%</span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-primary to-amber-400 transition-all duration-300"
+                            className="h-full rounded-full bg-[#fe6e58] transition-all duration-300"
                             style={{ width: `${worker.progress_pct ?? 0}%` }}
                           />
                         </div>
@@ -491,7 +481,7 @@ export function DashboardClient() {
                     ) : null}
                   </div>
 
-                  <div className="mt-5 pt-4 border-t border-black/5 dark:border-white/10 flex items-center justify-between gap-3 text-xs">
+                  <div className="mt-5 pt-4 border-t border-border flex items-center justify-between gap-3 text-xs">
                     <div className="text-muted-foreground space-x-3">
                       <span>
                         Stage:{" "}
@@ -520,13 +510,13 @@ export function DashboardClient() {
                         aria-label={`Delete ${project.title}`}
                         disabled={deletingId === project.id}
                         onClick={() => void handleDelete(project.id, project.title)}
-                        className="rounded-full border border-white/60 dark:border-white/10 hover:border-rose-500/50 hover:text-rose-400 p-2 text-muted-foreground transition disabled:opacity-50"
+                        className="rounded-full border border-border hover:border-rose-500/50 hover:text-rose-500 p-2 text-muted-foreground transition disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                       <Link
                         href={`/projects/${project.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-white/75 dark:bg-white/10 hover:bg-primary hover:text-primary-foreground border border-white/60 dark:border-white/15 px-3.5 py-1.5 text-xs font-semibold text-foreground transition"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-card hover:bg-[#fe6e58] hover:text-white border border-border px-3.5 py-1.5 text-xs font-semibold text-foreground transition"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                         Open

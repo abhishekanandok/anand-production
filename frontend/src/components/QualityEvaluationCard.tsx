@@ -6,8 +6,8 @@ import {
   Award,
   CheckCircle2,
   Loader2,
+  Play,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import { ApiClientError, studioApi } from "@/lib/api";
 import type { QualityEvaluation } from "@/types/studio";
@@ -98,7 +98,7 @@ export function QualityEvaluationCard({ projectId }: { projectId: string }) {
           {busy === "evaluate" ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Sparkles className="h-3.5 w-3.5" />
+            <Play className="h-3.5 w-3.5" />
           )}
           Run Quality Evaluation
         </button>

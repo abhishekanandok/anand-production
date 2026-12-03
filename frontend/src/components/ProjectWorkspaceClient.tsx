@@ -11,8 +11,8 @@ import {
   DollarSign,
   Folder,
   Pencil,
+  Play,
   Save,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
@@ -212,12 +212,12 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
             All Projects
           </Link>
           <div className="flex flex-wrap items-center gap-2 mt-2">
-            <h1 className="text-2xl font-bold text-white">{project.title}</h1>
-            <span className="rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium capitalize text-indigo-300">
+            <h1 className="font-bricolage text-2xl font-bold text-foreground">{project.title}</h1>
+            <span className="rounded-full border border-[#fe6e58]/40 bg-[#fe6e58]/12 px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#fe6e58]">
               {(project.production_mode || "documentary").replaceAll("_", " ")}
             </span>
           </div>
-          <p className="text-sm text-slate-400 mt-0.5">Topic: {project.topic}</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Topic: {project.topic}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -225,9 +225,9 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
             type="button"
             disabled={autopilotStarting || autopilot?.status === "running"}
             onClick={() => void handleRunAutopilot()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium text-white transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] disabled:opacity-50 px-4 py-1.5 text-xs font-semibold text-white transition shadow-sm"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Play className="h-3.5 w-3.5" />
             {autopilot?.status === "running"
               ? `Auto Mode: ${autopilot.stage_label || autopilot.current_step.replaceAll("_", " ")} (${autopilot.progress_pct ?? 0}%)`
               : "Auto-Produce Trending Video"}
@@ -235,7 +235,7 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           <button
             type="button"
             onClick={() => setEditing((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card hover:border-[#fe6e58]/50 px-3.5 py-1.5 text-xs font-medium text-foreground transition"
           >
             <Pencil className="h-3.5 w-3.5" />
             {editing ? "Cancel Edit" : "Edit Details"}

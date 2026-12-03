@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
-  Clapperboard,
+  Eye,
   Film,
   GitCompare,
   History,
@@ -14,7 +14,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Sparkles,
   Trash2,
   Upload,
   XCircle,
@@ -295,12 +294,8 @@ export function ReferenceStudioClient() {
       {/* Header */}
       <header className="glass-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary mb-2">
-            <Clapperboard className="h-3.5 w-3.5" />
-            Reference Video Learning Studio
-          </div>
           <h1 className="font-bricolage text-3xl font-bold text-foreground">
-            Learn &amp; Extract Creative Skills
+            Reference Learning Studio
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Ingest reference films, dissect scenes &amp; camera rhythms with vision AI, and
@@ -460,7 +455,7 @@ export function ReferenceStudioClient() {
                   {busyAction === "analyze" ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Eye className="h-3.5 w-3.5" />
                   )}
                   Analyze Scenes (AI Vision)
                 </button>

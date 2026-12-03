@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle2, Loader2, Sparkles, XCircle } from "lucide-react";
+import { Activity, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { resolveBackendUrl } from "@/lib/api";
 import type { AutopilotStatusResponse } from "@/types/studio";
 
@@ -118,7 +118,7 @@ export function AutoModeStageTracker({
             ) : autopilot.status === "failed" ? (
               <XCircle className="h-4 w-4" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <Activity className="h-4 w-4" />
             )}
           </div>
           <div className="min-w-0">
@@ -135,7 +135,7 @@ export function AutoModeStageTracker({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="rounded-full bg-white/70 dark:bg-white/10 border border-white/60 dark:border-white/15 px-3 py-1 text-[11px] font-semibold text-primary">
+          <span className="rounded-full bg-card border border-border px-3 py-1 text-[11px] font-semibold text-[#fe6e58]">
             {pct}%
           </span>
           {projectHref ? (

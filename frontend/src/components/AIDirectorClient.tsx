@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Loader2,
   Rocket,
-  Sparkles,
   Wand2,
 } from "lucide-react";
 import { ApiClientError, studioApi } from "@/lib/api";
@@ -88,12 +87,8 @@ export function AIDirectorClient() {
   return (
     <div className="space-y-8 animate-fade-in-up">
       <header className="glass-surface p-6">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-medium text-primary mb-2">
-          <Wand2 className="h-3.5 w-3.5" />
-          Autonomous AI Director
-        </div>
         <h1 className="font-bricolage text-3xl font-bold text-foreground">
-          Direct Original Videos Using Learned Skills
+          Autonomous AI Director
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Combine multiple learned creative skills, generate an original creative direction
@@ -230,7 +225,7 @@ export function AIDirectorClient() {
             {busy === "plan" ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <Wand2 className="h-4 w-4" />
             )}
             Generate Creative Direction &amp; Plan
           </button>
