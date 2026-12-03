@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,9 +12,16 @@ import {
   Folder,
   Pencil,
   Save,
+  Sparkles,
   Trash2,
 } from "lucide-react";
-import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api";
+import {
+  ApiClientError,
+  formatDuration,
+  formatUsd,
+  resolveBackendUrl,
+  studioApi,
+} from "@/lib/api";
 import { AudioDialoguePanel } from "@/components/AudioDialoguePanel";
 import { CharactersPanel } from "@/components/CharactersPanel";
 import { MemesPanel } from "@/components/MemesPanel";
@@ -26,7 +33,7 @@ import { ScriptPanel } from "@/components/ScriptPanel";
 import { ShortsPanel } from "@/components/ShortsPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
 import { VisualAssetsPanel } from "@/components/VisualAssetsPanel";
-import type { ProjectDetail } from "@/types/studio";
+import type { AutopilotStatusResponse, ProjectDetail } from "@/types/studio";
 
 const WORKSPACE_TABS = [
   { id: "overview", label: "Overview", phase: "Phase 1" },
@@ -56,17 +63,43 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
   const [editTitle, setEditTitle] = useState("");
   const [editVisualStyle, setEditVisualStyle] = useState("");
   const [saving, setSaving] = useState(false);
+  const [autopilot, setAutopilot] = useState<AutopilotStatusResponse | null>(null);
+  const [autopilotStarting, setAutopilotStarting] = useState(false);
+  const autoTriggeredRef = useRef(false);
 
   useEffect(() => {
     let active = true;
-    studioApi
-      .getProject(projectId)
-      .then((data) => {
+    const autoParam =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("autopilot") === "1";
+
+    Promise.all([
+      studioApi.getProject(projectId),
+      studioApi.getProjectAutopilotStatus(projectId).catch(() => null),
+    ])
+      .then(([data, apStatus]) => {
         if (!active) return;
         setProject(data);
         setEditTitle(data.title);
         setEditVisualStyle(data.visual_style);
+        if (apStatus) setAutopilot(apStatus);
         setError(null);
+        if (
+          (autoParam ||
+            (data.autonomous_mode &&
+              data.status === "draft" &&
+              data.current_stage === "research")) &&
+          !autoTriggeredRef.current &&
+          (!apStatus || apStatus.status === "idle")
+        ) {
+          autoTriggeredRef.current = true;
+          studioApi
+            .startProjectAutopilot(projectId, { youtube_trend_strategy: true })
+            .then((started) => {
+              if (active) setAutopilot(started);
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -79,6 +112,40 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
       active = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    if (autopilot?.status !== "running") return;
+    const timer = setInterval(() => {
+      studioApi
+        .getProjectAutopilotStatus(projectId)
+        .then((next) => {
+          setAutopilot(next);
+          if (next.status !== "running") {
+            studioApi.getProject(projectId).then(setProject).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [autopilot?.status, projectId]);
+
+  const handleRunAutopilot = async () => {
+    if (!project) return;
+    setAutopilotStarting(true);
+    setError(null);
+    try {
+      const res = await studioApi.startProjectAutopilot(project.id, {
+        youtube_trend_strategy: true,
+      });
+      setAutopilot(res);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to start Autopilot."
+      );
+    } finally {
+      setAutopilotStarting(false);
+    }
+  };
 
   const handleSaveEdit = async () => {
     if (!project) return;
@@ -157,7 +224,18 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           <p className="text-sm text-slate-400 mt-0.5">Topic: {project.topic}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={autopilotStarting || autopilot?.status === "running"}
+            onClick={() => void handleRunAutopilot()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium text-white transition"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {autopilot?.status === "running"
+              ? `Autopilot: ${autopilot.current_step.replaceAll("_", " ")}...`
+              : "Auto-Produce Trending Video"}
+          </button>
           <button
             type="button"
             onClick={() => setEditing((v) => !v)}
@@ -180,6 +258,40 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
       {error ? (
         <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
           {error}
+        </div>
+      ) : null}
+
+      {autopilot && autopilot.status !== "idle" ? (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-semibold text-white flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-indigo-400" />
+              YouTube-Trending Autonomous Pipeline ({autopilot.status}) · Step:{" "}
+              {autopilot.current_step.replaceAll("_", " ")}
+            </div>
+            {autopilot.export_url ? (
+              <a
+                href={resolveBackendUrl(autopilot.export_url)}
+                className="rounded-md bg-emerald-600 hover:bg-emerald-500 px-3 py-1 font-medium text-white"
+              >
+                Download Final MP4
+              </a>
+            ) : null}
+          </div>
+          {autopilot.trend_plan ? (
+            <div className="text-slate-300">
+              Trend Hook: {autopilot.trend_plan.viral_hook_angle} · Visual Mix:{" "}
+              {autopilot.trend_plan.visual_direction}
+            </div>
+          ) : null}
+          {autopilot.completed_steps.length > 0 ? (
+            <div className="text-[11px] text-slate-400">
+              Completed: {autopilot.completed_steps.join(" → ")}
+            </div>
+          ) : null}
+          {autopilot.error_message ? (
+            <div className="text-rose-300 font-medium">{autopilot.error_message}</div>
+          ) : null}
         </div>
       ) : null}
 

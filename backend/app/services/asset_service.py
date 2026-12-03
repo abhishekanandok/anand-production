@@ -351,12 +351,13 @@ class AssetService:
     ) -> AssetDetailResponse:
         scene = await self._sb_repo.get_scene(scene_id)
         project_id = scene["project_id"]
-        await self._project_repo.get_project(project_id)
+        project = await self._project_repo.get_project(project_id)
 
         # Approval gate for expensive AI video generation
         if (
             self._settings.require_approval_before_expensive_generation
             and not payload.confirm_expensive
+            and not project.get("autonomous_mode")
         ):
             sb_pair = await self._sb_repo.get_latest_storyboard(project_id)
             sb_approved = sb_pair is not None and sb_pair[0].get("status") == "approved"

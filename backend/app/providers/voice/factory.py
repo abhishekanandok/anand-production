@@ -6,6 +6,7 @@ from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError
 from app.providers.voice.base import VoiceProviderAdapter
 from app.providers.voice.elevenlabs_adapter import ElevenLabsVoiceAdapter
+from app.providers.voice.gemini_tts_adapter import GeminiVoiceAdapter
 from app.providers.voice.mock_voice_adapter import MockVoiceAdapter
 from app.providers.voice.other_adapters import GoogleTTSAdapter, OpenAITTSAdapter
 
@@ -15,6 +16,8 @@ def build_voice_adapter(settings: Settings, provider: str) -> VoiceProviderAdapt
     normalized = (provider or "").strip().lower()
     if normalized == "mock":
         return MockVoiceAdapter()
+    if normalized == "gemini":
+        return GeminiVoiceAdapter(settings.get_provider_api_key("gemini") or "")
     if normalized == "elevenlabs":
         return ElevenLabsVoiceAdapter(settings.get_provider_api_key("elevenlabs") or "")
     if normalized in {"openai_tts", "openai"}:
@@ -24,5 +27,5 @@ def build_voice_adapter(settings: Settings, provider: str) -> VoiceProviderAdapt
     raise ProviderConfigurationError(
         f"Voice provider '{provider}' is not supported.",
         code="UNSUPPORTED_VOICE_PROVIDER",
-        recovery_hint="Use elevenlabs, openai_tts, google_tts, or mock (tests).",
+        recovery_hint="Use gemini, elevenlabs, openai_tts, google_tts, or mock (tests).",
     )

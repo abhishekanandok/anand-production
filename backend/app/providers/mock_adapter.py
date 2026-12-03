@@ -295,6 +295,14 @@ class MockTextAdapter:
                 ],
                 "custom_tsx_body": None,
             }
+        elif "AIYouTubeTrendPlan" in schema_name:
+            payload = {
+                "viral_hook_angle": "Open with a 5-second visual mystery hook & rapid motion contrast.",
+                "pacing_tempo": "Fast 4s dynamic visual cuts with curiosity escalation every 12s",
+                "visual_direction": "Hybrid Remotion HUD + 3D cinematic lighting + Ken Burns camera push",
+                "music_vibe": "Modern emotional synth pulse with ducked multi-speaker dialogue",
+                "scene_mix_guidance": "Use Remotion motion graphics for UI/data beats and cinema AI/3D for hero shots.",
+            }
         else:
             is_devanagari = "devanagari" in user_prompt.lower()
             hook_text = (

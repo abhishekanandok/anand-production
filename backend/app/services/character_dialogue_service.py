@@ -65,10 +65,19 @@ def _audio_url(project_id: str, audio_file_path: str | None) -> str | None:
 
 
 _DEFAULT_VOICE_MODELS: dict[str, str] = {
+    "gemini": "gemini-3.8-flash-tts",
     "elevenlabs": "eleven_multilingual_v2",
     "openai_tts": "tts-1",
     "google_tts": "wavenet",
     "mock": "mock-voice-v1",
+}
+
+_STARTER_VOICE_IDS: dict[str, tuple[str, str, str]] = {
+    "mock": ("mock_narrator_male", "mock_scientist_female", "mock_scientist_male"),
+    "gemini": ("Fenrir", "Aoede", "Puck"),
+    "openai_tts": ("onyx", "nova", "echo"),
+    "google_tts": ("hi-IN-Wavenet-B", "hi-IN-Wavenet-A", "hi-IN-Wavenet-B"),
+    "elevenlabs": ("JBFqnCBsd6RMkjVDRZzb", "EXAVITQu4vr4xnSDxMaL", "pNInz6obpgDQGcFmaJgB"),
 }
 
 
@@ -250,8 +259,10 @@ class CharacterDialogueService:
                 recovery_hint="Create at least one character or enable auto_create_default_cast.",
             )
 
-        default_provider = self._settings.voice_provider or "mock"
-        is_mock = default_provider == "mock"
+        default_provider = (self._settings.voice_provider or "mock").strip().lower()
+        narrator_voice, female_voice, male_voice = _STARTER_VOICE_IDS.get(
+            default_provider, _STARTER_VOICE_IDS["gemini"]
+        )
         starter_cast = [
             CharacterCreate(
                 speaker_key="narrator",
@@ -261,7 +272,7 @@ class CharacterDialogueService:
                 gender_presentation=GenderPresentation.MALE,
                 language=project["language"],
                 voice_provider=default_provider,
-                voice_id="mock_narrator_male" if is_mock else "JBFqnCBsd6RMkjVDRZzb",
+                voice_id=narrator_voice,
                 is_reusable=False,
             ),
             CharacterCreate(
@@ -272,7 +283,7 @@ class CharacterDialogueService:
                 gender_presentation=GenderPresentation.FEMALE,
                 language=project["language"],
                 voice_provider=default_provider,
-                voice_id="mock_scientist_female" if is_mock else "EXAVITQu4vr4xnSDxMaL",
+                voice_id=female_voice,
                 is_reusable=False,
             ),
             CharacterCreate(
@@ -283,7 +294,7 @@ class CharacterDialogueService:
                 gender_presentation=GenderPresentation.MALE,
                 language=project["language"],
                 voice_provider=default_provider,
-                voice_id="mock_scientist_male" if is_mock else "pNInz6obpgDQGcFmaJgB",
+                voice_id=male_voice,
                 is_reusable=False,
             ),
         ]

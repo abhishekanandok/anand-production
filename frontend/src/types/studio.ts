@@ -94,6 +94,7 @@ export interface ProjectSummary {
   output_format: OutputFormat;
   humor_level: string;
   meme_usage_enabled: boolean;
+  autonomous_mode?: boolean;
   target_audience?: string;
   tone?: string;
   max_budget_usd?: number | null;
@@ -174,10 +175,32 @@ export interface ProjectCreatePayload {
   output_format: OutputFormat;
   humor_level: string;
   meme_usage_enabled: boolean;
+  autonomous_mode?: boolean;
   target_audience?: string;
   tone?: string;
+  additional_instructions?: string;
   max_budget_usd?: number | null;
   idempotency_key?: string;
+}
+
+export interface AutopilotTrendPlan {
+  viral_hook_angle: string;
+  pacing_tempo: string;
+  visual_direction: string;
+  music_vibe: string;
+  scene_mix_guidance: string;
+}
+
+export interface AutopilotStatusResponse {
+  project_id: string;
+  status: string;
+  current_step: string;
+  completed_steps: string[];
+  trend_plan: AutopilotTrendPlan | null;
+  export_id: string | null;
+  export_url: string | null;
+  error_message: string | null;
+  warnings: string[];
 }
 
 export interface ProjectUpdatePayload {

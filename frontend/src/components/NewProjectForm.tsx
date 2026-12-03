@@ -37,6 +37,8 @@ export function NewProjectForm() {
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("YouTube 16:9");
   const [humorLevel, setHumorLevel] = useState("Moderate");
   const [memeUsageEnabled, setMemeUsageEnabled] = useState(true);
+  const [autonomousMode, setAutonomousMode] = useState(true);
+  const [additionalInstructions, setAdditionalInstructions] = useState("");
   const [targetAudience, setTargetAudience] = useState(
     "General Indian & global YouTube audience"
   );
@@ -78,8 +80,10 @@ export function NewProjectForm() {
         output_format: outputFormat,
         humor_level: humorLevel,
         meme_usage_enabled: memeUsageEnabled,
+        autonomous_mode: autonomousMode,
         target_audience: targetAudience.trim() || undefined,
         tone: tone.trim() || undefined,
+        additional_instructions: additionalInstructions.trim() || undefined,
         max_budget_usd:
           parsedBudget !== undefined && Number.isFinite(parsedBudget) ? parsedBudget : undefined,
       });
@@ -127,15 +131,33 @@ export function NewProjectForm() {
         <div className="space-y-4">
           <div>
             <label htmlFor="topic" className="block text-sm font-medium text-slate-200">
-              Topic <span className="text-rose-400">*</span>
+              Topic or Paste Full Prompt <span className="text-rose-400">*</span>
             </label>
             <input
               id="topic"
               type="text"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder='e.g. "The Mystery of Black Holes"'
+              placeholder='e.g. "The Mystery of Black Holes" or paste your full film brief'
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="additionalInstructions"
+              className="block text-sm font-medium text-slate-200"
+            >
+              Master Creative Prompt / Full Script &amp; Brand Brief{" "}
+              <span className="text-xs text-slate-500">(optional, up to 30,000 chars)</span>
+            </label>
+            <textarea
+              id="additionalInstructions"
+              rows={4}
+              value={additionalInstructions}
+              onChange={(e) => setAdditionalInstructions(e.target.value)}
+              placeholder="Paste scene-by-scene storyboard, brand colors, character voices, sound design, or strict guidelines here..."
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
@@ -389,6 +411,27 @@ export function NewProjectForm() {
           </div>
         </div>
 
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4 flex items-start justify-between gap-4">
+          <label className="flex items-start gap-3 text-xs text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autonomousMode}
+              onChange={(e) => setAutonomousMode(e.target.checked)}
+              className="mt-0.5 rounded border-slate-600 bg-slate-900 text-indigo-500"
+            />
+            <span>
+              <span className="block font-semibold text-white">
+                YouTube-Trending Autonomous Autopilot (Recommended)
+              </span>
+              <span className="text-slate-400">
+                No manual stage-by-stage approvals. AI automatically picks trending hooks,
+                pacing, motion graphics/3D/Ken Burns visuals, subtitles, transitions, and
+                renders your finished video end-to-end.
+              </span>
+            </span>
+          </label>
+        </div>
+
         <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-800">
           <Link
             href="/"
@@ -402,7 +445,11 @@ export function NewProjectForm() {
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 px-5 py-2 text-sm font-medium text-white transition"
           >
             <Sparkles className="h-4 w-4" />
-            {submitting ? "Creating..." : "Create Project"}
+            {submitting
+              ? "Creating..."
+              : autonomousMode
+                ? "Create Project (Auto-Produce)"
+                : "Create Project"}
           </button>
         </div>
       </form>

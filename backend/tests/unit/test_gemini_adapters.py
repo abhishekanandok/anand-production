@@ -74,6 +74,35 @@ async def test_gemini_image_adapter_uses_generate_content_for_gemini_models() ->
     assert res.image_bytes.startswith(b"\x89PNG")
 
 
+async def test_gemini_image_adapter_uses_interactions_for_nano_banana() -> None:
+    import base64
+
+    adapter = GeminiImageAdapter("test-key")
+    payload = base64.b64encode(b"\xff\xd8\xff\xe0fakejpeg").decode("ascii")
+
+    async def _fake_interactions_create(**kwargs: Any) -> Any:
+        assert kwargs["model"] == "gemini-nano-banana-2.1"
+        assert "16:9" in kwargs["input"]
+        return SimpleNamespace(
+            output_image=SimpleNamespace(mime_type="image/jpeg", data=payload)
+        )
+
+    adapter._client = SimpleNamespace(  # type: ignore[assignment]
+        aio=SimpleNamespace(
+            interactions=SimpleNamespace(create=_fake_interactions_create)
+        )
+    )
+    res = await adapter.generate_image(
+        prompt="Swaasta healthcare ecosystem",
+        aspect_ratio="16:9",
+        model="gemini-nano-banana-2.1",
+    )
+    assert res.provider == "gemini"
+    assert res.mime_type == "image/jpeg"
+    assert res.file_extension == "jpg"
+    assert res.image_bytes.startswith(b"\xff\xd8\xff")
+
+
 async def test_gemini_transcription_adapter_extracts_word_timings(tmp_path: Path) -> None:
     audio_file = tmp_path / "clip.mp3"
     audio_file.write_bytes(b"ID3mock")

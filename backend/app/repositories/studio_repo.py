@@ -79,6 +79,7 @@ class ProjectRepository:
                 "output_format": payload.output_format.value,
                 "humor_level": payload.humor_level,
                 "meme_usage_enabled": payload.meme_usage_enabled,
+                "autonomous_mode": payload.autonomous_mode,
                 "target_audience": payload.target_audience,
                 "tone": payload.tone,
                 "reference_urls": list(payload.reference_urls),

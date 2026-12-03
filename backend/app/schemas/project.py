@@ -1,8 +1,10 @@
 """Project request and response schemas."""
 
+import re
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import (
     ContentStyle,
@@ -14,6 +16,17 @@ from app.schemas.common import (
     ProjectCategory,
     ProjectLanguage,
 )
+
+
+def _extract_short_topic(raw_text: str, max_len: int = 240) -> str:
+    """Derive a clean topic headline from a long multi-line creative brief."""
+    for line in raw_text.splitlines():
+        cleaned = re.sub(r"^[#>*`\-\s\"']+", "", line).strip().strip("\"'")
+        if len(cleaned) >= 2:
+            if len(cleaned) <= max_len:
+                return cleaned
+            return cleaned[: max_len - 3].rstrip() + "..."
+    return raw_text.strip()[:max_len]
 
 
 class ProjectCreate(BaseModel):
@@ -35,15 +48,36 @@ class ProjectCreate(BaseModel):
     output_format: OutputFormat = OutputFormat.YOUTUBE_16_9
     humor_level: str = Field(default="Moderate", max_length=50)
     meme_usage_enabled: bool = True
+    autonomous_mode: bool = False
     target_audience: str = Field(
         default="General Indian & global YouTube audience",
         max_length=200,
     )
     tone: str = Field(default="Engaging & informative", max_length=100)
     reference_urls: list[str] = Field(default_factory=list, max_length=20)
-    additional_instructions: str = Field(default="", max_length=2000)
+    additional_instructions: str = Field(default="", max_length=30000)
     max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
     idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _promote_long_prompt_to_instructions(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw_topic = data.get("topic")
+        if isinstance(raw_topic, str) and len(raw_topic.strip()) > 500:
+            copied = dict(data)
+            full_prompt = raw_topic.strip()
+            short_topic = _extract_short_topic(full_prompt, max_len=240)
+            copied["topic"] = short_topic
+            if not copied.get("title"):
+                copied["title"] = short_topic[:180]
+            existing_extra = str(copied.get("additional_instructions") or "").strip()
+            copied["additional_instructions"] = (
+                f"{full_prompt}\n\n{existing_extra}".strip() if existing_extra else full_prompt
+            )
+            return copied
+        return data
 
     @field_validator("topic", "visual_style", mode="before")
     @classmethod
@@ -76,10 +110,11 @@ class ProjectUpdate(BaseModel):
     output_format: OutputFormat | None = None
     humor_level: str | None = Field(default=None, max_length=50)
     meme_usage_enabled: bool | None = None
+    autonomous_mode: bool | None = None
     target_audience: str | None = Field(default=None, max_length=200)
     tone: str | None = Field(default=None, max_length=100)
     reference_urls: list[str] | None = None
-    additional_instructions: str | None = Field(default=None, max_length=2000)
+    additional_instructions: str | None = Field(default=None, max_length=30000)
     max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
 
     @field_validator("topic", "title", "visual_style", mode="before")
@@ -156,6 +191,7 @@ class ProjectSummary(BaseModel):
     output_format: OutputFormat
     humor_level: str
     meme_usage_enabled: bool
+    autonomous_mode: bool = False
     target_audience: str = "General Indian & global YouTube audience"
     tone: str = "Engaging & informative"
     reference_urls: list[str] = Field(default_factory=list)

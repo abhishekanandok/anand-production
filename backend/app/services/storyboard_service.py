@@ -184,9 +184,12 @@ class StoryboardService:
             default_section_id = dialogues[0]["section_id"]
             script_id_ref = "audio_to_video"
         chars_text = "\n".join(f"- {k}: {v}" for k, v in char_ref_by_key.items()) or "Narrator only"
+        proj_extra = (project.get("additional_instructions") or "").strip()
+        req_extra = (payload.additional_instructions or "").strip()
+        combined_extra = "\n".join(x for x in (proj_extra, req_extra) if x)
         extra = (
-            f"\nExtra instructions: {payload.additional_instructions}"
-            if payload.additional_instructions
+            f"\nMaster Creative Brief / Extra Instructions:\n{combined_extra}"
+            if combined_extra
             else ""
         )
 
@@ -220,6 +223,7 @@ class StoryboardService:
         parsed = result.parsed_json or {}
         raw_scenes = parsed.get("scenes") or []
 
+        auto_approve = bool(project.get("autonomous_mode"))
         scenes_payload: list[dict[str, Any]] = []
         for item in raw_scenes:
             sec_id = item.get("section_id") or default_section_id
@@ -234,15 +238,15 @@ class StoryboardService:
                     "dialogue_ids": d_ids,
                     "character_reference": item.get("character_reference") or auto_ref,
                     "aspect_ratio": aspect,
-                    "approval_status": "pending",
+                    "approval_status": "approved" if auto_approve else "pending",
                     "feedback_notes": [],
                 }
             )
 
         sb_fields = {
             "script_id": script_id_ref,
-            "status": "draft",
-            "approved_at": None,
+            "status": "approved" if auto_approve else "draft",
+            "approved_at": utc_now() if auto_approve else None,
             "provider": result.provider,
             "model": result.model,
             "fallback_used": result.fallback_used,

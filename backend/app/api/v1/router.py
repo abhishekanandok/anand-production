@@ -43,6 +43,7 @@ from app.schemas.asset import (
     GenerateVisualRequest,
     LipSyncRequest,
 )
+from app.schemas.autopilot import AutopilotRequest, AutopilotStatusResponse
 from app.schemas.blender_3d import (
     CharacterReferenceRequest,
     Render3DSceneRequest,
@@ -139,6 +140,7 @@ from app.schemas.storyboard import (
     StoryboardResponse,
 )
 from app.services.asset_service import AssetService
+from app.services.autopilot_service import AutopilotService
 from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.meme_service import MemeService
@@ -423,9 +425,44 @@ def get_pipeline_service(db: DbDep, storage: StorageDep) -> PipelineService:
     )
 
 
+def get_autopilot_service(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    registry: RegistryDep,
+) -> AutopilotService:
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return AutopilotService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        rs_repo=ResearchScriptRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        sb_repo=StoryboardRepository(db),
+        asset_repo=AssetRepository(db),
+        render_repo=RenderRepository(db),
+        meta_repo=MetadataRepository(db),
+        executor=executor,
+        artifacts=ProjectArtifactStore(storage),
+        image_adapter_factory=getattr(request.app.state, "image_adapter_factory", None),
+        video_adapter_factory=getattr(request.app.state, "video_adapter_factory", None),
+        voice_adapter_factory=getattr(request.app.state, "voice_adapter_factory", None),
+        transcription_adapter_factory=getattr(
+            request.app.state, "transcription_adapter_factory", None
+        ),
+        ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
+        blender_runner=getattr(request.app.state, "blender_runner", None),
+        remotion_runner=getattr(request.app.state, "remotion_runner", None),
+    )
+
+
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 CostServiceDep = Annotated[CostService, Depends(get_cost_service)]
 PipelineServiceDep = Annotated[PipelineService, Depends(get_pipeline_service)]
+AutopilotServiceDep = Annotated[AutopilotService, Depends(get_autopilot_service)]
 ResearchScriptServiceDep = Annotated[ResearchScriptService, Depends(get_research_script_service)]
 CharacterDialogueServiceDep = Annotated[
     CharacterDialogueService, Depends(get_character_dialogue_service)
@@ -532,6 +569,34 @@ async def get_global_costs(service: CostServiceDep) -> GlobalCostSummary:
 )
 async def get_project_costs(project_id: str, service: CostServiceDep) -> ProjectCostSummary:
     return await service.get_project_costs(project_id)
+
+
+# --- Autonomous YouTube-Trending Autopilot ---
+
+
+@router.post(
+    "/projects/{project_id}/autopilot",
+    response_model=AutopilotStatusResponse,
+    tags=["pipeline", "autopilot"],
+)
+async def start_project_autopilot(
+    project_id: str,
+    service: AutopilotServiceDep,
+    payload: AutopilotRequest | None = None,
+) -> AutopilotStatusResponse:
+    return await service.start_autopilot(project_id, payload or AutopilotRequest())
+
+
+@router.get(
+    "/projects/{project_id}/autopilot",
+    response_model=AutopilotStatusResponse,
+    tags=["pipeline", "autopilot"],
+)
+async def get_project_autopilot_status(
+    project_id: str,
+    service: AutopilotServiceDep,
+) -> AutopilotStatusResponse:
+    return service.get_status(project_id)
 
 
 # --- Phase 2: Research & Script Generation ---

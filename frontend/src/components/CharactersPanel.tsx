@@ -50,7 +50,7 @@ export function CharactersPanel({
   const [name, setName] = useState("");
   const [role, setRole] = useState("Narrator");
   const [gender, setGender] = useState<GenderPresentation>("male");
-  const [voiceProvider, setVoiceProvider] = useState("elevenlabs");
+  const [voiceProvider, setVoiceProvider] = useState("gemini");
   const [voiceId, setVoiceId] = useState("");
   const [consistencyNotes, setConsistencyNotes] = useState("");
 
@@ -68,7 +68,7 @@ export function CharactersPanel({
     Promise.all([
       loadChars,
       studioApi.listReusableCharacters(),
-      studioApi.listVoices("elevenlabs"),
+      studioApi.listVoices("gemini"),
     ])
       .then(([charRes, libRes, voiceRes]) => {
         if (!active) return;
@@ -280,6 +280,7 @@ export function CharactersPanel({
             onChange={(e) => void handleProviderChange(e.target.value)}
             className="rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white"
           >
+            <option value="gemini">Google Gemini TTS</option>
             <option value="elevenlabs">ElevenLabs</option>
             <option value="openai_tts">OpenAI TTS</option>
             <option value="google_tts">Google Cloud TTS</option>

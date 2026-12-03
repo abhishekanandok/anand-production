@@ -369,7 +369,9 @@ class ResearchScriptService:
     ) -> ScriptDocumentResponse:
         project = await self._project_repo.get_project(project_id)
         research_pair = await self._rs_repo.get_latest_research(project_id)
-        if research_pair is None or research_pair[0].get("status") != "approved":
+        if research_pair is None or (
+            research_pair[0].get("status") != "approved" and not project.get("autonomous_mode")
+        ):
             raise WorkflowPreconditionError(
                 "Research must be reviewed and approved before generating a script.",
                 code="RESEARCH_NOT_APPROVED",

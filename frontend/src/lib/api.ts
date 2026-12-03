@@ -4,6 +4,7 @@ import type {
   ArtifactInfo,
   AssetDetail,
   AuditLogItem,
+  AutopilotStatusResponse,
   BatchAudioGenerationResponse,
   CharacterCreatePayload,
   CharacterItem,
@@ -761,6 +762,23 @@ export const studioApi = {
     request<ArtifactContent>(
       `/projects/${projectId}/artifacts/${encodeURIComponent(artifactName).replaceAll("%2F", "/")}`
     ),
+
+  startProjectAutopilot: (
+    projectId: string,
+    payload: {
+      youtube_trend_strategy?: boolean;
+      preview_only?: boolean;
+      override_budget?: boolean;
+      run_synchronously?: boolean;
+    } = {}
+  ) =>
+    request<AutopilotStatusResponse>(`/projects/${projectId}/autopilot`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getProjectAutopilotStatus: (projectId: string) =>
+    request<AutopilotStatusResponse>(`/projects/${projectId}/autopilot`),
 };
 
 export function formatDuration(seconds: number): string {

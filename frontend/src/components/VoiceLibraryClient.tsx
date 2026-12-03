@@ -6,7 +6,7 @@ import { ApiClientError, studioApi } from "@/lib/api";
 import type { VoiceProfile } from "@/types/studio";
 
 export function VoiceLibraryClient() {
-  const [provider, setProvider] = useState("elevenlabs");
+  const [provider, setProvider] = useState("gemini");
   const [languageFilter, setLanguageFilter] = useState("");
   const [voices, setVoices] = useState<VoiceProfile[]>([]);
   const [apiKeyOk, setApiKeyOk] = useState(false);
@@ -68,6 +68,7 @@ export function VoiceLibraryClient() {
           onChange={(e) => setProvider(e.target.value)}
           className="rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white"
         >
+          <option value="gemini">Google Gemini TTS</option>
           <option value="elevenlabs">ElevenLabs</option>
           <option value="openai_tts">OpenAI TTS</option>
           <option value="google_tts">Google Cloud TTS</option>

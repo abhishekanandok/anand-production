@@ -149,7 +149,7 @@ class RenderService:
         unapproved = [
             s["title"] for s in scenes if s.get("approval_status", "pending") != "approved"
         ]
-        if unapproved:
+        if unapproved and not project.get("autonomous_mode"):
             raise WorkflowPreconditionError(
                 f"Storyboard approval is required before rendering. Pending scenes: {', '.join(unapproved[:3])}.",
                 code="STORYBOARD_NOT_APPROVED",

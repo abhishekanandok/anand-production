@@ -136,7 +136,28 @@ class GeminiImageAdapter:
                 status_code=422,
             )
         try:
-            if model.strip().lower().startswith("gemini-"):
+            normalized = model.strip().lower()
+            if "nano-banana" in normalized:
+                resp = await asyncio.wait_for(
+                    self._client.aio.interactions.create(
+                        model=model,
+                        input=f"{prompt}\n\nAspect ratio: {aspect_ratio}.",
+                    ),
+                    timeout=timeout_seconds,
+                )
+                out_img = getattr(resp, "output_image", None)
+                raw_data = getattr(out_img, "data", None) if out_img else None
+                if not raw_data:
+                    raise ProviderExecutionError(
+                        "Gemini returned no image bytes.",
+                        code="EMPTY_IMAGE_RESPONSE",
+                        status_code=502,
+                    )
+                img_bytes = (
+                    base64.b64decode(raw_data) if isinstance(raw_data, str) else bytes(raw_data)
+                )
+                mime_type = str(getattr(out_img, "mime_type", "") or "image/jpeg")
+            elif normalized.startswith("gemini-"):
                 resp = await asyncio.wait_for(
                     self._client.aio.models.generate_content(
                         model=model,
@@ -170,7 +191,6 @@ class GeminiImageAdapter:
                     )
                 img_bytes = bytes(img_part.data)
                 mime_type = str(getattr(img_part, "mime_type", "") or "image/png")
-                ext = "jpg" if "jpeg" in mime_type else ("webp" if "webp" in mime_type else "png")
             else:
                 resp = await asyncio.wait_for(
                     self._client.aio.models.generate_images(
@@ -192,7 +212,7 @@ class GeminiImageAdapter:
                     )
                 img_bytes = generated[0].image.image_bytes
                 mime_type = "image/png"
-                ext = "png"
+            ext = "jpg" if "jpeg" in mime_type else ("webp" if "webp" in mime_type else "png")
         except TimeoutError as exc:
             raise ProviderExecutionError(
                 f"Gemini image generation timed out after {timeout_seconds}s.",
