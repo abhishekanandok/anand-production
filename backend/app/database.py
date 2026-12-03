@@ -180,6 +180,40 @@ class MongoDatabase:
             await db["audit_logs"].create_index(
                 [("project_id", ASCENDING), ("created_at", DESCENDING)]
             )
+
+            # Reference Video Learning Studio & AI Director collections
+            await db["reference_collections"].create_index([("id", ASCENDING)], unique=True)
+            await db["reference_collections"].create_index([("name", ASCENDING)])
+
+            await db["reference_videos"].create_index([("id", ASCENDING)], unique=True)
+            await db["reference_videos"].create_index(
+                [("collection_id", ASCENDING), ("created_at", DESCENDING)]
+            )
+
+            await db["reference_scenes"].create_index([("id", ASCENDING)], unique=True)
+            await db["reference_scenes"].create_index(
+                [("reference_id", ASCENDING), ("scene_index", ASCENDING)]
+            )
+
+            await db["creative_skills"].create_index([("id", ASCENDING)], unique=True)
+            await db["creative_skills"].create_index(
+                [("validation_status", ASCENDING), ("updated_at", DESCENDING)]
+            )
+
+            await db["creative_skill_versions"].create_index([("id", ASCENDING)], unique=True)
+            await db["creative_skill_versions"].create_index(
+                [("skill_id", ASCENDING), ("version_number", DESCENDING)]
+            )
+
+            await db["director_plans"].create_index([("id", ASCENDING)], unique=True)
+            await db["director_plans"].create_index(
+                [("project_id", ASCENDING), ("created_at", DESCENDING)]
+            )
+
+            await db["quality_evaluations"].create_index([("id", ASCENDING)], unique=True)
+            await db["quality_evaluations"].create_index(
+                [("project_id", ASCENDING), ("created_at", DESCENDING)]
+            )
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to initialize MongoDB indexes.",

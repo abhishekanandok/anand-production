@@ -24,6 +24,8 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
                 AICapability.TEXT_GENERATION,
                 AICapability.RESEARCH,
                 AICapability.STRUCTURED_OUTPUT,
+                AICapability.VISION_ANALYSIS,
+                AICapability.VIDEO_UNDERSTANDING,
                 AICapability.IMAGE_GENERATION,
                 AICapability.VIDEO_GENERATION,
                 AICapability.SPEECH_GENERATION,
@@ -55,6 +57,7 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
                 AICapability.TEXT_GENERATION,
                 AICapability.RESEARCH,
                 AICapability.STRUCTURED_OUTPUT,
+                AICapability.VISION_ANALYSIS,
                 AICapability.IMAGE_GENERATION,
                 AICapability.SPEECH_GENERATION,
                 AICapability.SPEECH_TRANSCRIPTION,
@@ -265,6 +268,15 @@ class ProviderRegistry:
             "configured",
             f"{spec.display_name} ({model}) is configured for {required_cap.value}.",
         )
+
+    def supports_capability(
+        self, provider: str, model: str, capability: AICapability
+    ) -> tuple[bool, str]:
+        """Validate explicitly whether provider + model supports the required capability."""
+        _key_ok, is_valid, _code, msg = self._validate_provider_and_model(
+            provider, model, capability
+        )
+        return is_valid, msg
 
     def evaluate_task(self, task_type: TaskType) -> TaskProviderStatus:
         selection = self.get_task_selection(task_type)

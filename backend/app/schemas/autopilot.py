@@ -23,6 +23,8 @@ class AutopilotRequest(BaseModel):
     preview_only: bool = False
     override_budget: bool = False
     run_synchronously: bool = False
+    director_plan_id: str | None = None
+    run_quality_evaluation: bool = True
 
 
 class AutopilotStatusResponse(BaseModel):
@@ -36,6 +38,9 @@ class AutopilotStatusResponse(BaseModel):
     total_steps: int = Field(default=8, ge=1)
     completed_steps: list[str] = Field(default_factory=list)
     trend_plan: AIYouTubeTrendPlan | None = None
+    director_plan_id: str | None = None
+    quality_evaluation_id: str | None = None
+    quality_score: float | None = None
     export_id: str | None = None
     export_url: str | None = None
     error_message: str | None = None

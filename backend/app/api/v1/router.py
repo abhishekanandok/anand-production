@@ -1796,3 +1796,10 @@ async def record_project_feedback(
     service: PipelineServiceDep,
 ) -> dict:
     return await service.add_feedback(project_id, payload)
+
+
+from app.api.v1.director_router import director_router  # noqa: E402
+from app.api.v1.reference_router import reference_router  # noqa: E402
+
+router.include_router(reference_router)
+router.include_router(director_router)

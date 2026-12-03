@@ -16,12 +16,15 @@ from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import SubprocessBlenderRunner
 from app.providers.executor import ProviderExecutor
 from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
+from app.providers.registry import ProviderRegistry
 from app.providers.remotion.runner import SubprocessRemotionRunner
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
+from app.repositories.director_repo import DirectorRepository
 from app.repositories.metadata_repo import MetadataRepository
 from app.repositories.render_repo import RenderRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
+from app.repositories.skill_repo import SkillRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.asset import AnimateImageRequest, GenerateVisualRequest
@@ -33,8 +36,10 @@ from app.schemas.autopilot import (
 from app.schemas.blender_3d import Render3DSceneRequest
 from app.schemas.character_dialogue import DialoguesFromScriptRequest, VoiceAlignRequest
 from app.schemas.common import ProductionMode, TaskType
+from app.schemas.director import QualityEvaluateRequest
 from app.schemas.metadata import MetadataGenerateRequest, MetadataUpdateRequest
 from app.schemas.pipeline import PipelineStageTransitionRequest
+from app.schemas.project import ProjectUpdate
 from app.schemas.remotion import RemotionRenderRequest
 from app.schemas.render import RenderQualityPreset, RenderRequest
 from app.schemas.research import ResearchGenerateRequest
@@ -46,6 +51,7 @@ from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.metadata_service import MetadataService
 from app.services.pipeline_service import PipelineService
 from app.services.project_service import CostService
+from app.services.quality_evaluation_service import QualityEvaluationService
 from app.services.remotion_service import RemotionService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
@@ -122,6 +128,9 @@ class AutopilotService:
         ffmpeg_engine: Any = None,
         blender_runner: Any = None,
         remotion_runner: Any = None,
+        director_repo: DirectorRepository | None = None,
+        skill_repo: SkillRepository | None = None,
+        registry: ProviderRegistry | None = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
@@ -142,6 +151,9 @@ class AutopilotService:
         self._ffmpeg_engine = ffmpeg_engine
         self._blender_runner = blender_runner
         self._remotion_runner = remotion_runner
+        self._director_repo = director_repo or DirectorRepository(project_repo._db)
+        self._skill_repo = skill_repo or SkillRepository(project_repo._db)
+        self._registry = registry or ProviderRegistry(settings)
 
     def _status_file_path(self, project_id: str):
         return self._storage.resolve_within_root(
@@ -262,7 +274,7 @@ class AutopilotService:
     ) -> AutopilotStatusResponse:
         project = await self._project_repo.get_project(project_id)
         if not project.get("autonomous_mode"):
-            await self._project_repo.update_project(project_id, {"autonomous_mode": True})
+            await self._project_repo.update_project(project_id, ProjectUpdate(autonomous_mode=True))
 
         existing_task = _AUTOPILOT_TASKS.get(project_id)
         if existing_task and not existing_task.done():
@@ -435,15 +447,31 @@ class AutopilotService:
         try:
             project = await self._project_repo.get_project(project_id)
             mode = str(project.get("production_mode") or ProductionMode.DOCUMENTARY.value)
+            dir_plan = (
+                await self._director_repo.get_plan(payload.director_plan_id)
+                if payload.director_plan_id
+                else await self._director_repo.get_latest_plan_for_project(project_id)
+            )
+            if dir_plan and dir_plan.get("status") == "approved":
+                _AUTOPILOT_STATE[project_id].director_plan_id = dir_plan["id"]
 
             def _complete_step(step_name: str) -> None:
                 st = _AUTOPILOT_STATE[project_id]
                 if step_name not in st.completed_steps:
                     st.completed_steps.append(step_name)
 
-            # 1. Autonomous YouTube Trend Strategy
+            # 1. Autonomous YouTube Trend Strategy (or Director Plan strategy)
             trend_extra = ""
-            if payload.youtube_trend_strategy:
+            if dir_plan and dir_plan.get("status") == "approved":
+                trend_extra = str(dir_plan.get("creative_direction") or "")
+                _complete_step("youtube_trend_strategy")
+                self._emit(
+                    project_id,
+                    progress_pct=14,
+                    detail=f"Using approved AI Director plan ({len(dir_plan.get('selected_skills') or [])} skills).",
+                    log_line=f"Using Director Plan {dir_plan['id'][:8]}",
+                )
+            elif payload.youtube_trend_strategy:
                 self._emit(
                     project_id,
                     step="analyzing_youtube_trends",
@@ -722,6 +750,44 @@ class AutopilotService:
             )
             _complete_step("metadata")
 
+            # 8. Post-Render Quality Evaluation (Phase 8)
+            if payload.run_quality_evaluation:
+                self._emit(
+                    project_id,
+                    step="metadata",
+                    progress_pct=98,
+                    detail="Running post-render Quality Evaluation & blank-frame checks...",
+                    log_line="Evaluating rendered MP4 against creative direction",
+                )
+                try:
+                    qe_service = QualityEvaluationService(
+                        settings=self._settings,
+                        storage=self._storage,
+                        project_repo=self._project_repo,
+                        sb_repo=self._sb_repo,
+                        asset_repo=self._asset_repo,
+                        render_repo=self._render_repo,
+                        director_repo=self._director_repo,
+                        skill_repo=self._skill_repo,
+                        executor=self._executor,
+                        registry=self._registry,
+                        ffmpeg_engine=self._ffmpeg_engine,
+                    )
+                    ev = await qe_service.evaluate_project(
+                        project_id,
+                        QualityEvaluateRequest(
+                            director_plan_id=_AUTOPILOT_STATE[project_id].director_plan_id,
+                            override_budget=payload.override_budget,
+                        ),
+                    )
+                    st = _AUTOPILOT_STATE[project_id]
+                    st.quality_evaluation_id = ev.id
+                    st.quality_score = ev.overall_score
+                except Exception as eval_exc:
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        f"Quality evaluation skipped: {eval_exc}"
+                    )
+
             await pipeline.transition_stage(
                 project_id,
                 PipelineStageTransitionRequest(stage="export", status="completed"),
@@ -767,3 +833,89 @@ class AutopilotService:
                 )
             except Exception:
                 self._artifacts.append_log(project_id, f"[Autopilot] Failed: {exc}")
+
+    async def regenerate_scenes_and_rerender(
+        self, project_id: str, scene_indices: list[int], override_budget: bool
+    ) -> None:
+        """Bounded regeneration for specific flagged scenes followed by MP4 recomposition."""
+        asset_service = AssetService(
+            settings=self._settings,
+            storage=self._storage,
+            project_repo=self._project_repo,
+            rs_repo=self._rs_repo,
+            sb_repo=self._sb_repo,
+            asset_repo=self._asset_repo,
+            cost_service=self._cost_service,
+            image_adapter_factory=self._image_factory,
+            video_adapter_factory=self._video_factory,
+            ffmpeg_engine=self._ffmpeg_engine,
+            cd_repo=self._cd_repo,
+        )
+        remotion_runner = self._remotion_runner or SubprocessRemotionRunner(self._settings)
+        remotion_service = RemotionService(
+            settings=self._settings,
+            storage=self._storage,
+            project_repo=self._project_repo,
+            rs_repo=self._rs_repo,
+            sb_repo=self._sb_repo,
+            cd_repo=self._cd_repo,
+            asset_repo=self._asset_repo,
+            executor=self._executor,
+            artifacts=self._artifacts,
+            remotion_runner=remotion_runner,
+        )
+        blender_runner = self._blender_runner or SubprocessBlenderRunner(self._settings)
+        blender_service = Blender3DService(
+            settings=self._settings,
+            storage=self._storage,
+            project_repo=self._project_repo,
+            rs_repo=self._rs_repo,
+            sb_repo=self._sb_repo,
+            cd_repo=self._cd_repo,
+            asset_repo=self._asset_repo,
+            blender_runner=blender_runner,
+            image_adapter_factory=self._image_factory,
+            artifacts=self._artifacts,
+        )
+        render_service = RenderService(
+            settings=self._settings,
+            storage=self._storage,
+            project_repo=self._project_repo,
+            rs_repo=self._rs_repo,
+            sb_repo=self._sb_repo,
+            cd_repo=self._cd_repo,
+            asset_repo=self._asset_repo,
+            render_repo=self._render_repo,
+            ffmpeg_engine=self._ffmpeg_engine,
+        )
+        scenes = await self._sb_repo.list_scenes(project_id)
+        if not scenes:
+            return
+        has_remotion = remotion_runner.find_executable() is not None
+        has_blender = blender_runner.find_executable() is not None
+        target_set = set(scene_indices)
+        for idx, sc in enumerate(scenes, start=1):
+            if idx not in target_set:
+                continue
+            vtype = str(sc.get("visual_type") or "ai_image")
+            if vtype in _REMOTION_VISUAL_TYPES and has_remotion:
+                await remotion_service.generate_scene_remotion(
+                    sc["id"], RemotionRenderRequest(preview_only=False, force_refresh=True)
+                )
+            elif vtype == "blender_3d" and has_blender:
+                await blender_service.render_scene_3d(sc["id"], Render3DSceneRequest(force_refresh=True))
+            else:
+                await asset_service.generate_scene_visual(
+                    sc["id"],
+                    GenerateVisualRequest(override_budget=override_budget, force_regenerate=True),
+                )
+        await render_service.start_render(
+            project_id,
+            RenderRequest(
+                quality=RenderQualityPreset.HIGH,
+                enable_transitions=True,
+                duck_background_music=True,
+                normalize_audio=True,
+                run_synchronously=True,
+            ),
+        )

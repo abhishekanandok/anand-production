@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel
@@ -13,6 +14,8 @@ class AICapability(StrEnum):
     TEXT_GENERATION = "text_generation"
     RESEARCH = "research"
     STRUCTURED_OUTPUT = "structured_output"
+    VISION_ANALYSIS = "vision_analysis"
+    VIDEO_UNDERSTANDING = "video_understanding"
     IMAGE_GENERATION = "image_generation"
     VIDEO_GENERATION = "video_generation"
     SPEECH_GENERATION = "speech_generation"
@@ -75,6 +78,24 @@ class TextCapabilityAdapter(Protocol):
         user_prompt: str,
         response_schema: type[BaseModel],
         enable_search: bool = False,
+        timeout_seconds: int = 120,
+    ) -> ProviderCallResult: ...
+
+
+class MultimodalCapabilityAdapter(Protocol):
+    """Interface for image/video multimodal structured analysis."""
+
+    provider_name: str
+
+    async def analyze_multimodal_structured(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_schema: type[BaseModel],
+        image_paths: list[Path] | None = None,
+        video_path: Path | None = None,
         timeout_seconds: int = 120,
     ) -> ProviderCallResult: ...
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -12,6 +13,8 @@ from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
 from app.providers.base import (
     TASK_REQUIRED_CAPABILITY,
+    AICapability,
+    MultimodalCapabilityAdapter,
     ProviderCallResult,
     TextCapabilityAdapter,
 )
@@ -189,3 +192,62 @@ class ProviderExecutor:
             fb_result.original_model = selection.model
             fb_result.original_error = primary_err.message
             return fb_result
+
+    async def execute_multimodal_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        response_schema: type[BaseModel],
+        image_paths: list[Path] | None = None,
+        video_path: Path | None = None,
+        require_video_understanding: bool = False,
+    ) -> ProviderCallResult:
+        """Validate vision/video understanding capabilities explicitly before running analysis."""
+        selection = self._registry.get_task_selection(TaskType.RESEARCH)
+        required_caps = [AICapability.VISION_ANALYSIS]
+        if require_video_understanding or video_path is not None:
+            required_caps.append(AICapability.VIDEO_UNDERSTANDING)
+
+        for cap in required_caps:
+            ok, msg = self._registry.supports_capability(
+                selection.provider, selection.model, cap
+            )
+            if not ok:
+                raise ProviderConfigurationError(
+                    msg,
+                    code="UNSUPPORTED_CAPABILITY",
+                    details={
+                        "provider": selection.provider,
+                        "model": selection.model,
+                        "required_capability": cap.value,
+                    },
+                )
+
+        adapter = self._build_adapter(selection.provider)
+        if not hasattr(adapter, "analyze_multimodal_structured"):
+            raise ProviderConfigurationError(
+                f"Provider '{selection.provider}' does not implement multimodal analysis.",
+                code="UNSUPPORTED_CAPABILITY",
+            )
+        mm_adapter: MultimodalCapabilityAdapter = adapter  # type: ignore[assignment]
+        max_attempts = max(1, self._settings.max_retries + 1)
+        last_error: ProviderExecutionError | None = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                return await mm_adapter.analyze_multimodal_structured(
+                    model=selection.model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    response_schema=response_schema,
+                    image_paths=image_paths,
+                    video_path=video_path,
+                    timeout_seconds=self._settings.request_timeout_seconds,
+                )
+            except ProviderExecutionError as exc:
+                last_error = exc
+                if not exc.retryable or attempt >= max_attempts:
+                    raise
+                await asyncio.sleep(min(4.0, 0.25 * (2 ** (attempt - 1))))
+        assert last_error is not None
+        raise last_error

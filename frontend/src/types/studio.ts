@@ -996,3 +996,192 @@ export interface RemotionRenderResponse {
   cached: boolean;
   preview_only: boolean;
 }
+
+// Reference Video Learning Studio, Skill Library, AI Director & Quality Evaluation
+
+export interface ReferenceCollection {
+  id: string;
+  name: string;
+  description: string;
+  reference_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferenceTechnicalMetadata {
+  duration_seconds: number;
+  width: number;
+  height: number;
+  fps: number;
+  video_codec: string;
+  audio_codec: string;
+  has_audio: boolean;
+  bitrate_kbps: number;
+  file_size_bytes: number;
+}
+
+export interface ReferenceScene {
+  id: string;
+  reference_id: string;
+  scene_index: number;
+  start_seconds: number;
+  end_seconds: number;
+  duration_seconds: number;
+  motion_score: number;
+  needs_temporal_analysis: boolean;
+  keyframe_path: string | null;
+  keyframe_url: string | null;
+  sampled_frame_paths: string[];
+  sampled_frame_urls: string[];
+  clip_path: string | null;
+  clip_url: string | null;
+  transcript_excerpt: string;
+  analysis: Record<string, unknown> | null;
+}
+
+export interface ReferenceVideo {
+  id: string;
+  name: string;
+  description: string;
+  collection_id: string | null;
+  source_type: "upload" | "url";
+  source_url: string | null;
+  source_filename: string;
+  status: "pending" | "processing" | "ingested" | "analyzing" | "analyzed" | "failed";
+  progress_pct: number;
+  current_step: string;
+  detail: string;
+  technical_metadata: ReferenceTechnicalMetadata;
+  transcript_text: string;
+  scene_count: number;
+  keyframe_count: number;
+  analysis_artifact_path: string | null;
+  error_message: string | null;
+  recent_logs: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreativeSkill {
+  id: string;
+  skill_id: string;
+  version: number;
+  name: string;
+  description: string;
+  visual_style: string;
+  camera_language: string;
+  composition_rules: string[];
+  lighting_rules: string[];
+  animation_techniques: string[];
+  motion_graphics_techniques: string[];
+  transition_rules: string[];
+  editing_rhythm: string;
+  audio_design_principles: string[];
+  reusable_prompts: string[];
+  example_scenes: string[];
+  remotion_templates: string[];
+  blender_templates: string[];
+  observed_characteristics: string[];
+  inferred_techniques: string[];
+  verified_methods: string[];
+  confidence: number;
+  validation_status: "draft" | "approved" | "rejected";
+  source_references: { reference_id: string; reference_name: string }[];
+  feedback_notes: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreativeSkillVersion {
+  id: string;
+  skill_id: string;
+  version_number: number;
+  snapshot: Record<string, unknown>;
+  change_note: string;
+  created_at: string;
+}
+
+export interface SkillComparison {
+  skills: CreativeSkill[];
+  shared_techniques: string[];
+  complementary_combinations: string[];
+}
+
+export interface DirectorSceneSpec {
+  order_index: number;
+  section_id: string;
+  title: string;
+  narration_excerpt: string;
+  production_engine: string;
+  visual_prompt: string;
+  camera_movement: string;
+  transition_to_next: string;
+  duration_seconds: number;
+  applied_skill_names: string[];
+  style_notes: string;
+}
+
+export interface DirectorPlan {
+  id: string;
+  project_id: string;
+  topic: string;
+  target_audience: string;
+  status: string;
+  selected_skills: { id: string; name: string; version: number }[];
+  creative_direction: string;
+  target_audience_profile: string;
+  hook_strategy: string;
+  visual_language: string;
+  audio_and_music_direction: string;
+  script_title: string;
+  script_hook: string;
+  script_sections: {
+    section_id: string;
+    title: string;
+    purpose: string;
+    narration_text: string;
+    curiosity_moment: string;
+    estimated_duration_seconds: number;
+  }[];
+  scenes: DirectorSceneSpec[];
+  regeneration_attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QualityEvaluation {
+  id: string;
+  project_id: string;
+  export_id: string | null;
+  director_plan_id: string | null;
+  overall_score: number;
+  visual_consistency_score: number;
+  character_consistency_score: number;
+  continuity_score: number;
+  narration_sync_score: number;
+  pacing_score: number;
+  technical_checks: { name: string; passed: boolean; detail: string }[];
+  black_frame_segments: {
+    start_seconds: number;
+    end_seconds: number;
+    duration_seconds: number;
+  }[];
+  flagged_scenes: {
+    scene_index: number;
+    issue_type: string;
+    severity: string;
+    explanation: string;
+    recommended_action: string;
+  }[];
+  skill_improvement_notes: string[];
+  summary: string;
+  passed: boolean;
+  regeneration_attempts: number;
+  max_regeneration_attempts: number;
+  feedback_applied_skill_versions: {
+    skill_id: string;
+    skill_name: string;
+    new_version: number;
+  }[];
+  created_at: string;
+}

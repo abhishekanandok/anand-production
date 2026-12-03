@@ -1,9 +1,11 @@
-"""Google Gemini adapter implementing structured generation and grounded research."""
+"""Google Gemini adapter implementing structured text, grounded research, and multimodal analysis."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
+from typing import Any
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -30,24 +32,20 @@ class GeminiAdapter:
             )
         self._client = genai.Client(api_key=api_key)
 
-    async def generate_structured(
+    async def _invoke_and_parse(
         self,
         *,
         model: str,
+        contents: Any,
         system_prompt: str,
-        user_prompt: str,
         response_schema: type[BaseModel],
         enable_search: bool = False,
+        temperature: float = 0.7,
         timeout_seconds: int = 120,
     ) -> ProviderCallResult:
-        schema_json = json.dumps(response_schema.model_json_schema(), indent=2)
-        full_prompt = (
-            f"{user_prompt}\n\nReturn ONLY valid JSON matching this JSON Schema:\n{schema_json}"
-        )
-
-        config_kwargs: dict = {
+        config_kwargs: dict[str, Any] = {
             "system_instruction": system_prompt,
-            "temperature": 0.4 if enable_search else 0.7,
+            "temperature": temperature,
         }
         if enable_search:
             config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
@@ -60,7 +58,7 @@ class GeminiAdapter:
             response = await asyncio.wait_for(
                 self._client.aio.models.generate_content(
                     model=model,
-                    contents=full_prompt,
+                    contents=contents,
                     config=config,
                 ),
                 timeout=timeout_seconds,
@@ -147,4 +145,67 @@ class GeminiAdapter:
             input_units=in_tokens,
             output_units=out_tokens,
             estimated_cost_usd=estimate_text_cost_usd(model, in_tokens, out_tokens),
+        )
+
+    async def generate_structured(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_schema: type[BaseModel],
+        enable_search: bool = False,
+        timeout_seconds: int = 120,
+    ) -> ProviderCallResult:
+        schema_json = json.dumps(response_schema.model_json_schema(), indent=2)
+        full_prompt = (
+            f"{user_prompt}\n\nReturn ONLY valid JSON matching this JSON Schema:\n{schema_json}"
+        )
+        return await self._invoke_and_parse(
+            model=model,
+            contents=full_prompt,
+            system_prompt=system_prompt,
+            response_schema=response_schema,
+            enable_search=enable_search,
+            temperature=0.4 if enable_search else 0.7,
+            timeout_seconds=timeout_seconds,
+        )
+
+    async def analyze_multimodal_structured(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_schema: type[BaseModel],
+        image_paths: list[Path] | None = None,
+        video_path: Path | None = None,
+        timeout_seconds: int = 120,
+    ) -> ProviderCallResult:
+        schema_json = json.dumps(response_schema.model_json_schema(), indent=2)
+        full_prompt = (
+            f"{user_prompt}\n\nReturn ONLY valid JSON matching this JSON Schema:\n{schema_json}"
+        )
+        parts: list[Any] = [full_prompt]
+        for img_path in image_paths or []:
+            if img_path.exists():
+                mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
+                parts.append(types.Part.from_bytes(data=img_path.read_bytes(), mime_type=mime))
+
+        if video_path is not None and video_path.exists():
+            raw_vid = video_path.read_bytes()
+            if len(raw_vid) <= 18 * 1024 * 1024:
+                parts.append(types.Part.from_bytes(data=raw_vid, mime_type="video/mp4"))
+            else:
+                uploaded = await asyncio.to_thread(self._client.files.upload, path=str(video_path))
+                parts.append(uploaded)
+
+        return await self._invoke_and_parse(
+            model=model,
+            contents=parts,
+            system_prompt=system_prompt,
+            response_schema=response_schema,
+            enable_search=False,
+            temperature=0.3,
+            timeout_seconds=timeout_seconds,
         )

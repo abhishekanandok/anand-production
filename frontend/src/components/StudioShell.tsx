@@ -16,6 +16,7 @@ import {
   Sparkles,
   Sun,
   Users,
+  Wand2,
 } from "lucide-react";
 
 interface NavItem {
@@ -28,6 +29,8 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/references", label: "Reference Studio", icon: Clapperboard },
+  { href: "/director", label: "AI Director", icon: Wand2 },
   { href: "/characters", label: "Characters", icon: Users },
   { href: "/voices", label: "Voice Library", icon: Mic },
   { href: "/assets", label: "Asset Library", icon: Film },

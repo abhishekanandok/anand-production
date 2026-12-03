@@ -8,7 +8,10 @@ import type {
   BatchAudioGenerationResponse,
   CharacterCreatePayload,
   CharacterItem,
+  CreativeSkill,
+  CreativeSkillVersion,
   DialogueItem,
+  DirectorPlan,
   ExportItem,
   GlobalCostSummary,
   HinglishScriptStyle,
@@ -24,6 +27,10 @@ import type {
   ProviderCapabilityItem,
   ProvidersStatusResponse,
   PublishingMetadataItem,
+  QualityEvaluation,
+  ReferenceCollection,
+  ReferenceScene,
+  ReferenceVideo,
   RemotionRenderRequest,
   RemotionRenderResponse,
   RenderJobItem,
@@ -36,6 +43,7 @@ import type {
   SectionTransformAction,
   ShortClipItem,
   ShortPlatformPreset,
+  SkillComparison,
   SourceItem,
   StoryboardDocument,
   TemplateCatalogResponse,
@@ -787,6 +795,174 @@ export const studioApi = {
     projectId
       ? `${API_BASE_URL}/projects/${projectId}/autopilot/stream`
       : `${API_BASE_URL}/autopilot/stream`,
+
+  // Reference Video Learning Studio & Creative Skill Library
+  listReferenceCollections: () =>
+    request<ReferenceCollection[]>("/references/collections"),
+
+  createReferenceCollection: (payload: { name: string; description?: string }) =>
+    request<ReferenceCollection>("/references/collections", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listReferences: (params?: { collection_id?: string; q?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.collection_id) sp.set("collection_id", params.collection_id);
+    if (params?.q) sp.set("q", params.q);
+    const qs = sp.toString();
+    return request<{ items: ReferenceVideo[]; total: number }>(
+      `/references${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  uploadReferenceVideo: (formData: FormData) =>
+    request<ReferenceVideo>("/references/upload", {
+      method: "POST",
+      body: formData,
+    }),
+
+  importReferenceUrl: (payload: {
+    url: string;
+    name: string;
+    description?: string;
+    collection_id?: string | null;
+    auto_process?: boolean;
+  }) =>
+    request<ReferenceVideo>("/references/from-url", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getReference: (refId: string) =>
+    request<ReferenceVideo>(`/references/${refId}`),
+
+  deleteReference: (refId: string) =>
+    request<void>(`/references/${refId}`, { method: "DELETE" }),
+
+  getReferenceStreamUrl: (refId: string) =>
+    `${API_BASE_URL}/references/${refId}/stream`,
+
+  listReferenceScenes: (refId: string) =>
+    request<{ reference_id: string; items: ReferenceScene[]; total: number }>(
+      `/references/${refId}/scenes`
+    ),
+
+  analyzeReference: (refId: string, payload: { override_budget?: boolean } = {}) =>
+    request<Record<string, unknown>>(`/references/${refId}/analyze`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  extractSkillsFromReference: (
+    refId: string,
+    payload: { focus_notes?: string; override_budget?: boolean } = {}
+  ) =>
+    request<CreativeSkill[]>(`/references/${refId}/extract-skills`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listSkills: (params?: { status?: string; q?: string; reference_id?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set("status", params.status);
+    if (params?.q) sp.set("q", params.q);
+    if (params?.reference_id) sp.set("reference_id", params.reference_id);
+    const qs = sp.toString();
+    return request<CreativeSkill[]>(`/skills${qs ? `?${qs}` : ""}`);
+  },
+
+  approveSkill: (
+    skillId: string,
+    payload: { status: "approved" | "rejected" | "draft"; notes?: string }
+  ) =>
+    request<CreativeSkill>(`/skills/${skillId}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateSkill: (
+    skillId: string,
+    payload: Partial<CreativeSkill> & { edit_notes?: string }
+  ) =>
+    request<CreativeSkill>(`/skills/${skillId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  listSkillVersions: (skillId: string) =>
+    request<CreativeSkillVersion[]>(`/skills/${skillId}/versions`),
+
+  compareSkills: (skillIds: string[]) =>
+    request<SkillComparison>("/skills/compare", {
+      method: "POST",
+      body: JSON.stringify({ skill_ids: skillIds }),
+    }),
+
+  // Autonomous AI Director & Quality Evaluation
+  generateDirectorPlan: (payload: {
+    topic: string;
+    target_audience?: string;
+    language?: string;
+    output_format?: string;
+    target_duration_seconds?: number;
+    project_id?: string | null;
+    selected_skill_ids?: string[];
+    allow_multi_skill_combination?: boolean;
+    additional_instructions?: string;
+    override_budget?: boolean;
+  }) =>
+    request<DirectorPlan>("/director/plan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getProjectDirectorPlan: (projectId: string) =>
+    request<DirectorPlan | null>(`/projects/${projectId}/director-plan`),
+
+  approveDirectorPlan: (
+    planId: string,
+    payload: {
+      approve?: boolean;
+      override_budget?: boolean;
+      start_autopilot?: boolean;
+      preview_only?: boolean;
+    } = {}
+  ) =>
+    request<DirectorPlan>(`/director/plans/${planId}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  evaluateProjectQuality: (
+    projectId: string,
+    payload: { director_plan_id?: string | null; override_budget?: boolean } = {}
+  ) =>
+    request<QualityEvaluation>(`/projects/${projectId}/quality-evaluate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listProjectQualityEvaluations: (projectId: string) =>
+    request<QualityEvaluation[]>(`/projects/${projectId}/quality-evaluations`),
+
+  regenerateFlaggedScenes: (
+    evaluationId: string,
+    payload: {
+      scene_indices?: number[];
+      approve_expensive_regeneration?: boolean;
+      override_budget?: boolean;
+    }
+  ) =>
+    request<QualityEvaluation>(`/quality-evaluations/${evaluationId}/regenerate-scenes`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  applyQualityFeedbackToSkills: (evaluationId: string) =>
+    request<QualityEvaluation>(`/quality-evaluations/${evaluationId}/apply-feedback`, {
+      method: "POST",
+    }),
 };
 
 export function formatDuration(seconds: number): string {

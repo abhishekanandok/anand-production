@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -303,6 +304,179 @@ class MockTextAdapter:
                 "music_vibe": "Modern emotional synth pulse with ducked multi-speaker dialogue",
                 "scene_mix_guidance": "Use Remotion motion graphics for UI/data beats and cinema AI/3D for hero shots.",
             }
+        elif "AnalyzedSceneObservations" in schema_name:
+            payload = {
+                "scene_summary": "Dynamic medium shot transitioning into glowing particle data overlay.",
+                "camera_angle": "Eye-level slightly low tilt",
+                "camera_movement": "push_in",
+                "shot_type": "Medium close-up to wide reveal",
+                "subject_placement": "Rule-of-thirds center-left subject balance",
+                "composition": "Clean foreground negative space with luminous teal-gold focal anchor",
+                "lighting": "High-contrast soft key rim lighting on deep dusk gradient backdrop",
+                "color_palette": ["#087F7F", "#FFD21F", "#121620", "#FFFFFF"],
+                "visual_effects": "Subtle glassmorphic glow particles and smooth motion blur",
+                "character_appearance": "Abstract expressive narrator silhouette (no likeness cloning)",
+                "character_actions": "Gestures toward floating holographic cards",
+                "facial_expressions": "Curious and assured engagement",
+                "animation_style": "Fluid 2.5D UI glass cards with eased spring physics",
+                "motion_graphics": "Kinetic lower-third typography with animated accent rule",
+                "typography": "Bold geometric grotesque headline paired with high-contrast mono captions",
+                "transitions": "crossfade",
+                "editing_rhythm": "Crisp 1.5s–3.5s beat-synced visual escalations",
+                "sound_effects": "Subtle digital whoosh and warm bass impact",
+                "music": "Modern minimalist synth underscore ducked behind speech",
+                "narration_sync": "Visual transition lands cleanly on emphasis word",
+                "recommended_production_engine": "remotion",
+                "evidence_confidence": 0.86,
+            }
+        elif "ExtractedSkillsBatch" in schema_name:
+            payload = {
+                "skills": [
+                    {
+                        "name": "Kinetic Glassmorphic Tech Hook",
+                        "description": "High-contrast dark-to-teal opening hook combining rapid punch-in framing with kinetic glass UI overlays.",
+                        "visual_style": "Frosted glassmorphism over deep slate gradient with vibrant accent highlights",
+                        "camera_language": "Intentional push-in medium shots alternating with wide contextual reveals",
+                        "composition_rules": [
+                            "Anchor primary subject in center-left third",
+                            "Reserve right third for kinetic glass cards or data metrics",
+                        ],
+                        "lighting_rules": [
+                            "Soft cyan/teal key fill with crisp edge separation",
+                            "Keep contrast ratio readable behind white typography",
+                        ],
+                        "animation_techniques": [
+                            "Eased spring entrance on overlay panels",
+                            "Subtle continuous push-in camera motion",
+                        ],
+                        "motion_graphics_techniques": [
+                            "Kinetic headline reveal",
+                            "Diagram pulse highlight synchronized to narration",
+                        ],
+                        "transition_rules": [
+                            "Fast crossfade or dip-to-black on narrative pivots"
+                        ],
+                        "editing_rhythm": "2-4 second shot cadence accelerating before core reveal",
+                        "audio_design_principles": [
+                            "Duck music -14dB under dialogue",
+                            "Pair card entrances with crisp soft whoosh transients",
+                        ],
+                        "reusable_prompts": [
+                            "Original futuristic frosted glass interface floating in clean dark teal lighting, high craft commercial cinematography, shallow depth of field, no logos or trademarked faces"
+                        ],
+                        "example_scenes": ["Scene 1 rapid hook reveal", "Scene 2 unified UI transition"],
+                        "remotion_templates": ["kinetic_text", "ui_demo"],
+                        "blender_templates": ["abstract_data_viz"],
+                        "observed_characteristics": [
+                            "Teal and warm yellow color contrast across scene boundaries",
+                            "Average shot duration 1.5s-3.0s with center focal framing",
+                        ],
+                        "inferred_techniques": [
+                            "Quick contrast shifts heighten hook curiosity before core reveal"
+                        ],
+                        "verified_methods": [
+                            "FFmpeg push_in zoompan + crossfade 0.45s",
+                            "Remotion kinetic_text template with spring entrance",
+                        ],
+                        "confidence": 0.88,
+                    }
+                ]
+            }
+        elif "DirectorPlanPayload" in schema_name:
+            payload = {
+                "creative_direction": (
+                    "Blend sharp documentary curiosity with frosted glass UI storytelling: "
+                    "open on a high-contrast problem montage, transition into clean teal-accented motion graphics, "
+                    "and sustain dynamic 4-6s visual pacing tailored to the target audience."
+                ),
+                "target_audience_profile": "Tech-forward decision makers and curious YouTube viewers",
+                "hook_strategy": "Open with an emotional contrast question paired with rapid kinetic typography.",
+                "visual_language": "Original frosted glass HUD panels + cinematic bokeh scenes + 3D accents",
+                "audio_and_music_direction": "Conversational dual-voice delivery over atmospheric synth pulse ducked cleanly.",
+                "script_title": "Original Directed Film",
+                "script_hook": "What if one intelligent flow replaced every disconnected step?",
+                "script_sections": [
+                    {
+                        "section_id": "hook",
+                        "title": "Opening Friction Hook",
+                        "purpose": "Grab viewer attention immediately",
+                        "narration_text": "Every breakthrough starts with noticing how fragmented everyday tools still feel.",
+                        "curiosity_moment": "Can a single unified experience change everything?",
+                        "estimated_duration_seconds": 15,
+                    },
+                    {
+                        "section_id": "core",
+                        "title": "Unified Solution Reveal",
+                        "purpose": "Demonstrate architecture via motion graphics & 3D depth",
+                        "narration_text": "When intelligent orchestration connects the dots in real time, complexity fades into effortless clarity.",
+                        "curiosity_moment": "How does autonomous coordination work behind the scenes?",
+                        "estimated_duration_seconds": 25,
+                    },
+                    {
+                        "section_id": "outro",
+                        "title": "Future Horizon",
+                        "purpose": "Inspiring closing takeaway",
+                        "narration_text": "Built for clarity, speed, and human trust from day one.",
+                        "curiosity_moment": "Ready to experience what comes next?",
+                        "estimated_duration_seconds": 15,
+                    },
+                ],
+                "scenes": [
+                    {
+                        "order_index": 1,
+                        "section_id": "hook",
+                        "title": "Fragmented Reality Hook",
+                        "narration_excerpt": "Every breakthrough starts with noticing how fragmented everyday tools still feel.",
+                        "production_engine": "ai_image",
+                        "visual_prompt": "Original moody shallow-depth cinematic shot of glowing glass cards suspended in dusk slate lighting, no copied brand marks",
+                        "camera_movement": "push_in",
+                        "transition_to_next": "crossfade",
+                        "duration_seconds": 6,
+                        "applied_skill_names": ["Kinetic Glassmorphic Tech Hook"],
+                        "style_notes": "Teal rim lighting + negative space on right",
+                    },
+                    {
+                        "order_index": 2,
+                        "section_id": "core",
+                        "title": "Unified Architecture Motion Graphic",
+                        "narration_excerpt": "When intelligent orchestration connects the dots in real time, complexity fades into effortless clarity.",
+                        "production_engine": "remotion",
+                        "visual_prompt": "Clean kinetic glassmorphic node flow diagram connecting glowing nodes on slate canvas",
+                        "camera_movement": "pan",
+                        "transition_to_next": "dissolve",
+                        "duration_seconds": 8,
+                        "applied_skill_names": ["Kinetic Glassmorphic Tech Hook"],
+                        "style_notes": "Remotion diagram/kinetic_text aligned to speech cues",
+                    },
+                    {
+                        "order_index": 3,
+                        "section_id": "outro",
+                        "title": "Clarity Closing Horizon",
+                        "narration_excerpt": "Built for clarity, speed, and human trust from day one.",
+                        "production_engine": "ken_burns",
+                        "visual_prompt": "Original warm dawn architectural horizon with clean frosted glass typography frame",
+                        "camera_movement": "pull_out",
+                        "transition_to_next": "fade",
+                        "duration_seconds": 6,
+                        "applied_skill_names": ["Kinetic Glassmorphic Tech Hook"],
+                        "style_notes": "Gentle pull-out resolve",
+                    },
+                ],
+            }
+        elif "QualityEvaluationPayload" in schema_name:
+            payload = {
+                "overall_score": 0.91,
+                "visual_consistency_score": 0.92,
+                "character_consistency_score": 0.9,
+                "continuity_score": 0.91,
+                "narration_sync_score": 0.93,
+                "pacing_score": 0.89,
+                "summary": "Output matches creative direction, clean scene transitions, and synchronized narration.",
+                "flagged_scenes": [],
+                "skill_improvement_notes": [
+                    "Maintain crisp 0.45s crossfade pacing on motion-graphic transitions."
+                ],
+            }
         else:
             is_devanagari = "devanagari" in user_prompt.lower()
             hook_text = (
@@ -357,4 +531,24 @@ class MockTextAdapter:
             input_units=120,
             output_units=240,
             estimated_cost_usd=0.0,
+        )
+
+    async def analyze_multimodal_structured(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_schema: type[BaseModel],
+        image_paths: list[Path] | None = None,
+        video_path: Path | None = None,
+        timeout_seconds: int = 120,
+    ) -> ProviderCallResult:
+        return await self.generate_structured(
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_schema=response_schema,
+            enable_search=False,
+            timeout_seconds=timeout_seconds,
         )
