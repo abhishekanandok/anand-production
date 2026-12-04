@@ -1,0 +1,93 @@
+# CLAUDE.md
+
+Guidance for working in this repository. [README.md](README.md) covers the product, setup, env vars, production modes and UI routes; this file covers how the code is put together and the traps to avoid. [project.md](project.md) is the original phase-by-phase spec.
+
+## What this is
+
+AI Creator Studio: a single-user AI video production app (topic → research → script → voices → storyboard → visuals/3D/motion graphics → FFmpeg render → Shorts → metadata). Three code areas plus templates:
+
+- `backend/`: FastAPI + Pydantic v2 + PyMongo **async** (`AsyncMongoClient`), Python ≥ 3.12, managed by `uv`. Everything lives under `/api/v1`.
+- `frontend/`: Next.js 16 App Router + React 19 + Tailwind 4. **Read [frontend/AGENTS.md](frontend/AGENTS.md) first.** Next 16 APIs differ from what you know; the docs are in `frontend/node_modules/next/dist/docs/`.
+- `remotion/`: Remotion 4 project that the backend shells out to for motion-graphics scenes.
+- `assets/3d/templates/`: Blender `bpy` scripts run by the backend through the Blender CLI.
+
+## Commands
+
+The dev machine runs Windows. Run commands from the subdirectory.
+
+```powershell
+# backend
+cd backend
+uv sync
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+uv run pytest -v                                   # all tests
+uv run pytest tests/integration/test_render_api.py -v
+uv run pytest -k "storyboard and not phase3" -v    # single test(s)
+uv run ruff check app tests                        # lint (line-length 100; rules E,F,I,UP,B)
+uv run ruff format app tests
+
+# frontend
+cd frontend
+npm run dev          # http://localhost:3000
+npm test             # vitest run (jsdom); single file: npx vitest run tests/RenderPanel.test.tsx
+npm run lint
+npm run build
+
+# remotion
+cd remotion
+npm run typecheck    # tsc --noEmit (the backend also runs this to validate generated scenes)
+npm run studio
+```
+
+## Backend architecture
+
+Layering is strict and one-directional: **router → service → repository / provider adapter**.
+
+- **App factory**: [backend/app/main.py](backend/app/main.py) `create_app(settings=, db_backend=)`. It puts `settings`, `db`, `storage` and `provider_registry` on `app.state`. The lifespan connects to Mongo, ensures indexes, syncs provider configs, recovers interrupted render jobs and seeds the built-in Creative Skills. **A DB failure at startup is logged and swallowed** so that `/providers/status` still works. DB-backed routes then return 503 `DATABASE_UNAVAILABLE`.
+- **Routers**: [router.py](backend/app/api/v1/router.py) (~1800 lines, the main surface), [reference_router.py](backend/app/api/v1/reference_router.py) and [director_router.py](backend/app/api/v1/director_router.py). Services are built per request by `get_*_service` dependency functions and exposed as `Annotated[..., Depends(...)]` aliases (`ProjectServiceDep`, `RenderServiceDep`, …). To add an endpoint, add or extend the service, write a `get_*` factory if it's new, and add the route.
+- **Test and override hooks on `app.state`**: the dependency factories read optional overrides with `getattr(request.app.state, name, None)`. The names are `provider_executor`, `image_adapter_factory`, `video_adapter_factory`, `voice_adapter_factory`, `lipsync_adapter_factory`, `ffmpeg_engine`, `blender_runner`, `remotion_runner`, `reference_media_engine` and `reference_url_downloader`. Keep this pattern when you add a new external dependency; it is how the tests inject fakes.
+- **Services** ([backend/app/services/](backend/app/services/)): one per stage. The largest are `autopilot_service` (end-to-end orchestrator), `character_dialogue_service`, `asset_service`, `research_script_service` and `render_service`.
+- **Repositories** ([backend/app/repositories/](backend/app/repositories/)): thin async Mongo access. Documents use a string UUID `id` field, not `_id`; strip `_id` with `_clean_doc` before returning. Timestamps come from `utc_now()` in `schemas/common.py`. New collections get their indexes in `MongoDatabase.ensure_indexes` in [database.py](backend/app/database.py).
+- **Schemas** ([backend/app/schemas/](backend/app/schemas/)): Pydantic request/response models and shared enums (`TaskType`, `ProductionMode`, `ProductionStage`, `GenerationStatus` in `common.py`). The pipeline stage order per mode comes from `stages_for_mode()` in `schemas/pipeline.py`.
+- **Errors**: raise `StudioError` subclasses from [core/exceptions.py](backend/app/core/exceptions.py) (`NotFoundError`, `ProviderConfigurationError`, `ProviderExecutionError(retryable=…)`, `BudgetExceededError`, `StorageSecurityError`, …). They serialize to `{"error": {code, message, details, recovery_hint}}`, and the frontend's `ApiClientError` parses that envelope. Don't raise bare `HTTPException`.
+
+### AI providers
+
+- [providers/registry.py](backend/app/providers/registry.py): `PROVIDER_CATALOG` declares each provider's capabilities. `get_task_selection(TaskType)` resolves the provider, model and fallback from settings, and validation checks the capability and the API key.
+- [providers/executor.py](backend/app/providers/executor.py): `ProviderExecutor.execute_structured(task_type=, system_prompt=, user_prompt=, response_schema=)` is the single entry point for text, research and structured calls. It retries with exponential backoff (only for `retryable` errors) and then tries the **explicit** fallback, if one is configured. Project rule: **never silently substitute a different provider or model**; fallbacks only come from `*_FALLBACK_*` env vars and are marked `fallback_used`.
+- Media adapters (image, video, voice, transcription) live under `providers/<kind>/` with their own factories. `mock` (in `mock_adapter.py`) is a deterministic provider with every capability, used in tests and keyless local runs.
+- New provider: write the adapter, add it to `PROVIDER_CATALOG`, map its key in `Settings.get_provider_api_key`, wire it into the relevant `_build_adapter` or factory, and add prices to [pricing.py](backend/app/providers/pricing.py). Cost records feed the per-project and monthly budget summaries.
+- `config.py` defaults (Gemini-heavy, with model names such as `gemini-3.8-flash`) **differ from `.env.example`** (OpenAI-heavy). The real behaviour depends on the root `.env`; check there before assuming which provider is active.
+
+### Filesystem, artifacts, subprocesses
+
+- All file I/O goes through `StorageService` ([core/storage.py](backend/app/core/storage.py)): `resolve_within_root(...)` and `sanitize_filename(...)` enforce that paths stay inside `STORAGE_ROOT`. Per-project layout: `storage/projects/{id}/{audio,scenes,assets/…,renders/{preview,final},logs}`. References live under `storage/references/{id}/`.
+- Pipeline state is mirrored to JSON artifacts (`status.json`, `script.json`, `storyboard.json`, `feedback.jsonl`, `run.log`, …) by `ProjectArtifactStore` ([core/artifacts.py](backend/app/core/artifacts.py)). Writes are atomic (temp file + `os.replace`). `PipelineService` drives stage transitions and resume from these artifacts.
+- **Run external tools (ffmpeg, ffprobe, blender, remotion, tsc) only through `run_subprocess`** in [core/subprocess_utils.py](backend/app/core/subprocess_utils.py). It uses `subprocess.run` in `asyncio.to_thread` because `asyncio.create_subprocess_exec` raises `NotImplementedError` on Windows under `uvicorn --reload`. Never use `shell=True`.
+- Autopilot keeps its tasks, state and SSE subscribers in **module-level in-process dicts** (`_AUTOPILOT_TASKS`, `_AUTOPILOT_STATE`, `_SUBSCRIBERS`) and also persists its status to disk. It assumes a single worker process.
+
+### Remotion and Blender integration
+
+- `RemotionService` writes one TSX module per scene to `remotion/src/generated/scene_<uuid>.tsx`, typechecks it with `tsc`, and on failure asks the LLM to repair it (up to `REMOTION_MAX_REPAIR_ATTEMPTS`) before rendering via the Remotion CLI. Generated files are runtime output; existing ones are committed only as samples. Scene specs must satisfy the Zod schema in [remotion/src/schema.ts](remotion/src/schema.ts). Templates are dispatched in `DynamicSceneHost.tsx`, so add new `templateType`s in `schema.ts`, `components/Templates.tsx`, `DynamicSceneHost.tsx` **and** the backend spec builder.
+- Blender templates run as `blender --background --python-exit-code 1 --python <template> -- <params.json>`. Each template calls `load_params()` and `setup_scene_base()` from `common_bpy.py`; only the Python that ships with Blender is available inside them.
+
+## Testing conventions
+
+- Backend tests never touch real Mongo or paid APIs. [tests/conftest.py](backend/tests/conftest.py) provides `test_settings` (tmp storage, fake keys, `_env_file=None`), `in_memory_db` (`InMemoryMongoBackend`) and an `httpx.AsyncClient` `client` over `ASGITransport`. Tests that need custom fakes build `create_app(settings=, db_backend=)` themselves and set `app.state.<override>`. `asyncio_mode = "auto"`, so there's no need for `@pytest.mark.asyncio`.
+- **The in-memory Mongo double is minimal.** `find`/`find_one` support only equality and `{"$gte": datetime}`; `update_one` supports only `$set` and `$setOnInsert`; cursors support only `.sort(field, dir)`. If repository code uses another operator (`$in`, `$push`, `$inc`, `$or`, projections, `.limit()`), extend `conftest.py` too, or the tests will silently mis-match. Current repository code uses none of them.
+- Integration tests mostly exercise whole phases through the HTTP API (`test_*_phaseN_*.py`). Add new tests in the same style.
+- Frontend tests are Vitest + Testing Library + jsdom in `frontend/tests/*.test.tsx`, with `@/` aliased to `src/`. They mock `fetch` / `studioApi` rather than hitting the backend.
+
+## Frontend architecture
+
+- `src/app/**/page.tsx` files are thin server components. They `await params` (a Promise in Next 16) and render a `"use client"` component from `src/components/` (e.g. `ProjectWorkspaceClient`, `AIDirectorClient`), wrapped in `<Suspense>`. `next.config.ts` enables `cacheComponents` and `partialPrefetching`.
+- All backend calls go through the `studioApi` object in [src/lib/api.ts](frontend/src/lib/api.ts) (base URL `NEXT_PUBLIC_API_URL`, default `http://127.0.0.1:8000/api/v1`). Shared types live in [src/types/studio.ts](frontend/src/types/studio.ts) and must be kept in sync by hand with the backend Pydantic schemas.
+- Autopilot progress streams over SSE inside a Web Worker ([src/workers/autopilot.worker.ts](frontend/src/workers/autopilot.worker.ts), consumed by `useAutopilotWorker`), not by polling.
+- UI is dark-first and Tailwind-only (hex colours such as `#0d121d`, slate borders), with `lucide-react` icons and no component library.
+
+## Rules of the road
+
+- Never commit `.env` or `storage/`. API keys stay server-side; never return a secret from an endpoint (use `SecretStr` and `get_provider_api_key`).
+- Expensive generation is behind human approval gates and budget checks (`REQUIRE_APPROVAL_BEFORE_EXPENSIVE_GENERATION`, `MONTHLY_BUDGET_USD`). Preserve these when you add stages.
+- Generation should be resumable and cached: don't regenerate completed or locked scenes. Assets carry a content-hash `cache_key`, and render resume keeps finished scenes.
+- After a backend change, run `uv run pytest` and `uv run ruff check app tests`. After a frontend change, run `npm test`, `npm run lint` and `npm run build`. After touching Remotion, run `npm run typecheck`.
