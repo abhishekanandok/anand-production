@@ -455,6 +455,7 @@ def get_autopilot_service(
         transcription_adapter_factory=getattr(
             request.app.state, "transcription_adapter_factory", None
         ),
+        music_adapter_factory=getattr(request.app.state, "music_adapter_factory", None),
         ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
         blender_runner=getattr(request.app.state, "blender_runner", None),
         remotion_runner=getattr(request.app.state, "remotion_runner", None),

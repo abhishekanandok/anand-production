@@ -42,6 +42,7 @@ from app.services.style_context import (
     load_project_style,
     pick_scene_transition,
 )
+from app.services.timeline import build_shot_timeline, timeline_ready
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +191,22 @@ class StoryboardService:
             )
             default_section_id = dialogues[0]["section_id"]
             script_id_ref = "audio_to_video"
+        timed_lines = timeline_ready(dialogues)
+        line_label_to_id: dict[str, str] = {}
+        if timed_lines:
+            ordered = sorted(dialogues, key=lambda d: int(d.get("order_index") or 0))
+            label_rows = []
+            for n, d in enumerate(ordered, start=1):
+                label = f"L{n}"
+                line_label_to_id[label] = d["id"]
+                label_rows.append(
+                    f"{label} ({float(d['duration_seconds']):.1f}s) [{d['speaker_key']}] "
+                    f"{d['speaker_name']}: {d['text']}"
+                )
+            sections_text = (
+                f"{sections_text}\n\nTIMED VOICE LINES (already recorded; the edit follows them):\n"
+                + "\n".join(label_rows)
+            )
         chars_text = "\n".join(f"- {k}: {v}" for k, v in char_ref_by_key.items()) or "Narrator only"
         proj_extra = (project.get("additional_instructions") or "").strip()
         req_extra = (payload.additional_instructions or "").strip()
@@ -227,6 +244,19 @@ class StoryboardService:
         style_brief = style.storyboard_brief()
         if style_brief:
             user_prompt = f"{user_prompt}\n\n{style_brief}"
+        if timed_lines:
+            user_prompt = (
+                f"{user_prompt}\n\nSHOT RULES FOR THE TIMED VOICE LINES: put line labels (L1, L2, "
+                "...) in each scene's dialogue_ids. Every line appears in exactly one scene, in "
+                "order, scenes in line order. Normally one scene per line; merge 2-3 consecutive "
+                "short lines only when together they are under 7 seconds. For each scene EITHER "
+                "show the speaker of its line(s) on screen speaking (list them in characters by "
+                "speaker_key), OR show the topic's subject/action being explained as a cutaway "
+                "while the line plays as voice-over (then leave the speaker out of characters). "
+                f"At least a third of scenes must visibly show the subject of the video "
+                f"('{project['topic']}'), not just people talking about it. Set "
+                "duration_seconds to the sum of the lines' durations."
+            )
         user_prompt = (
             f"{user_prompt}\n\nEvery scene MUST have a rich, self-contained visual_prompt "
             "(subject, framing, lens, lighting, palette, texture) even for motion-graphics or "
@@ -247,7 +277,20 @@ class StoryboardService:
         scenes_payload: list[dict[str, Any]] = []
         for item in raw_scenes:
             sec_id = item.get("section_id") or default_section_id
-            d_ids = item.get("dialogue_ids") or dialogues_by_section.get(sec_id, [])
+            if timed_lines:
+                # Map line labels (L3 / 3 / raw id) back to dialogue ids; never fall back to
+                # "every line in the section", which collapses the whole edit into one shot.
+                d_ids = []
+                for raw in item.get("dialogue_ids") or []:
+                    key = str(raw).strip()
+                    label = key if key.upper().startswith("L") else f"L{key}"
+                    did = line_label_to_id.get(label.upper()) or (
+                        key if key in line_label_to_id.values() else None
+                    )
+                    if did and did not in d_ids:
+                        d_ids.append(did)
+            else:
+                d_ids = item.get("dialogue_ids") or dialogues_by_section.get(sec_id, [])
             chars = item.get("characters") or []
             auto_ref = "; ".join(
                 char_ref_by_key[k] for k in chars if k in char_ref_by_key and char_ref_by_key[k]
@@ -278,6 +321,23 @@ class StoryboardService:
                     "feedback_notes": [],
                 }
             )
+
+        # Make every shot start/end with its spoken lines (voice track drives the edit).
+        if timeline_ready(dialogues):
+            on_camera_keys = {
+                c["speaker_key"] for c in characters if c.get("on_camera", True)
+            }
+            scenes_payload = build_shot_timeline(
+                scenes_payload, dialogues, on_camera_keys=on_camera_keys
+            )
+            for sc in scenes_payload:
+                if any(line.get("on_camera") for line in sc.get("spoken_lines") or []):
+                    speakers = {
+                        line["speaker_key"]
+                        for line in sc["spoken_lines"]
+                        if line.get("on_camera")
+                    }
+                    sc["characters"] = sorted(set(sc.get("characters") or []) | speakers)
 
         sb_fields = {
             "script_id": script_id_ref,

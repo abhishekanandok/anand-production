@@ -28,23 +28,21 @@ def test_provider_registry_validates_keys_and_capabilities(tmp_path: Path) -> No
     settings = Settings(
         _env_file=None,
         storage_root=str(tmp_path / "storage"),
-        text_provider="gemini",
-        text_model="gemini-2.5-flash",
-        structure_provider="openai",
-        structure_model="gpt-4o-mini",
-        gemini_api_key="test-gem-key",
-        openai_api_key=None,
-        text_fallback_provider="openai",
-        text_fallback_model="gpt-4o-mini",
+        text_provider="mock",
+        text_model="mock-model-v1",
+        structure_provider="gemini",
+        structure_model="gemini-3.8-flash",
+        gemini_api_key=None,
+        text_fallback_provider="gemini",
+        text_fallback_model="gemini-3.5-flash-lite",
     )
     registry = ProviderRegistry(settings)
 
     text_status = registry.evaluate_task(TaskType.TEXT)
     assert text_status.is_valid is True
-    assert text_status.api_key_configured is True
     assert text_status.status == "configured"
-    assert text_status.fallback_provider == "openai"
-    assert text_status.fallback_ready is False  # openai_api_key is missing
+    assert text_status.fallback_provider == "gemini"
+    assert text_status.fallback_ready is False  # GEMINI_API_KEY is missing
 
     structure_status = registry.evaluate_task(TaskType.STRUCTURE)
     assert structure_status.is_valid is False
@@ -56,12 +54,11 @@ def test_provider_registry_rejects_unsupported_capability_and_model(tmp_path: Pa
     settings = Settings(
         _env_file=None,
         storage_root=str(tmp_path / "storage"),
-        text_provider="elevenlabs",  # voice-only provider assigned to text task
-        text_model="eleven_multilingual_v2",
+        text_provider="google_tts",  # voice-only provider assigned to text task
+        text_model="chirp3-hd",
         research_provider="gemini",
-        research_model="gpt-4o-mini",  # mismatched model for gemini
+        research_model="gpt-4o-mini",  # another vendor's model name on gemini
         gemini_api_key="gem-key",
-        elevenlabs_api_key="el-key",
     )
     registry = ProviderRegistry(settings)
 

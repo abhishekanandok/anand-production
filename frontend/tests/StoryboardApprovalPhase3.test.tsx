@@ -73,7 +73,7 @@ describe("Phase 3 Storyboard Review & Per-Scene Approval", () => {
           pause_after_ms: 350,
           delivery_notes: "",
           voice_id: "onyx",
-          voice_provider: "openai_tts",
+          voice_provider: "gemini",
           voice_model: "tts-1",
           audio_file_path: "storage/projects/p-1/audio/dlg-1.mp3",
           audio_url: "/api/v1/audio/files/p-1/dlg-1.mp3",

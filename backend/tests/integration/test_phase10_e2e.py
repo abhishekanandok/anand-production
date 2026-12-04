@@ -371,21 +371,20 @@ async def test_e2e_scenario_4_long_form_to_vertical_short(tmp_path: Path) -> Non
         assert "00:00:00,000 -->" in srt.text
 
 
-async def test_e2e_scenario_5_multi_provider_routing_and_cost_tracking(tmp_path: Path) -> None:
-    """Scenario 5: Gemini for text/script and OpenAI for storyboard/images tracked in costs."""
+async def test_e2e_scenario_5_per_task_model_routing_and_cost_tracking(tmp_path: Path) -> None:
+    """Scenario 5: each task routes to its configured Gemini model and costs are tracked per model."""
     db = InMemoryMongoBackend(available=True)
     settings = _e2e_settings(
         tmp_path,
         gemini_api_key="test-gemini-key",
-        openai_api_key="test-openai-key",
         research_provider="gemini",
         research_model="gemini-2.5-flash",
         text_provider="gemini",
         text_model="gemini-2.5-flash",
-        structure_provider="openai",
-        structure_model="gpt-4o-mini",
-        image_provider="openai",
-        image_model="gpt-image-1",
+        structure_provider="gemini",
+        structure_model="gemini-3.5-flash",
+        image_provider="gemini",
+        image_model="gemini-nano-banana-2.1",
     )
     app = create_app(settings=settings, db_backend=db)
 
@@ -443,14 +442,13 @@ async def test_e2e_scenario_5_multi_provider_routing_and_cost_tracking(tmp_path:
 
         img = await ac.post(f"/api/v1/scenes/{scene_id}/generate-visual", json={})
         assert img.status_code == 200
-        assert img.json()["provider"] == "openai"
-        assert img.json()["model"] == "gpt-image-1"
+        assert img.json()["provider"] == "gemini"
+        assert img.json()["model"] == "gemini-nano-banana-2.1"
 
         costs = await ac.get(f"/api/v1/projects/{pid}/costs")
         assert costs.status_code == 200
         cdata = costs.json()
-        assert "gemini" in cdata["by_provider"]
-        assert "openai" in cdata["by_provider"]
+        assert list(cdata["by_provider"]) == ["gemini"]
         assert "gemini-2.5-flash" in cdata["by_model"]
-        assert "gpt-4o-mini" in cdata["by_model"]
-        assert "gpt-image-1" in cdata["by_model"]
+        assert "gemini-3.5-flash" in cdata["by_model"]
+        assert "gemini-nano-banana-2.1" in cdata["by_model"]

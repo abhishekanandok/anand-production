@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { DashboardClient } from "@/components/DashboardClient";
 import { ApiClientError, studioApi } from "@/lib/api";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
 describe("DashboardClient", () => {
   it("renders projects returned from API", async () => {
     vi.spyOn(studioApi, "listProjects").mockResolvedValueOnce({

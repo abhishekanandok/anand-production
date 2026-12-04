@@ -5,7 +5,7 @@ import { ScriptPanel } from "@/components/ScriptPanel";
 import { studioApi } from "@/lib/api";
 
 describe("Phase 2 Voice Word Alignment & Script Outline", () => {
-  it("runs Whisper word alignment and displays word timestamp chips", async () => {
+  it("runs Gemini word alignment and displays word timestamp chips", async () => {
     const baseDialogue = {
       id: "dlg-1",
       project_id: "p-1",
@@ -20,7 +20,7 @@ describe("Phase 2 Voice Word Alignment & Script Outline", () => {
       pause_after_ms: 350,
       delivery_notes: "",
       voice_id: "onyx",
-      voice_provider: "openai_tts",
+      voice_provider: "gemini",
       voice_model: "tts-1",
       audio_file_path: "storage/projects/p-1/audio/dlg-1.mp3",
       audio_url: "/api/v1/audio/files/p-1/dlg-1.mp3",
@@ -40,7 +40,7 @@ describe("Phase 2 Voice Word Alignment & Script Outline", () => {
         items: [
           {
             ...baseDialogue,
-            alignment_provider: "whisper",
+            alignment_provider: "gemini",
             word_timings: [
               { word: "Imagine", start: 0.1, end: 0.65 },
               { word: "discovering", start: 0.68, end: 1.4 },
@@ -57,7 +57,7 @@ describe("Phase 2 Voice Word Alignment & Script Outline", () => {
     const alignSpy = vi.spyOn(studioApi, "alignProjectAudio").mockResolvedValueOnce({
       project_id: "p-1",
       total_duration_seconds: 2.1,
-      alignment_provider: "whisper",
+      alignment_provider: "gemini",
       segments: [
         {
           id: "segment-001",
@@ -74,7 +74,7 @@ describe("Phase 2 Voice Word Alignment & Script Outline", () => {
             { word: "Imagine", start: 0.1, end: 0.65 },
             { word: "discovering", start: 0.68, end: 1.4 },
           ],
-          alignment_source: "whisper",
+          alignment_source: "gemini",
         },
       ],
     });

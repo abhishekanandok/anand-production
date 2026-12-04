@@ -15,7 +15,6 @@ from app.core.exceptions import (
     WorkflowPreconditionError,
 )
 from app.providers.executor import ProviderExecutor
-from app.providers.research.tavily_adapter import fetch_tavily_sources
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import ProductionStage, ProjectLanguage, TaskType, utc_now
@@ -237,13 +236,6 @@ class ResearchScriptService:
             f"{ref_line}{extra_proj}{focus}"
         )
 
-        tavily_key = self._settings.get_provider_api_key("tavily") if self._settings else None
-        tavily_sources = (
-            await fetch_tavily_sources(api_key=tavily_key, query=project["topic"])
-            if tavily_key
-            else []
-        )
-
         result = await self._executor.execute_structured(
             task_type=TaskType.RESEARCH,
             system_prompt=system_prompt,
@@ -253,7 +245,7 @@ class ResearchScriptService:
         )
         data = result.parsed_json or {}
         valid_sources, rejected_urls = _merge_and_validate_sources(
-            [*tavily_sources, *(data.get("sources") or [])], result.grounding_urls
+            list(data.get("sources") or []), result.grounding_urls
         )
 
         # Also sanitize source_urls attached to individual facts
@@ -388,7 +380,11 @@ class ResearchScriptService:
 
         research_doc, sources = research_pair
         target_seconds = int(project["target_duration_seconds"])
-        target_words = max(80, round((target_seconds / 60) * 140))
+        # Measured spoken pace incl. pauses between lines (Gemini TTS): ~150 words/min.
+        # Aim a little under so the cut lands on the target. (The old floor of 80 words made
+        # a 30 s video run 40+ s.)
+        wpm = 140 if project["language"] == "English" else 130
+        target_words = max(30, round((target_seconds / 60) * wpm))
 
         hinglish_guidance = ""
         if project["language"] == ProjectLanguage.HINGLISH.value:
@@ -427,7 +423,8 @@ class ResearchScriptService:
             f"Target Audience: {project.get('target_audience', 'General audience')}\n"
             f"Tone: {project.get('tone', 'Engaging & informative')}\n"
             f"Visual Style: {project.get('visual_style', '')}\n"
-            f"Target Duration: {target_seconds} seconds (~{target_words} words total across all sections).\n"
+            f"Target Duration: {target_seconds} seconds. HARD LIMIT: about {target_words} spoken "
+            f"words in total across all sections (it must fit in {target_seconds}s when read aloud).\n"
             f"Research Overview: {research_doc.get('overview', '')}\n"
             f"Key Facts:\n{facts_summary}\n"
             f"Verified Source Count: {len(sources)}"

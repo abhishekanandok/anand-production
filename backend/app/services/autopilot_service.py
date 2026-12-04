@@ -50,6 +50,7 @@ from app.services.blender_3d_service import Blender3DService
 from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.metadata_service import MetadataService
 from app.services.pipeline_service import PipelineService
+from app.services.production_engine import ProductionEngine
 from app.services.project_service import CostService
 from app.services.quality_evaluation_service import QualityEvaluationService
 from app.services.remotion_service import RemotionService
@@ -141,6 +142,7 @@ class AutopilotService:
         video_adapter_factory: Any = None,
         voice_adapter_factory: Any = None,
         transcription_adapter_factory: Any = None,
+        music_adapter_factory: Any = None,
         ffmpeg_engine: Any = None,
         blender_runner: Any = None,
         remotion_runner: Any = None,
@@ -164,6 +166,7 @@ class AutopilotService:
         self._video_factory = video_adapter_factory
         self._voice_factory = voice_adapter_factory
         self._transcription_factory = transcription_adapter_factory
+        self._music_factory = music_adapter_factory
         self._ffmpeg_engine = ffmpeg_engine
         self._blender_runner = blender_runner
         self._remotion_runner = remotion_runner
@@ -819,99 +822,215 @@ class AutopilotService:
             )
             prev_continuity = ""
 
-            for idx, sc in enumerate(sb_resp.scenes, start=1):
-                scene_pct = 62 + int((idx - 1) / total_scenes * 22)
-                vtype = sc.visual_type.value
-                if vtype in _REMOTION_VISUAL_TYPES and has_remotion:
-                    self._emit(
-                        project_id,
-                        step="visual_assets",
-                        progress_pct=scene_pct,
-                        detail=f"Scene {idx}/{total_scenes}: Animating Remotion motion graphic ({sc.title})...",
-                        log_line=f"Scene {idx}/{total_scenes}: Remotion ({vtype})",
-                    )
-                    await remotion_service.generate_scene_remotion(
-                        sc.id, RemotionRenderRequest(preview_only=False)
-                    )
-                    prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
-                    continue
-                if has_blender and (
-                    vtype == "blender_3d" or (vtype == "character_animation" and prefer_3d_speaking)
-                ):
-                    tpl_override = (
-                        "character_stage"
-                        if vtype == "character_animation" and not sc.blender_template
-                        else None
-                    )
-                    self._emit(
-                        project_id,
-                        step="visual_assets",
-                        progress_pct=scene_pct,
-                        detail=f"Scene {idx}/{total_scenes}: Rendering 3D {'speaking character' if vtype == 'character_animation' else 'animation'} ({sc.title})...",
-                        log_line=f"Scene {idx}/{total_scenes}: Blender 3D ({'character_stage' if tpl_override else sc.blender_template or 'auto'})",
-                    )
-                    await blender_service.render_scene_3d(
-                        sc.id, Render3DSceneRequest(template_id=tpl_override)
-                    )
-                    prev_continuity = f"{sc.title}: {sc.environment or sc.visual_description}"[:180]
-                    continue
-
+            use_engine = (
+                self._settings.autopilot_ai_video_mode == "all_scenes"
+                and mode != ProductionMode.MOTION_GRAPHICS.value
+            )
+            if use_engine:
+                style_now = await load_project_style(self._project_repo._db, project)
+                engine = ProductionEngine(
+                    settings=self._settings,
+                    storage=self._storage,
+                    asset_service=asset_service,
+                    asset_repo=self._asset_repo,
+                    cd_repo=self._cd_repo,
+                    image_adapter_factory=self._image_factory,
+                    music_adapter_factory=self._music_factory,
+                )
+                scene_docs = await self._sb_repo.list_scenes(project_id)
+                st = _AUTOPILOT_STATE[project_id]
+                st.scenes = [
+                    {
+                        "scene_id": d["id"],
+                        "index": i + 1,
+                        "title": d.get("title", ""),
+                        "duration": float(d.get("duration_seconds") or 0),
+                        "start": float(d.get("start_seconds") or 0),
+                        "spoken": " ".join(
+                            str(x.get("text") or "") for x in d.get("spoken_lines") or []
+                        )[:200],
+                        "stage": "queued",
+                        "image_url": None,
+                        "clip_url": None,
+                        "error": None,
+                    }
+                    for i, d in enumerate(scene_docs)
+                ]
                 self._emit(
                     project_id,
                     step="visual_assets",
-                    progress_pct=scene_pct,
-                    detail=f"Scene {idx}/{total_scenes}: Generating visual & camera motion ({sc.title})...",
-                    log_line=f"Scene {idx}/{total_scenes}: AI visual + motion ({vtype})",
+                    progress_pct=62,
+                    detail="Designing the characters for this video...",
+                    log_line="Designing character reference sheets",
                 )
-                image_asset = await asset_service.generate_scene_visual(
-                    sc.id,
-                    GenerateVisualRequest(
-                        continuity_context=prev_continuity or None,
-                        override_budget=payload.override_budget,
+                aspect = (scene_docs[0].get("aspect_ratio") if scene_docs else None) or "16:9"
+                cast = await engine.ensure_character_sheets(project, style_now, aspect)
+                _AUTOPILOT_STATE[project_id].characters = [
+                    {
+                        "id": c["id"],
+                        "name": c["name"],
+                        "role": c.get("role", ""),
+                        "voice_id": c.get("voice_id"),
+                        "on_camera": c.get("on_camera", True),
+                        "image_url": c.get("visual_reference") or None,
+                    }
+                    for c in cast
+                ]
+                self._emit(
+                    project_id,
+                    progress_pct=64,
+                    detail=f"Animating {len(scene_docs)} shots with AI video + composing music...",
+                    log_line=(
+                        f"Cast ready ({', '.join(c['name'] for c in cast)}); "
+                        f"producing {len(scene_docs)} animated shots"
                     ),
                 )
-                animated_with_ai = False
-                if _wants_ai_video(self._settings.autopilot_ai_video_mode, vtype, idx):
+                done_count = {"n": 0}
+
+                async def _scene_progress(scene_id: str, update: dict[str, Any]) -> None:
+                    st2 = _AUTOPILOT_STATE[project_id]
+                    for item in st2.scenes:
+                        if item["scene_id"] == scene_id:
+                            item.update(update)
+                            if update.get("stage") in {"ready", "failed"}:
+                                done_count["n"] += 1
+                            label = item["title"]
+                            break
+                    else:
+                        label = scene_id[:8]
+                    stage = update.get("stage")
                     self._emit(
                         project_id,
-                        step="visual_assets",
-                        progress_pct=min(84, scene_pct + 1),
-                        detail=f"Scene {idx}/{total_scenes}: Animating with AI video ({sc.title})...",
-                        log_line=f"Scene {idx}/{total_scenes}: AI video clip ({vtype})",
+                        progress_pct=64 + int(done_count["n"] / max(1, len(scene_docs)) * 22),
+                        detail=f"Shot {done_count['n']}/{len(scene_docs)} done · {label}: {stage}",
+                        log_line=(
+                            f"Shot '{label}': {stage}"
+                            + (f" ({update.get('error')})" if update.get("error") else "")
+                            if stage in {"ready", "failed"}
+                            else None
+                        ),
                     )
+
+                async def _music() -> None:
                     try:
-                        await asset_service.generate_scene_video(
-                            sc.id,
-                            GenerateVideoRequest(
-                                reference_asset_id=image_asset.id,
-                                use_character_reference=False,
-                                confirm_expensive=True,
-                                override_budget=payload.override_budget,
-                            ),
-                        )
-                        animated_with_ai = True
-                    except Exception as vid_exc:
-                        # Degrade visibly to camera motion on the same image (same provider).
+                        url = await engine.generate_music(project, style_now, scene_docs)
+                        _AUTOPILOT_STATE[project_id].music_url = url
+                        self._emit(project_id, log_line="Background score composed (Lyria)")
+                    except Exception as music_exc:
                         _AUTOPILOT_STATE[project_id].warnings.append(
-                            f"AI video failed for scene {idx} ({str(vid_exc)[:140]}); "
-                            "used camera motion on the still instead."
+                            f"Music generation failed: {str(music_exc)[:160]}"
+                        )
+                        self._emit(project_id, log_line="Music generation failed; continuing")
+
+                music_task = asyncio.create_task(_music())
+                failed_ids = await engine.produce_all(
+                    scene_docs,
+                    style_now,
+                    override_budget=payload.override_budget,
+                    progress=_scene_progress,
+                    concurrency=self._settings.scene_production_concurrency,
+                )
+                await music_task
+                if failed_ids and len(failed_ids) == len(scene_docs):
+                    raise RuntimeError("Every shot failed to generate; see the scene errors.")
+                if failed_ids:
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        f"{len(failed_ids)} shot(s) failed and will render as plain frames."
+                    )
+            else:
+                for idx, sc in enumerate(sb_resp.scenes, start=1):
+                    scene_pct = 62 + int((idx - 1) / total_scenes * 22)
+                    vtype = sc.visual_type.value
+                    if vtype in _REMOTION_VISUAL_TYPES and has_remotion:
+                        self._emit(
+                            project_id,
+                            step="visual_assets",
+                            progress_pct=scene_pct,
+                            detail=f"Scene {idx}/{total_scenes}: Animating Remotion motion graphic ({sc.title})...",
+                            log_line=f"Scene {idx}/{total_scenes}: Remotion ({vtype})",
+                        )
+                        await remotion_service.generate_scene_remotion(
+                            sc.id, RemotionRenderRequest(preview_only=False)
+                        )
+                        prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
+                        continue
+                    if has_blender and (
+                        vtype == "blender_3d" or (vtype == "character_animation" and prefer_3d_speaking)
+                    ):
+                        tpl_override = (
+                            "character_stage"
+                            if vtype == "character_animation" and not sc.blender_template
+                            else None
                         )
                         self._emit(
                             project_id,
-                            log_line=f"Scene {idx}: AI video failed, falling back to camera motion",
+                            step="visual_assets",
+                            progress_pct=scene_pct,
+                            detail=f"Scene {idx}/{total_scenes}: Rendering 3D {'speaking character' if vtype == 'character_animation' else 'animation'} ({sc.title})...",
+                            log_line=f"Scene {idx}/{total_scenes}: Blender 3D ({'character_stage' if tpl_override else sc.blender_template or 'auto'})",
                         )
-                if has_ffmpeg and not animated_with_ai:
+                        await blender_service.render_scene_3d(
+                            sc.id, Render3DSceneRequest(template_id=tpl_override)
+                        )
+                        prev_continuity = f"{sc.title}: {sc.environment or sc.visual_description}"[:180]
+                        continue
+
                     self._emit(
                         project_id,
                         step="visual_assets",
-                        progress_pct=min(84, scene_pct + 2),
-                        detail=f"Scene {idx}/{total_scenes}: Animating camera motion ({sc.camera_movement or 'push_in'})...",
+                        progress_pct=scene_pct,
+                        detail=f"Scene {idx}/{total_scenes}: Generating visual & camera motion ({sc.title})...",
+                        log_line=f"Scene {idx}/{total_scenes}: AI visual + motion ({vtype})",
                     )
-                    await asset_service.animate_scene_image(
+                    image_asset = await asset_service.generate_scene_visual(
                         sc.id,
-                        AnimateImageRequest(camera_movement=sc.camera_movement),
+                        GenerateVisualRequest(
+                            continuity_context=prev_continuity or None,
+                            override_budget=payload.override_budget,
+                        ),
                     )
-                prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
+                    animated_with_ai = False
+                    if _wants_ai_video(self._settings.autopilot_ai_video_mode, vtype, idx):
+                        self._emit(
+                            project_id,
+                            step="visual_assets",
+                            progress_pct=min(84, scene_pct + 1),
+                            detail=f"Scene {idx}/{total_scenes}: Animating with AI video ({sc.title})...",
+                            log_line=f"Scene {idx}/{total_scenes}: AI video clip ({vtype})",
+                        )
+                        try:
+                            await asset_service.generate_scene_video(
+                                sc.id,
+                                GenerateVideoRequest(
+                                    reference_asset_id=image_asset.id,
+                                    use_character_reference=False,
+                                    confirm_expensive=True,
+                                    override_budget=payload.override_budget,
+                                ),
+                            )
+                            animated_with_ai = True
+                        except Exception as vid_exc:
+                            # Degrade visibly to camera motion on the same image (same provider).
+                            _AUTOPILOT_STATE[project_id].warnings.append(
+                                f"AI video failed for scene {idx} ({str(vid_exc)[:140]}); "
+                                "used camera motion on the still instead."
+                            )
+                            self._emit(
+                                project_id,
+                                log_line=f"Scene {idx}: AI video failed, falling back to camera motion",
+                            )
+                    if has_ffmpeg and not animated_with_ai:
+                        self._emit(
+                            project_id,
+                            step="visual_assets",
+                            progress_pct=min(84, scene_pct + 2),
+                            detail=f"Scene {idx}/{total_scenes}: Animating camera motion ({sc.camera_movement or 'push_in'})...",
+                        )
+                        await asset_service.animate_scene_image(
+                            sc.id,
+                            AnimateImageRequest(camera_movement=sc.camera_movement),
+                        )
+                    prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
             await _sync_pipeline(vis_stage, "completed")
             _complete_step("visual_assets")
             self._emit(
@@ -928,7 +1047,7 @@ class AutopilotService:
                 project_id,
                 step="rendering",
                 progress_pct=88,
-                detail="Compositing final MP4, subtitles & audio mix via FFmpeg...",
+                detail="Editing the final cut: shots, voices, music & transitions...",
                 log_line="Rendering final MP4 composition",
             )
             job = await render_service.start_render(

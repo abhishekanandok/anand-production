@@ -244,6 +244,33 @@ export interface AutopilotStatusResponse {
   warnings: string[];
   recent_logs?: string[];
   updated_at?: string | null;
+  scenes?: AutopilotSceneProgress[];
+  characters?: AutopilotCastMember[];
+  music_url?: string | null;
+}
+
+export type ShotStage = "queued" | "keyframe" | "animating" | "ready" | "failed";
+
+export interface AutopilotSceneProgress {
+  scene_id: string;
+  index: number;
+  title: string;
+  duration: number;
+  start: number;
+  spoken: string;
+  stage: ShotStage;
+  image_url: string | null;
+  clip_url: string | null;
+  error: string | null;
+}
+
+export interface AutopilotCastMember {
+  id: string;
+  name: string;
+  role: string;
+  voice_id: string | null;
+  on_camera: boolean;
+  image_url: string | null;
 }
 
 export interface ProjectUpdatePayload {
@@ -519,6 +546,8 @@ export interface CharacterItem {
   voice_settings: VoiceSettings;
   visual_reference: string;
   consistency_instructions: string;
+  on_camera?: boolean;
+  voice_direction?: string;
   is_reusable: boolean;
   created_at: string;
   updated_at: string;
@@ -723,8 +752,18 @@ export interface SceneItem {
   audio_segment_ids?: string[];
   production_decision_reason: string;
   blender_template: string | null;
+  start_seconds?: number;
+  spoken_lines?: SpokenLine[];
   created_at: string;
   updated_at: string;
+}
+
+export interface SpokenLine {
+  dialogue_id: string;
+  speaker_key: string;
+  speaker_name: string;
+  text: string;
+  on_camera: boolean;
 }
 
 export interface SceneValidationWarning {

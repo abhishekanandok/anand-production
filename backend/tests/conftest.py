@@ -165,8 +165,6 @@ def test_settings(tmp_path: Path) -> Settings:
         mongodb_uri="mongodb+srv://user:pass@example.mongodb.net/",
         mongodb_db_name="ai_creator_studio_test",
         gemini_api_key="super-secret-gemini-key",
-        openai_api_key=None,
-        elevenlabs_api_key=None,
     )
 
 

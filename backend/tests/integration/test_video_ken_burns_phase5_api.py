@@ -1,16 +1,13 @@
-"""Integration and unit tests for Phase 5 AI Video Engine, Runway, Capability Gating, and Ken Burns."""
+"""Integration and unit tests for Phase 5 AI Video Engine, Capability Gating, and Ken Burns."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-import httpx
-import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
-from app.core.exceptions import ProviderExecutionError
 from app.main import create_app
 from app.providers.ffmpeg.renderer import (
     RenderSceneInput,
@@ -21,8 +18,7 @@ from app.providers.ffmpeg.renderer import (
 from app.providers.registry import ProviderRegistry
 from app.providers.video.adapters import (
     MockVideoAdapter,
-    RunwayVideoAdapter,
-    make_minimal_mp4_bytes,
+        make_minimal_mp4_bytes,
 )
 from app.schemas.common import TaskType
 from tests.conftest import InMemoryMongoBackend
@@ -124,34 +120,34 @@ def test_finishing_filter_and_transition_mapping() -> None:
     assert total < 12.0
 
 
-def test_registry_runway_capability_and_mismatch_detection(tmp_path: Path) -> None:
+def test_registry_video_capability_and_mismatch_detection(tmp_path: Path) -> None:
     ok_settings = _phase5_settings(
         tmp_path,
-        video_provider="runway",
-        video_model="gen4_turbo",
-        runway_api_key="rw-test-key",
+        video_provider="gemini",
+        video_model="gemini-omni-flash-preview",
+        gemini_api_key="gem-test-key",
     )
     reg_ok = ProviderRegistry(ok_settings).evaluate_task(TaskType.VIDEO)
     assert reg_ok.is_valid is True
     assert reg_ok.status == "configured"
 
-    # OpenAI has no VIDEO_GENERATION capability -> explicitly rejected
+    # Google Cloud TTS has no VIDEO_GENERATION capability -> explicitly rejected
     bad_cap_settings = _phase5_settings(
         tmp_path,
-        video_provider="openai",
-        video_model="gen4_turbo",
-        openai_api_key="sk-test",
+        video_provider="google_tts",
+        video_model="chirp3-hd",
+        google_tts_api_key="tts-key",
     )
     reg_bad = ProviderRegistry(bad_cap_settings).evaluate_task(TaskType.VIDEO)
     assert reg_bad.is_valid is False
     assert reg_bad.status == "unsupported_capability"
 
-    # Missing RUNWAY_API_KEY
+    # Missing GEMINI_API_KEY
     missing_key = _phase5_settings(
         tmp_path,
-        video_provider="runway",
-        video_model="gen4_turbo",
-        runway_api_key=None,
+        video_provider="gemini",
+        video_model="gemini-omni-flash-preview",
+        gemini_api_key=None,
     )
     reg_missing = ProviderRegistry(missing_key).evaluate_task(TaskType.VIDEO)
     assert reg_missing.is_valid is False
@@ -224,7 +220,7 @@ async def test_animate_image_ken_burns_and_capability_guards(tmp_path: Path) -> 
 
     # Unsupported VIDEO_PROVIDER without custom factory rejects cleanly without silent fallback
     bad_app = create_app(
-        settings=_phase5_settings(tmp_path, video_provider="openai", video_model="gpt-image-2"),
+        settings=_phase5_settings(tmp_path, video_provider="google_tts", video_model="chirp3-hd"),
         db_backend=db,
     )
     async with AsyncClient(transport=ASGITransport(app=bad_app), base_url="http://test") as ac:
@@ -236,64 +232,3 @@ async def test_animate_image_ken_burns_and_capability_guards(tmp_path: Path) -> 
         assert res.json()["error"]["code"] == "UNSUPPORTED_CAPABILITY"
 
 
-async def test_runway_video_adapter_polling_and_quota(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-
-    async def _fast_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr("app.providers.video.adapters.asyncio.sleep", _fast_sleep)
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        calls.append(f"{request.method} {request.url.path}")
-        if request.url.path == "/v1/image_to_video":
-            return httpx.Response(200, json={"id": "task-rw-1"})
-        if request.url.path == "/v1/tasks/task-rw-1":
-            return httpx.Response(
-                200,
-                json={"status": "SUCCEEDED", "output": ["https://cdn.example.test/out.mp4"]},
-            )
-        if request.url.host == "cdn.example.test":
-            return httpx.Response(200, content=make_minimal_mp4_bytes())
-        return httpx.Response(429, json={"error": "rate limit"})
-
-    transport = httpx.MockTransport(_handler)
-    orig_async_client = httpx.AsyncClient
-
-    def _patched_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
-        kwargs["transport"] = transport
-        return orig_async_client(*args, **kwargs)
-
-    monkeypatch.setattr("app.providers.video.adapters.httpx.AsyncClient", _patched_client)
-
-    adapter = RunwayVideoAdapter("rw-test-key")
-    res = await adapter.generate_video(
-        prompt="Slow cinematic zoom over Himalayan peaks",
-        aspect_ratio="16:9",
-        duration_seconds=5,
-        model="gen4_turbo",
-        reference_image_bytes=b"\x89PNG\r\n\x1a\nmock",
-    )
-    assert res.provider == "runway"
-    assert res.mime_type == "video/mp4"
-    assert b"ftyp" in res.video_bytes
-    assert "POST /v1/image_to_video" in calls
-
-    # Quota 429 on /v1/text_to_video raises structured QUOTA_EXCEEDED
-    def _quota_handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(429, text="quota exceeded")
-
-    monkeypatch.setattr(
-        "app.providers.video.adapters.httpx.AsyncClient",
-        lambda *a, **kw: orig_async_client(
-            *a, **{**kw, "transport": httpx.MockTransport(_quota_handler)}
-        ),
-    )
-    with pytest.raises(ProviderExecutionError) as exc_info:
-        await adapter.generate_video(
-            prompt="Another prompt",
-            aspect_ratio="16:9",
-            duration_seconds=5,
-            model="gen4_turbo",
-        )
-    assert exc_info.value.code == "QUOTA_EXCEEDED"

@@ -1,0 +1,125 @@
+"""Prompts for the AI video model: turn a storyboard shot into acting, camera and lip-sync."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.services.style_context import ProjectStyle, ensure_visual_prompt
+
+
+def _clean(text: Any, limit: int = 400) -> str:
+    return " ".join(str(text or "").split())[:limit]
+
+
+def build_keyframe_prompt(
+    scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
+) -> str:
+    """First frame of the shot: same composition the clip will animate from."""
+    parts = [ensure_visual_prompt(scene)]
+    cast = _cast_lines(scene, characters)
+    if cast:
+        parts.append("Characters in frame: " + "; ".join(cast))
+    if scene.get("facial_expressions"):
+        parts.append(f"Expressions: {_clean(scene['facial_expressions'], 200)}")
+    parts.append("No text, captions, subtitles, logos or watermarks anywhere in the image.")
+    return " ".join(p for p in parts if p)[:1800]
+
+
+def _cast_lines(scene: dict[str, Any], characters: dict[str, dict[str, Any]]) -> list[str]:
+    out = []
+    for key in scene.get("characters") or []:
+        ch = characters.get(str(key))
+        if not ch or not ch.get("on_camera", True):
+            continue
+        look = _clean(ch.get("consistency_instructions") or ch.get("description"), 260)
+        out.append(f"{ch['name']} ({look})" if look else str(ch["name"]))
+    return out
+
+
+def build_motion_prompt(
+    scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
+) -> str:
+    """Direct the clip: what moves, how the camera moves, who says which words on camera."""
+    medium = style.animation_medium or "Cinematic, photoreal"
+    lines: list[str] = [
+        f"{medium} video. Animate the attached first frame into a living shot with real motion "
+        "and acting; keep the exact characters, design, colours and setting of the image.",
+        f"Scene: {_clean(scene.get('visual_description'), 600)}",
+    ]
+    cast = _cast_lines(scene, characters)
+    if cast:
+        lines.append("On screen: " + "; ".join(cast))
+    if scene.get("character_actions"):
+        lines.append(f"Action: {_clean(scene['character_actions'], 300)}")
+    if scene.get("facial_expressions"):
+        lines.append(f"Expressions: {_clean(scene['facial_expressions'], 200)}")
+    camera = " ".join(
+        x for x in (_clean(scene.get("camera_angle"), 80), _clean(scene.get("camera_movement"), 80)) if x
+    )
+    if camera:
+        lines.append(f"Camera: {camera}, smooth and motivated.")
+    if scene.get("lighting") or scene.get("environment"):
+        lines.append(
+            f"Setting: {_clean(scene.get('environment'), 160)}; lighting: "
+            f"{_clean(scene.get('lighting'), 120)}"
+        )
+
+    spoken = scene.get("spoken_lines") or []
+    on_cam = [s for s in spoken if s.get("on_camera") and str(s.get("text") or "").strip()]
+    if on_cam:
+        for s in on_cam:
+            lines.append(
+                f'{s.get("speaker_name") or "The character"} speaks on camera with accurate '
+                f'lip sync and natural gestures, saying: "{_clean(s["text"], 300)}"'
+            )
+        others = {s.get("speaker_name") for s in on_cam}
+        lines.append(
+            "Only " + ", ".join(sorted(n for n in others if n)) + " moves their lips; "
+            "everyone else listens and reacts."
+        )
+    elif spoken:
+        lines.append(
+            "A narrator speaks off-screen (voice-over); nobody on screen talks. Characters act, "
+            "react and move expressively instead."
+        )
+    else:
+        lines.append("No dialogue in this shot; focus on expressive motion and atmosphere.")
+    lines.append("No on-screen text, captions, subtitles, logos or watermarks.")
+    suffix = style.image_style_suffix().strip()
+    if suffix:
+        lines.append(suffix[:500])
+    return "\n".join(lines)[:2000]
+
+
+def build_safe_motion_prompt(
+    scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
+) -> str:
+    """Fallback after a safety block: no quoted dialogue, no risky actions, same look."""
+    medium = style.animation_medium or "Cinematic"
+    speaking = [
+        s.get("speaker_name") for s in scene.get("spoken_lines") or [] if s.get("on_camera")
+    ]
+    action = (
+        f"{', '.join(n for n in speaking if n)} talks cheerfully to the camera with natural lip "
+        "movement and friendly gestures."
+        if speaking
+        else "The characters react with gentle, expressive motion; the camera moves slowly."
+    )
+    return (
+        f"{medium} video. Animate the attached first frame: keep the exact characters, "
+        f"colours and setting. {action} Wholesome, family-friendly, calm, everyone safe. "
+        "No on-screen text."
+    )
+
+
+def build_safe_keyframe_prompt(
+    scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
+) -> str:
+    """Fallback first frame after a safety block: who is in frame + where, nothing risky."""
+    cast = _cast_lines(scene, characters)
+    who = "; ".join(cast) if cast else "the main character"
+    place = _clean(scene.get("environment"), 160) or "a bright, friendly room"
+    return (
+        f"{who}, smiling and talking to the camera in {place}. Medium shot, warm friendly "
+        "lighting, wholesome family-friendly scene. No text, captions or watermarks."
+    )

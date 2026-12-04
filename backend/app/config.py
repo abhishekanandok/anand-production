@@ -43,23 +43,25 @@ class Settings(BaseSettings):
     research_provider: str = "gemini"
     research_model: str = "gemini-3.8-flash"
 
-    structure_provider: str = "openai"
-    structure_model: str = "gpt-4o-mini"
+    structure_provider: str = "gemini"
+    structure_model: str = "gemini-3.8-flash"
 
     image_provider: str = "gemini"
-    image_model: str = "imagen-3.0-generate-002"
+    image_model: str = "gemini-nano-banana-2.1"
 
-    # AI Video Clip Generation:
-    #   gemini -> veo-2.0-generate-001 (requires GEMINI_API_KEY)
-    #   runway -> gen4_turbo, gen3a_turbo (requires RUNWAY_API_KEY)
+    # AI video: Gemini Omni (Interactions API) - animated clips with motion, lip-sync & audio.
     video_provider: str = "gemini"
-    video_model: str = "veo-2.0-generate-001"
+    video_model: str = "gemini-omni-flash-preview"
 
-    voice_provider: str = "elevenlabs"
-    voice_model: str = "eleven_multilingual_v2"
+    # Background music: Lyria (Interactions API, v1beta).
+    music_provider: str = "gemini"
+    music_model: str = "lyria-3-clip-preview"
 
-    transcription_provider: str = "whisper"
-    transcription_model: str = "whisper-1"
+    voice_provider: str = "gemini"
+    voice_model: str = "gemini-3.8-flash-tts"
+
+    transcription_provider: str = "gemini"
+    transcription_model: str = "gemini-3.5-flash-lite"
     lipsync_provider: str = ""
     lipsync_model: str = ""
 
@@ -73,13 +75,8 @@ class Settings(BaseSettings):
 
     # API Keys (server-side only)
     gemini_api_key: SecretStr | None = None
-    openai_api_key: SecretStr | None = None
-    elevenlabs_api_key: SecretStr | None = None
     google_tts_api_key: SecretStr | None = None
-    tavily_api_key: SecretStr | None = None
-    runway_api_key: SecretStr | None = None
     lipsync_api_key: SecretStr | None = None
-    openai_tts_model: str = "tts-1"
 
     # 3D Animation & Video Rendering
     blender_executable: str = ""
@@ -108,9 +105,11 @@ class Settings(BaseSettings):
     reference_full_video_timeout_seconds: int = Field(default=900, ge=60, le=3600)
 
     # Visual quality engine
-    # off: images + camera motion only. ai_video_scenes: Veo for ai_video/character scenes.
-    # hero_scenes: also the opening hook scene. all_image_scenes: every image scene becomes a clip.
-    autopilot_ai_video_mode: str = "hero_scenes"
+    # off: images + camera motion. ai_video_scenes / hero_scenes / all_image_scenes: legacy
+    # per-scene modes.
+    # all_scenes: every shot becomes an AI-video clip (character sheet -> keyframe -> Omni clip).
+    autopilot_ai_video_mode: str = "all_scenes"
+    scene_production_concurrency: int = Field(default=4, ge=1, le=12)
     cinematic_finishing_enabled: bool = True
     film_grain_strength: int = Field(default=7, ge=0, le=30)
 
@@ -160,14 +159,8 @@ class Settings(BaseSettings):
         """Return secret value server-side only; never serialize this to API output."""
         mapping = {
             "gemini": self.gemini_api_key,
-            "openai": self.openai_api_key,
-            "openai_tts": self.openai_api_key,
-            "whisper": self.openai_api_key,
-            "openai_whisper": self.openai_api_key,
-            "elevenlabs": self.elevenlabs_api_key,
+            # Google Cloud TTS needs its own credential (it rejects Gemini API keys).
             "google_tts": self.google_tts_api_key,
-            "tavily": self.tavily_api_key,
-            "runway": self.runway_api_key,
             "lipsync": self.lipsync_api_key,
         }
         secret = mapping.get(provider.lower())

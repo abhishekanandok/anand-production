@@ -1,4 +1,4 @@
-"""Integration tests for Drishyya Phase 2 Script, Plan Artifacts, Whisper Alignment & Audio Upload."""
+"""Integration tests for Drishyya Phase 2 Script, Plan Artifacts, Gemini Alignment & Audio Upload."""
 
 from __future__ import annotations
 
@@ -153,16 +153,16 @@ async def test_mode4_audio_to_video_upload_ingests_audio_and_aligns_words(
         assert proj_after["current_stage"] == "storyboard"
 
 
-async def test_whisper_missing_api_key_raises_422_without_silent_fallback(
+async def test_transcription_missing_api_key_raises_422_without_silent_fallback(
     tmp_path: Path,
 ) -> None:
     db = InMemoryMongoBackend(available=True)
     app = create_app(
         settings=_phase2_settings(
             tmp_path,
-            transcription_provider="whisper",
-            transcription_model="whisper-1",
-            openai_api_key=None,
+            transcription_provider="gemini",
+            transcription_model="gemini-3.5-flash-lite",
+            gemini_api_key=None,
         ),
         db_backend=db,
     )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -46,4 +48,8 @@ class AutopilotStatusResponse(BaseModel):
     error_message: str | None = None
     warnings: list[str] = Field(default_factory=list)
     recent_logs: list[str] = Field(default_factory=list)
+    # Live editor data: every shot's production state, the cast and the score.
+    scenes: list[dict[str, Any]] = Field(default_factory=list)
+    characters: list[dict[str, Any]] = Field(default_factory=list)
+    music_url: str | None = None
     updated_at: str | None = None

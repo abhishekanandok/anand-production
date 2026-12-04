@@ -52,6 +52,22 @@ CINEMATIC_VISUAL_TYPES = frozenset(
     }
 )
 
+_ANIMATED_KEYWORDS = (
+    "cartoon",
+    "animation",
+    "animated",
+    "anime",
+    "pixar",
+    "2d",
+    "3d anim",
+    "claymation",
+    "stop-motion",
+    "stop motion",
+    "motion graphics",
+    "illustrat",
+    "chibi",
+)
+
 _TRANSITION_ALIASES: dict[str, str] = {
     "hard_cut": "cut",
     "jump_cut": "cut",
@@ -156,6 +172,12 @@ def normalize_style_fields(data: dict[str, Any]) -> dict[str, Any]:
             )
         except (TypeError, ValueError):
             out["target_shot_seconds"] = None
+    for key in ("characters_on_camera", "characters_speak_on_camera"):
+        if key in out and not isinstance(out[key], bool):
+            out[key] = str(out[key]).strip().lower() in {"true", "yes", "1"}
+    for key in ("animation_medium", "character_design"):
+        if key in out:
+            out[key] = " ".join(str(out.get(key) or "").split())[:400]
     for key in ("image_prompt_style", "negative_prompt"):
         if key in out:
             out[key] = " ".join(str(out.get(key) or "").split())[:600]
@@ -207,6 +229,28 @@ class ProjectStyle:
         return out[:limit]
 
     @property
+    def animation_medium(self) -> str:
+        return str(self._first("animation_medium") or "").strip()
+
+    @property
+    def is_animated(self) -> bool:
+        """True for cartoon/anime/animated looks (no film grain, no photographic grade)."""
+        medium = f"{self.animation_medium} {self._first('visual_style') or ''}".lower()
+        return any(k in medium for k in _ANIMATED_KEYWORDS)
+
+    @property
+    def characters_on_camera(self) -> bool:
+        return any(bool(s.get("characters_on_camera")) for s in self.skills)
+
+    @property
+    def characters_speak_on_camera(self) -> bool:
+        return any(bool(s.get("characters_speak_on_camera")) for s in self.skills)
+
+    @property
+    def character_design(self) -> str:
+        return str(self._first("character_design") or "").strip()
+
+    @property
     def grade_preset(self) -> str:
         gp = str(self._first("grade_preset") or "none")
         return gp if gp in GRADE_PRESETS else "none"
@@ -226,6 +270,8 @@ class ProjectStyle:
     def image_style_suffix(self) -> str:
         """Appended to every image / AI-video prompt so all frames share one look."""
         parts: list[str] = []
+        if self.animation_medium:
+            parts.append(f"Medium: {self.animation_medium}.")
         ips = self._first("image_prompt_style")
         if ips:
             parts.append(str(ips))
@@ -271,6 +317,15 @@ class ProjectStyle:
             structure = self._merged_list("script_structure", limit=8)
             if structure:
                 lines.append("Story structure beats: " + " -> ".join(structure))
+            if self.characters_speak_on_camera:
+                lines.append(
+                    "FORMAT: character-driven. Most lines are spoken ON CAMERA by recurring "
+                    "characters talking to each other or to the viewer (not an off-screen "
+                    "narrator). Give the characters distinct personalities. Keep every spoken "
+                    "line short: one or two sentences, under about 8 seconds."
+                )
+                if self.character_design:
+                    lines.append(f"Character design language: {self.character_design}")
             audio = self._merged_list("audio_design_principles", limit=4)
             if audio:
                 lines.append("Audio/voice: " + "; ".join(audio))
@@ -286,6 +341,23 @@ class ProjectStyle:
             lines.append(
                 "VISUAL STYLE TO REPRODUCE ACROSS EVERY SCENE: " + ", ".join(self.skill_names)
             )
+            if self.animation_medium:
+                lines.append(
+                    f"MEDIUM (mandatory for every scene): {self.animation_medium}. Every scene is "
+                    "an animated video clip with real motion and acting, never a still image."
+                )
+            if self.characters_on_camera:
+                lines.append(
+                    "Characters appear on camera in most scenes; describe what they DO "
+                    "(character_actions) and their facial_expressions in every scene."
+                )
+            if self.characters_speak_on_camera:
+                lines.append(
+                    "When a character speaks a line, that character is on screen speaking it "
+                    "(lip-synced), framed medium or close-up."
+                )
+            if self.character_design:
+                lines.append(f"Character design: {self.character_design}")
             for key, label in (
                 ("visual_style", "Look"),
                 ("camera_language", "Camera language"),

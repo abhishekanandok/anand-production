@@ -75,6 +75,12 @@ class ReferenceStyleProfile(BaseModel):
     """Holistic style DNA of a whole reference video (watched end-to-end, with audio)."""
 
     style_name: str = ""
+    # What the picture fundamentally IS: e.g. "3D Pixar-style cartoon animation",
+    # "2D flat vector animation", "anime", "photoreal live-action documentary".
+    animation_medium: str = ""
+    characters_on_camera: bool = False
+    characters_speak_on_camera: bool = False
+    character_design: str = ""
     one_line_summary: str = ""
     genre_format: str = ""
     hook_formula: str = ""
@@ -155,6 +161,10 @@ class ExtractedSkillCandidate(BaseModel):
     inferred_techniques: list[str] = Field(default_factory=list)
     verified_methods: list[str] = Field(default_factory=list)
     skill_kind: str = "technique"
+    animation_medium: str = ""
+    characters_on_camera: bool = False
+    characters_speak_on_camera: bool = False
+    character_design: str = ""
     image_prompt_style: str = ""
     negative_prompt: str = ""
     grade_preset: str = "none"
@@ -199,6 +209,10 @@ class SkillUpdateRequest(BaseModel):
     reusable_prompts: list[str] | None = None
     remotion_templates: list[str] | None = None
     blender_templates: list[str] | None = None
+    animation_medium: str | None = None
+    characters_on_camera: bool | None = None
+    characters_speak_on_camera: bool | None = None
+    character_design: str | None = None
     image_prompt_style: str | None = None
     negative_prompt: str | None = None
     grade_preset: str | None = None
@@ -238,6 +252,10 @@ class CreativeSkillResponse(BaseModel):
     inferred_techniques: list[str] = Field(default_factory=list)
     verified_methods: list[str] = Field(default_factory=list)
     skill_kind: str = "technique"
+    animation_medium: str = ""
+    characters_on_camera: bool = False
+    characters_speak_on_camera: bool = False
+    character_design: str = ""
     image_prompt_style: str = ""
     negative_prompt: str = ""
     grade_preset: str = "none"

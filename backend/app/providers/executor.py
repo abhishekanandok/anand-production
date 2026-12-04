@@ -20,7 +20,6 @@ from app.providers.base import (
 )
 from app.providers.gemini.adapter import GeminiAdapter
 from app.providers.mock_adapter import MockTextAdapter
-from app.providers.openai.adapter import OpenAIAdapter
 from app.providers.registry import ProviderRegistry
 from app.schemas.common import TaskType
 
@@ -48,8 +47,6 @@ class ProviderExecutor:
         api_key = self._settings.get_provider_api_key(provider)
         if provider == "gemini":
             return GeminiAdapter(api_key=api_key or "")
-        if provider == "openai":
-            return OpenAIAdapter(api_key=api_key or "")
         raise ProviderConfigurationError(
             f"Provider '{provider}' does not have an implemented text/research adapter.",
             code="UNSUPPORTED_PROVIDER",

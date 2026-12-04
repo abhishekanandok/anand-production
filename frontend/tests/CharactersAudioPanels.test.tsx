@@ -15,13 +15,13 @@ describe("CharactersPanel", () => {
       total: 0,
     });
     vi.spyOn(studioApi, "listVoices").mockResolvedValueOnce({
-      provider: "elevenlabs",
+      provider: "gemini",
       api_key_configured: false,
       voices: [
         {
           voice_id: "v-1",
           name: "George",
-          provider: "elevenlabs",
+          provider: "gemini",
           gender: "male",
           languages: ["Hinglish", "English"],
           supports_emotion: true,
@@ -43,7 +43,7 @@ describe("CharactersPanel", () => {
       personality: "",
       language: "Hinglish",
       voice_id: "v-1",
-      voice_provider: "elevenlabs",
+      voice_provider: "gemini",
       voice_model: null,
       voice_settings: {
         speed: 1,

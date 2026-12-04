@@ -155,8 +155,6 @@ async def test_missing_environment_configuration_is_reported_safely(tmp_path: Pa
         storage_root=str(tmp_path / "storage"),
         mongodb_uri=None,
         gemini_api_key=None,
-        openai_api_key=None,
-        elevenlabs_api_key=None,
     )
     app = create_app(settings=empty_settings, db_backend=MongoDatabase(empty_settings))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

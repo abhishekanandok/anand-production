@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.character_dialogue import (
+    AICastPlan,
     AIDialogueConversionOutput,
     BatchAudioGenerationResponse,
     BatchAudioResultItem,
@@ -54,6 +56,7 @@ from app.schemas.character_dialogue import (
 )
 from app.schemas.common import ProductionStage, TaskType
 from app.services.project_service import CostService
+from app.services.style_context import load_project_style
 
 logger = logging.getLogger(__name__)
 
@@ -67,18 +70,14 @@ def _audio_url(project_id: str, audio_file_path: str | None) -> str | None:
 
 _DEFAULT_VOICE_MODELS: dict[str, str] = {
     "gemini": "gemini-3.8-flash-tts",
-    "elevenlabs": "eleven_multilingual_v2",
-    "openai_tts": "tts-1",
-    "google_tts": "wavenet",
+    "google_tts": "chirp3-hd",
     "mock": "mock-voice-v1",
 }
 
 _STARTER_VOICE_IDS: dict[str, tuple[str, str, str]] = {
     "mock": ("mock_narrator_male", "mock_scientist_female", "mock_scientist_male"),
     "gemini": ("Fenrir", "Aoede", "Puck"),
-    "openai_tts": ("onyx", "nova", "echo"),
-    "google_tts": ("hi-IN-Wavenet-B", "hi-IN-Wavenet-A", "hi-IN-Wavenet-B"),
-    "elevenlabs": ("JBFqnCBsd6RMkjVDRZzb", "EXAVITQu4vr4xnSDxMaL", "pNInz6obpgDQGcFmaJgB"),
+    "google_tts": ("hi-IN-Chirp3-HD-Charon", "hi-IN-Chirp3-HD-Kore", "hi-IN-Chirp3-HD-Puck"),
 }
 
 
@@ -125,8 +124,6 @@ class CharacterDialogueService:
             and self._settings.voice_model
         ):
             return self._settings.voice_model.strip()
-        if norm == "openai_tts" and self._settings.openai_tts_model:
-            return self._settings.openai_tts_model.strip()
         return _DEFAULT_VOICE_MODELS.get(norm, "")
 
     def _to_dialogue_response(self, doc: dict[str, Any]) -> DialogueResponse:
@@ -248,7 +245,10 @@ class CharacterDialogueService:
     # --- Dialogues ---
 
     async def _ensure_project_cast(
-        self, project: dict[str, Any], auto_seed: bool
+        self,
+        project: dict[str, Any],
+        auto_seed: bool,
+        script: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         chars = await self._cd_repo.list_project_characters(project["id"])
         if chars:
@@ -259,6 +259,123 @@ class CharacterDialogueService:
                 code="NO_CHARACTERS",
                 recovery_hint="Create at least one character or enable auto_create_default_cast.",
             )
+        if script is not None:
+            try:
+                cast = await self._cast_characters_with_ai(project, script)
+                if cast:
+                    return cast
+            except Exception as exc:  # casting must never block the pipeline
+                logger.warning("[Cast] AI casting failed, using starter cast: %s", exc)
+        return await self._create_starter_cast(project)
+
+    async def _cast_characters_with_ai(
+        self, project: dict[str, Any], script: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Invent the cast this specific script needs and give each a fitting voice."""
+        provider = (self._settings.voice_provider or "mock").strip().lower()
+        adapter = self._get_voice_adapter(provider)
+        voices = await adapter.list_voices(project.get("language"))
+        if not voices:
+            voices = await adapter.list_voices(None)
+        catalog = {v.voice_id: v for v in voices}
+        voice_lines = "\n".join(
+            f"- {v.voice_id} | {v.gender} | {v.sample_description}" for v in voices[:80]
+        )
+        style = await load_project_style(self._project_repo._db, project)
+        style_lines = []
+        if style.animation_medium:
+            style_lines.append(f"Visual medium: {style.animation_medium}")
+        if style.character_design:
+            style_lines.append(f"Character design language: {style.character_design}")
+        if style.characters_speak_on_camera:
+            style_lines.append("Characters speak on camera with lip-sync.")
+        sections = "\n\n".join(
+            f"[{s_['section_id']}] {s_['title']}\n{s_['narration_text']}"
+            for s_ in script["sections"]
+        )
+        res = await self._executor.execute_structured(
+            task_type=TaskType.STRUCTURE,
+            system_prompt=(
+                "You are a casting director. Invent the ORIGINAL characters this specific video "
+                "needs (1-5; a narrator only if the story needs one off-camera). For each give a "
+                "short snake_case speaker_key, a memorable name, role, gender, age_range, "
+                "personality, a precise reusable `appearance` (face, hair, body shape, outfit, "
+                "colours) drawn in the requested visual medium, whether they appear on_camera, "
+                "a voice_id chosen from the catalog that fits their age/gender/personality "
+                "(every character a different voice), and a one-line voice_direction "
+                "(pace, energy, accent). If the topic is about an animal, creature, object or "
+                "body part (e.g. cats, the Moon, the heart), make that subject an expressive "
+                "speaking character too, so viewers actually SEE what the video is about. "
+                "Never copy existing copyrighted characters."
+            ),
+            user_prompt=(
+                f"Topic: {project['topic']}\nLanguage: {project['language']}\n"
+                f"Audience: {project.get('target_audience', '')}\nTone: {project.get('tone', '')}\n"
+                + ("\n".join(style_lines) + "\n" if style_lines else "")
+                + f"\nVoice catalog (voice_id | gender | character):\n{voice_lines}\n\n"
+                f"Script:\n{sections}"
+            ),
+            response_schema=AICastPlan,
+        )
+        plan = (res.parsed_json or {}).get("characters") or []
+        model = self._resolve_voice_model(provider, None)
+        used_voices: set[str] = set()
+        used_keys: set[str] = set()
+        created: list[dict[str, Any]] = []
+        for member in plan[:6]:
+            key = re.sub(r"[^a-z0-9_]+", "_", str(member.get("speaker_key") or "").lower()).strip("_")
+            key = key or f"character_{len(created) + 1}"
+            while key in used_keys:
+                key = f"{key}_2"
+            used_keys.add(key)
+            gender = str(member.get("gender") or "").lower()
+            gender_enum = (
+                GenderPresentation(gender)
+                if gender in {g.value for g in GenderPresentation}
+                else GenderPresentation.UNSPECIFIED
+            )
+            voice_id = str(member.get("voice_id") or "")
+            if voice_id not in catalog or voice_id in used_voices:
+                voice_id = next(
+                    (
+                        v.voice_id
+                        for v in voices
+                        if v.voice_id not in used_voices
+                        and (gender_enum == GenderPresentation.UNSPECIFIED or v.gender == gender)
+                    ),
+                    next((v.voice_id for v in voices if v.voice_id not in used_voices), ""),
+                )
+            used_voices.add(voice_id)
+            appearance = str(member.get("appearance") or "").strip()
+            personality = str(member.get("personality") or "").strip()
+            fields = CharacterCreate(
+                speaker_key=key,
+                name=str(member.get("name") or key.title())[:120],
+                role=str(member.get("role") or "Character")[:120],
+                description=(f"{personality} Appearance: {appearance}".strip())[:1000],
+                gender_presentation=gender_enum,
+                age_range=str(member.get("age_range") or "Adult")[:60],
+                personality=personality[:500],
+                language=project["language"],
+                voice_provider=provider,
+                voice_id=voice_id or None,
+                voice_model=model or None,
+                consistency_instructions=appearance[:1000],
+                is_reusable=False,
+            ).model_dump(mode="json")
+            fields["on_camera"] = bool(member.get("on_camera", True))
+            fields["voice_direction"] = str(member.get("voice_direction") or "")[:300]
+            created.append(
+                await self._cd_repo.create_character(project_id=project["id"], fields=fields)
+            )
+        logger.info(
+            "[Cast] Project %s cast: %s",
+            project["id"][:8],
+            ", ".join(f"{c['name']} ({c['voice_id']})" for c in created),
+        )
+        return created
+
+    async def _create_starter_cast(self, project: dict[str, Any]) -> list[dict[str, Any]]:
 
         default_provider = (self._settings.voice_provider or "mock").strip().lower()
         narrator_voice, female_voice, male_voice = _STARTER_VOICE_IDS.get(
@@ -329,12 +446,15 @@ class CharacterDialogueService:
         ):
             raise BudgetExceededError(summary.current_month_actual_usd, summary.monthly_budget_usd)
 
-        chars = await self._ensure_project_cast(project, payload.auto_create_default_cast)
+        chars = await self._ensure_project_cast(
+            project, payload.auto_create_default_cast, script=script
+        )
         by_key = {c["speaker_key"]: c for c in chars}
         fallback_char = chars[0]
 
         roster_desc = "\n".join(
-            f"- speaker_key='{c['speaker_key']}', name='{c['name']}', role='{c['role']}'"
+            f"- speaker_key='{c['speaker_key']}', name='{c['name']}', role='{c['role']}', "
+            f"personality='{c.get('personality', '')}', on_camera={c.get('on_camera', True)}"
             for c in chars
         )
         sections_desc = "\n\n".join(
@@ -342,14 +462,20 @@ class CharacterDialogueService:
             for s in script["sections"]
         )
 
+        script_words = sum(len(str(s_["narration_text"]).split()) for s_ in script["sections"])
+        word_budget = max(20, round(script_words * 1.1))
         system_prompt = (
-            "Convert the script sections into structured multi-speaker dialogues using ONLY "
-            "the provided speaker_key values. Keep language natural and consistent."
+            "Split the script into structured multi-speaker dialogue lines using ONLY the "
+            "provided speaker_key values. Re-use the script's own words: do NOT add new "
+            "content, jokes or explanations, because the video length is fixed. Give lines to "
+            "the characters whose personality fits; keep each line to one or two short "
+            "sentences (under ~8 seconds spoken) so every line can be its own shot. "
+            f"HARD LIMIT: at most {word_budget} words in total across all lines."
         )
         user_prompt = (
             f"Language: {project['language']}\n"
             f"Available Characters:\n{roster_desc}\n\n"
-            f"Script Sections:\n{sections_desc}"
+            f"Script Sections ({script_words} words):\n{sections_desc}"
         )
 
         result = await self._executor.execute_structured(
@@ -359,6 +485,29 @@ class CharacterDialogueService:
             response_schema=AIDialogueConversionOutput,
         )
         parsed = result.parsed_json or {}
+        produced = sum(
+            len(str(d.get("text") or "").split()) for d in parsed.get("dialogues") or []
+        )
+        if produced > word_budget * 1.25:
+            # The converter padded the script (run 2: 54 -> 100 words, 30 s -> 39 s). Ask once
+            # more, showing it the overshoot.
+            logger.info(
+                "[Dialogues] %d words for a %d-word budget; asking for a tighter version",
+                produced,
+                word_budget,
+            )
+            retry = await self._executor.execute_structured(
+                task_type=TaskType.STRUCTURE,
+                system_prompt=system_prompt,
+                user_prompt=(
+                    f"{user_prompt}\n\nYour previous attempt used {produced} words; the limit is "
+                    f"{word_budget}. Shorten every line, keep the meaning, stay under the limit."
+                ),
+                response_schema=AIDialogueConversionOutput,
+            )
+            if retry.parsed_json and retry.parsed_json.get("dialogues"):
+                result = retry
+                parsed = retry.parsed_json
 
         entries: list[dict[str, Any]] = []
         for idx, item in enumerate(parsed.get("dialogues") or []):

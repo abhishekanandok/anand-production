@@ -17,6 +17,7 @@ from app.providers.ffmpeg.renderer import (
     RenderSceneInput,
     SubprocessFFmpegEngine,
     build_finishing_filter,
+    transition_overlap,
 )
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
@@ -325,7 +326,9 @@ class RenderService:
             srt_path: Path | None = None
             ass_path: Path | None = None
             active_sub_path: Path | None = None
-            if sub_cfg.enabled and dialogues:
+            # Subtitle files are always written as sidecars (handy for YouTube captions);
+            # they are only burned into the picture when explicitly enabled.
+            if dialogues:
                 cues = build_subtitle_cues(dialogues)
                 srt_path = renders_dir / f"{job_id}.srt"
                 srt_path.write_text(
@@ -337,7 +340,8 @@ class RenderService:
                     render_ass(cues, sub_cfg, w, h),
                     encoding="utf-8",
                 )
-                active_sub_path = ass_path if sub_cfg.format.value == "ass" else srt_path
+                if sub_cfg.enabled:
+                    active_sub_path = ass_path if sub_cfg.format.value == "ass" else srt_path
                 logger.info(
                     "[Render][job=%s] Step 1/4: Generated %d subtitle cues (SRT + ASS).",
                     job_id[:8],
@@ -359,14 +363,31 @@ class RenderService:
             # Cinematic finishing (grade/vignette/grain) follows the project's style skill.
             project_doc = await self._project_repo.get_project(project_id)
             style = await load_project_style(self._project_repo._db, project_doc)
-            cinematic_finish = (
-                build_finishing_filter(
+            if not self._settings.cinematic_finishing_enabled or style.is_animated:
+                # Cartoon/animated looks keep their clean colours: no grain, vignette or grade.
+                cinematic_finish = ""
+            else:
+                cinematic_finish = build_finishing_filter(
                     grade_preset=style.grade_preset,
                     grain_strength=int(self._settings.film_grain_strength),
                 )
-                if self._settings.cinematic_finishing_enabled
-                else ""
-            )
+
+            # Transitions overlap neighbouring shots; lengthen each shot by its overlap so the
+            # picture stays locked to the voice track instead of drifting ahead of it.
+            enable_transitions = bool(opts.get("enable_transitions", True))
+            scene_transitions = [
+                (sc.get("transition") or "crossfade") if enable_transitions else "cut"
+                for sc in scenes
+            ]
+            base_durations = [float(sc.get("duration_seconds") or 6) for sc in scenes]
+            overlaps = [
+                transition_overlap(scene_transitions[i], base_durations[i], base_durations[i + 1])
+                for i in range(len(scenes) - 1)
+            ]
+            render_durations = [
+                d + (overlaps[i] if i < len(overlaps) else 0.0)
+                for i, d in enumerate(base_durations)
+            ]
 
             segment_paths: list[Path] = []
             saved_rels = list(job.get("intermediate_scene_paths") or [])
@@ -393,6 +414,18 @@ class RenderService:
                     continue
 
                 matched_asset = assets_by_scene.get(sc["id"])
+                if matched_asset is None:
+                    # Never cut to a blank frame: borrow the nearest neighbouring shot's media
+                    # (e.g. when the AI refused both the keyframe and the clip for this shot).
+                    for offset in (-1, 1, -2, 2, -3, 3):
+                        j = idx + offset
+                        if 0 <= j < len(scenes) and scenes[j]["id"] in assets_by_scene:
+                            matched_asset = assets_by_scene[scenes[j]["id"]]
+                            await self._render_repo.append_job_log(
+                                job_id,
+                                f"Scene {idx + 1} had no visual; reused scene {j + 1}'s media.",
+                            )
+                            break
                 vis_path = (
                     self._resolve_disk_path(matched_asset["output_path"]) if matched_asset else None
                 )
@@ -412,7 +445,7 @@ class RenderService:
                     scene=RenderSceneInput(
                         scene_id=sc["id"],
                         order_index=idx,
-                        duration_seconds=float(sc["duration_seconds"]),
+                        duration_seconds=render_durations[idx],
                         visual_path=vis_path,
                         is_video=is_vid,
                         camera_movement=sc.get("camera_movement") or "Slow push-in",
@@ -535,9 +568,6 @@ class RenderService:
                                 break
                     cursor_t += float(sc.get("duration_seconds") or 6)
 
-            enable_transitions = bool(opts.get("enable_transitions", True))
-            scene_transitions = [sc.get("transition") or "crossfade" for sc in scenes]
-            scene_durations = [float(sc.get("duration_seconds") or 6) for sc in scenes]
 
             compose_kwargs: dict[str, Any] = {
                 "scene_segments": segment_paths,
@@ -554,10 +584,9 @@ class RenderService:
             sig_params = inspect.signature(self._engine.compose_final_video).parameters
             has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
             optional_compose = {
-                "scene_transitions": (
-                    scene_transitions if enable_transitions else ["cut"] * len(scenes)
-                ),
-                "scene_durations": scene_durations,
+                "scene_transitions": scene_transitions,
+                "scene_durations": render_durations,
+                "transition_overlaps": overlaps,
                 "background_music_path": bgm_path,
                 "duck_background_music": bool(opts.get("duck_background_music", True)),
                 "sfx_tracks": sfx_tracks,

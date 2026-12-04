@@ -232,6 +232,44 @@ class MockTextAdapter:
                 "production_decision_reason": "Targeted single-scene regeneration.",
                 "blender_template": None,
             }
+        elif "AICastPlan" in schema_name:
+            payload = {
+                "characters": [
+                    {
+                        "speaker_key": "narrator",
+                        "name": "Narrator",
+                        "role": "Storyteller",
+                        "gender": "male",
+                        "personality": "Warm and curious",
+                        "appearance": "Off-screen voice",
+                        "on_camera": False,
+                        "voice_id": "mock_narrator_male",
+                        "voice_direction": "Calm, steady pace",
+                    },
+                    {
+                        "speaker_key": "scientist_female",
+                        "name": "Tara",
+                        "role": "Curious young scientist",
+                        "gender": "female",
+                        "personality": "Bright, asks sharp questions",
+                        "appearance": "Round-faced cartoon girl, short black bob, yellow lab coat",
+                        "on_camera": True,
+                        "voice_id": "mock_scientist_female",
+                        "voice_direction": "Energetic and quick",
+                    },
+                    {
+                        "speaker_key": "scientist_male",
+                        "name": "Bolt",
+                        "role": "Robot sidekick",
+                        "gender": "male",
+                        "personality": "Playful, explains simply",
+                        "appearance": "Small orange robot, big blue eyes, antenna",
+                        "on_camera": True,
+                        "voice_id": "mock_scientist_male",
+                        "voice_direction": "Upbeat, slightly robotic",
+                    },
+                ]
+            }
         elif "DialogueConversion" in schema_name:
             payload = {
                 "dialogues": [

@@ -24,6 +24,7 @@ from app.providers.ffmpeg.renderer import (
     SubprocessFFmpegEngine,
 )
 from app.providers.image.adapters import build_image_adapter
+from app.providers.music.adapters import build_music_adapter
 from app.providers.registry import ProviderRegistry
 from app.providers.video.adapters import build_video_adapter
 from app.repositories.asset_repo import AssetRepository
@@ -240,6 +241,103 @@ class AssetService:
         suffix = f" Character consistency lock: {'; '.join(notes)}." if notes else ""
         return suffix, ref_ids, primary_bytes
 
+    async def _character_reference_images(
+        self, project_id: str, scene: dict[str, Any], limit: int = 3
+    ) -> list[bytes]:
+        """Reference-sheet images of the on-camera characters in this scene (for consistency)."""
+        if self._cd_repo is None:
+            return []
+        keys = {str(c).strip().lower() for c in (scene.get("characters") or []) if str(c).strip()}
+        if not keys:
+            return []
+        chars = await self._cd_repo.list_project_characters(project_id)
+        wanted = [
+            str(ch.get("visual_reference") or "")
+            for ch in chars
+            if (
+                str(ch.get("speaker_key") or "").lower() in keys
+                or str(ch.get("name") or "").lower() in keys
+            )
+            and ch.get("visual_reference")
+            and ch.get("on_camera", True)
+        ]
+        if not wanted:
+            return []
+        out: list[bytes] = []
+        for asset in await self._asset_repo.list_project_assets(project_id):
+            if asset.get("asset_type") != AssetType.CHARACTER_REFERENCE.value:
+                continue
+            fname = Path(asset["output_path"]).name
+            if not any(fname in w for w in wanted):
+                continue
+            path = self._resolve_disk_path(asset["output_path"])
+            if path.exists():
+                out.append(path.read_bytes())
+            if len(out) >= limit:
+                break
+        return out
+
+    async def generate_project_music(
+        self, project_id: str, prompt: str, *, music_adapter_factory: Any = None
+    ) -> AssetDetailResponse:
+        """Generate (or reuse) the background score for a project."""
+        provider = self._settings.music_provider or "gemini"
+        model = self._settings.music_model or "lyria-3-clip-preview"
+        cache_key = compute_asset_cache_key(
+            provider=provider,
+            model=model,
+            asset_type=AssetType.AUDIO.value,
+            prompt=prompt,
+            aspect_ratio="audio",
+        )
+        cached = await self._asset_repo.find_cached_asset(project_id=project_id, cache_key=cache_key)
+        if cached and self._resolve_disk_path(cached["output_path"]).exists():
+            return self._to_response(cached, cache_hit=True)
+        adapter = (
+            music_adapter_factory(provider)
+            if music_adapter_factory is not None
+            else build_music_adapter(self._settings, provider)
+        )
+        res = await adapter.generate_music(prompt=prompt, model=model)
+        self._storage.ensure_project_dir(project_id)
+        fname = sanitize_filename(f"music_{uuid.uuid4().hex[:8]}.{res.file_extension}")
+        out_path = self._storage.resolve_within_root(
+            "projects", sanitize_filename(project_id), "assets", fname
+        )
+        out_path.write_bytes(res.audio_bytes)
+        doc = await self._asset_repo.create_asset(
+            {
+                "project_id": project_id,
+                "scene_id": None,
+                "asset_type": AssetType.AUDIO.value,
+                "provider": res.provider,
+                "model": res.model,
+                "prompt": prompt,
+                "reference_asset_ids": [],
+                "cache_key": cache_key,
+                "output_path": str(out_path.relative_to(self._storage.root.parent)),
+                "mime_type": res.mime_type,
+                "width": None,
+                "height": None,
+                "duration_seconds": res.duration_seconds,
+                "status": "completed",
+                "approval_status": ApprovalStatus.APPROVED.value,
+                "cost_usd": res.estimated_cost_usd,
+                "is_reusable": False,
+            }
+        )
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project_id,
+            provider=res.provider,
+            model=res.model,
+            task_type=TaskType.VOICE.value,
+            input_units=1,
+            output_units=1,
+            estimated_cost_usd=res.estimated_cost_usd,
+            new_stage=ProductionStage.ASSETS.value,
+        )
+        return self._to_response(doc, cache_hit=False)
+
     async def generate_scene_visual(
         self, scene_id: str, payload: GenerateVisualRequest
     ) -> AssetDetailResponse:
@@ -298,11 +396,20 @@ class AssetService:
             if self._image_factory is not None
             else build_image_adapter(self._settings, provider)
         )
+        ref_images = (
+            await self._character_reference_images(project_id, scene)
+            if payload.use_character_reference
+            else []
+        )
+        image_kwargs: dict[str, Any] = {}
+        if ref_images:
+            image_kwargs["reference_images"] = ref_images
         res = await adapter.generate_image(
             prompt=prompt,
             aspect_ratio=aspect,
             model=model,
             timeout_seconds=self._settings.request_timeout_seconds,
+            **image_kwargs,
         )
 
         self._storage.ensure_project_dir(project_id)

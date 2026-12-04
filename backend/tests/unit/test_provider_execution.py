@@ -31,7 +31,7 @@ def test_parse_structured_response_handles_empty_and_malformed() -> None:
 
     with pytest.raises(ProviderExecutionError) as bad_json:
         parse_structured_response(
-            "{not valid json", _SampleSchema, provider="openai", model="gpt-4o-mini"
+            "{not valid json", _SampleSchema, provider="gemini", model="gemini-3.8-flash"
         )
     assert bad_json.value.code == "MALFORMED_PROVIDER_JSON"
 
@@ -52,9 +52,9 @@ async def test_executor_retries_transient_and_uses_explicit_fallback(tmp_path: P
         text_provider="gemini",
         text_model="gemini-2.5-flash",
         gemini_api_key="gem-key",
-        text_fallback_provider="openai",
-        text_fallback_model="gpt-4o-mini",
-        openai_api_key="oa-key",
+        # Explicit fallback: same vendor, cheaper/more available model.
+        text_fallback_provider="gemini",
+        text_fallback_model="gemini-3.5-flash-lite",
         max_retries=2,
     )
     registry = ProviderRegistry(settings)
@@ -65,8 +65,8 @@ async def test_executor_retries_transient_and_uses_explicit_fallback(tmp_path: P
             self.provider_name = name
 
         async def generate_structured(self, **kwargs) -> ProviderCallResult:
-            calls.append(self.provider_name)
-            if self.provider_name == "gemini":
+            calls.append(kwargs["model"])
+            if kwargs["model"] == "gemini-2.5-flash":
                 raise ProviderExecutionError(
                     "Rate limit hit",
                     code="RATE_LIMIT_EXCEEDED",
@@ -76,7 +76,7 @@ async def test_executor_retries_transient_and_uses_explicit_fallback(tmp_path: P
             return ProviderCallResult(
                 content_text='{"title":"Fallback OK","count":1}',
                 parsed_json={"title": "Fallback OK", "count": 1},
-                provider="openai",
+                provider="gemini",
                 model=kwargs["model"],
             )
 
@@ -87,10 +87,10 @@ async def test_executor_retries_transient_and_uses_explicit_fallback(tmp_path: P
         user_prompt="usr",
         response_schema=_SampleSchema,
     )
-    # 1 initial + 2 retries on gemini, then 1 explicit fallback to openai
-    assert calls == ["gemini", "gemini", "gemini", "openai"]
+    # 1 initial + 2 retries on the primary model, then 1 explicit fallback model
+    assert calls == ["gemini-2.5-flash"] * 3 + ["gemini-3.5-flash-lite"]
     assert result.fallback_used is True
-    assert result.provider == "openai"
+    assert result.model == "gemini-3.5-flash-lite"
     assert result.original_provider == "gemini"
     assert result.original_error == "Rate limit hit"
 

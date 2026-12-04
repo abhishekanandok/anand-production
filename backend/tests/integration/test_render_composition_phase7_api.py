@@ -180,7 +180,8 @@ async def test_draft_preview_export_transitions_music_ducking_and_sfx(tmp_path: 
         assert len(rec.compose_calls) == 1
         call = rec.compose_calls[0]
         assert call["transitions"] == ["crossfade", "dip_to_black"]
-        assert call["durations"] == [5.0, 7.0]
+        # Shot 1 is lengthened by its 0.45s crossfade overlap so picture stays synced to voice.
+        assert call["durations"] == [5.45, 7.0]
         assert call["bgm"] == bgm_file
         assert call["duck"] is True
         assert call["sfx"] == [(sfx_file, 0.0)]

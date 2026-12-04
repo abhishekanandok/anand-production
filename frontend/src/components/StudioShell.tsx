@@ -23,7 +23,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Studio Home", icon: LayoutDashboard },
   { href: "/projects", label: "My Videos", icon: FolderKanban },
-  { href: "/characters", label: "3D & Cast", icon: Users },
+  { href: "/voices", label: "Voices", icon: Users },
   { href: "/references", label: "Style Studio", icon: Clapperboard },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

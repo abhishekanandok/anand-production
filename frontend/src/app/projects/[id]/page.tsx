@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ProjectWorkspaceClient } from "@/components/ProjectWorkspaceClient";
+import { ProjectEditorClient } from "@/components/ProjectEditorClient";
 
 async function ProjectWorkspaceLoader({
   params,
@@ -7,7 +7,7 @@ async function ProjectWorkspaceLoader({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <ProjectWorkspaceClient projectId={id} />;
+  return <ProjectEditorClient projectId={id} />;
 }
 
 export default function ProjectDetailPage({

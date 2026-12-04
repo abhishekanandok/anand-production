@@ -26,26 +26,25 @@ def _skills_settings(tmp_path: Path, research_provider: str = "mock") -> Setting
         text_provider="mock",
         text_model="mock-model-v1",
         research_provider=research_provider,
-        research_model="mock-model-v1" if research_provider == "mock" else "gpt-4o-mini",
+        research_model="mock-model-v1" if research_provider == "mock" else "chirp3-hd",
         structure_provider="mock",
         structure_model="mock-model-v1",
         transcription_provider="mock",
         transcription_model="mock-whisper-v1",
-        openai_api_key="sk-test" if research_provider == "openai" else None,
         gemini_api_key="test-gemini-key",
     )
 
 
-async def test_capability_validation_rejects_video_understanding_on_openai_and_non_vision_provider(
+async def test_capability_validation_rejects_analysis_on_non_vision_provider(
     tmp_path: Path,
 ) -> None:
-    # OpenAI lacks VIDEO_UNDERSTANDING; ElevenLabs lacks VISION_ANALYSIS
-    s = _skills_settings(tmp_path, research_provider="openai")
+    # Google Cloud TTS is voice-only: no vision or video understanding.
+    s = _skills_settings(tmp_path, research_provider="google_tts")
     reg = ProviderRegistry(s)
     assert reg.supports_capability("gemini", "gemini-4-carbon", AICapability.VIDEO_UNDERSTANDING)[0] is True
-    assert reg.supports_capability("openai", "gpt-4o", AICapability.VISION_ANALYSIS)[0] is True
-    assert reg.supports_capability("openai", "gpt-4o", AICapability.VIDEO_UNDERSTANDING)[0] is False
-    assert reg.supports_capability("elevenlabs", "eleven_multilingual_v2", AICapability.VISION_ANALYSIS)[0] is False
+    assert reg.supports_capability("gemini", "gemini-3.8-flash", AICapability.VISION_ANALYSIS)[0] is True
+    assert reg.supports_capability("google_tts", "chirp3-hd", AICapability.VISION_ANALYSIS)[0] is False
+    assert reg.supports_capability("google_tts", "chirp3-hd", AICapability.VIDEO_UNDERSTANDING)[0] is False
 
     executor = ProviderExecutor(s, reg)
     from pydantic import BaseModel
@@ -60,7 +59,7 @@ async def test_capability_validation_rejects_video_understanding_on_openai_and_n
             response_schema=Dummy,
             require_video_understanding=True,
         )
-    assert "VIDEO_UNDERSTANDING" in str(exc_info.value) or "video_understanding" in str(exc_info.value)
+    assert "vision" in str(exc_info.value).lower() or "video" in str(exc_info.value).lower()
 
 
 async def test_reference_analysis_skill_extraction_immutable_versioning_and_compare(

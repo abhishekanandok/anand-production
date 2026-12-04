@@ -44,74 +44,21 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
             "gemini-3.8-flash-tts",
             "gemini-3.8-flash-lite-tts",
             "imagen-3.0-generate-002",
-            "veo-2.0-generate-001",
+            "gemini-omni-flash-preview",
+            "lyria-3-clip-preview",
         ),
-        notes="Supports text, research, structured output, images, TTS audio, transcription, and Veo video.",
-    ),
-    "openai": ProviderSpec(
-        name="openai",
-        display_name="OpenAI",
-        capabilities=frozenset(
-            {
-                AICapability.TEXT_GENERATION,
-                AICapability.RESEARCH,
-                AICapability.STRUCTURED_OUTPUT,
-                AICapability.VISION_ANALYSIS,
-                AICapability.IMAGE_GENERATION,
-                AICapability.SPEECH_GENERATION,
-                AICapability.SPEECH_TRANSCRIPTION,
-                AICapability.EMBEDDINGS,
-            }
+        notes=(
+            "Text, research, structured output, images (Nano Banana), TTS, transcription, "
+            "Gemini Omni video with native audio, and Lyria music."
         ),
-        requires_api_key=True,
-        sample_models=(
-            "gpt-4o-mini",
-            "gpt-4.1",
-            "gpt-image-2",
-            "gpt-image-1",
-            "tts-1",
-        ),
-        notes="Supports text, structured JSON, image generation, and OpenAI TTS.",
-    ),
-    "elevenlabs": ProviderSpec(
-        name="elevenlabs",
-        display_name="ElevenLabs Voice",
-        capabilities=frozenset({AICapability.SPEECH_GENERATION}),
-        requires_api_key=True,
-        sample_models=("eleven_multilingual_v2", "eleven_flash_v2_5"),
-        notes="Multilingual Hindi/Hinglish/English expressive voice synthesis.",
     ),
     "google_tts": ProviderSpec(
         name="google_tts",
-        display_name="Google Cloud TTS",
+        display_name="Google Cloud Text-to-Speech",
         capabilities=frozenset({AICapability.SPEECH_GENERATION}),
         requires_api_key=True,
-        sample_models=("standard", "wavenet", "neural2"),
-        notes="Alternative multilingual speech synthesis provider.",
-    ),
-    "openai_tts": ProviderSpec(
-        name="openai_tts",
-        display_name="OpenAI TTS",
-        capabilities=frozenset({AICapability.SPEECH_GENERATION}),
-        requires_api_key=True,
-        sample_models=("tts-1", "tts-1-hd", "gpt-4o-mini-tts"),
-        notes="Uses OPENAI_API_KEY for speech synthesis.",
-    ),
-    "whisper": ProviderSpec(
-        name="whisper",
-        display_name="OpenAI Whisper Alignment",
-        capabilities=frozenset({AICapability.SPEECH_TRANSCRIPTION}),
-        requires_api_key=True,
-        sample_models=("whisper-1", "gpt-4o-transcribe"),
-        notes="Uses OPENAI_API_KEY for audio transcription and word-level timestamp alignment.",
-    ),
-    "runway": ProviderSpec(
-        name="runway",
-        display_name="Runway Gen-4 / Gen-3",
-        capabilities=frozenset({AICapability.VIDEO_GENERATION}),
-        requires_api_key=True,
-        sample_models=("gen4_turbo", "gen3a_turbo", "gen4_aleph"),
-        notes="Requires RUNWAY_API_KEY for text-to-video and image-to-video generation.",
+        sample_models=("chirp3-hd", "neural2", "wavenet"),
+        notes="Google Cloud TTS voices; needs GOOGLE_TTS_API_KEY (Gemini keys are rejected).",
     ),
     "mock": ProviderSpec(
         name="mock",
@@ -125,10 +72,7 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
 
 # Model prefixes/hints to detect obvious cross-provider/cross-capability misconfiguration
 _KNOWN_UNSUPPORTED_MODEL_HINTS: dict[str, tuple[str, ...]] = {
-    "gemini": ("gpt-", "o1", "o3", "eleven_", "tts-", "gen3", "gen4"),
-    "openai": ("gemini-", "imagen-", "veo-", "eleven_", "gen3", "gen4"),
-    "elevenlabs": ("gpt-", "gemini-", "veo-", "imagen-", "gen3", "gen4"),
-    "runway": ("gpt-", "gemini-", "veo-", "imagen-", "eleven_", "tts-"),
+    "gemini": ("gpt-", "o1", "o3", "eleven_", "tts-1", "gen3", "gen4", "whisper"),
 }
 
 

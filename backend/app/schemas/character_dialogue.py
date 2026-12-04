@@ -83,6 +83,8 @@ class CharacterResponse(BaseModel):
     voice_settings: VoiceSettingsSchema
     visual_reference: str
     consistency_instructions: str
+    on_camera: bool = True
+    voice_direction: str = ""
     is_reusable: bool
     created_at: datetime
     updated_at: datetime
@@ -170,6 +172,25 @@ class DialogueUpdate(BaseModel):
 
 class DialogueReorderRequest(BaseModel):
     dialogue_ids: list[str] = Field(..., min_length=1)
+
+
+class AICastMember(BaseModel):
+    """One character the casting director invents for THIS video."""
+
+    speaker_key: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=120)
+    role: str = Field(default="Character", max_length=120)
+    gender: str = "unspecified"
+    age_range: str = "Adult"
+    personality: str = ""
+    appearance: str = ""
+    on_camera: bool = True
+    voice_id: str = ""
+    voice_direction: str = ""
+
+
+class AICastPlan(BaseModel):
+    characters: list[AICastMember] = Field(min_length=1, max_length=6)
 
 
 class AIDialogueEntry(BaseModel):

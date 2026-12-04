@@ -127,7 +127,7 @@ class SceneCreateRequest(BaseModel):
 
 class SceneUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=200)
-    duration_seconds: int | None = Field(default=None, ge=1, le=600)
+    duration_seconds: float | None = Field(default=None, ge=0.5, le=600)
     section_id: str | None = Field(default=None, max_length=80)
     dialogue_ids: list[str] | None = None
     characters: list[str] | None = None
@@ -183,7 +183,7 @@ class SceneResponse(BaseModel):
     storyboard_id: str
     order_index: int
     title: str
-    duration_seconds: int
+    duration_seconds: float
     section_id: str
     dialogue_ids: list[str]
     characters: list[str]
@@ -212,6 +212,8 @@ class SceneResponse(BaseModel):
     remotion_spec: dict[str, Any] | None = None
     production_decision_reason: str
     blender_template: str | None = None
+    start_seconds: float = 0.0
+    spoken_lines: list[dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -220,7 +222,7 @@ class StoryboardResponse(BaseModel):
     id: str
     project_id: str
     script_id: str
-    total_duration_seconds: int
+    total_duration_seconds: float
     status: str
     approved_at: datetime | None = None
     provider: str

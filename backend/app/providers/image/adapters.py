@@ -7,13 +7,11 @@ import base64
 import struct
 import zlib
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
-import openai
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
-from openai import AsyncOpenAI
 
 from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
@@ -53,6 +51,7 @@ class ImageProviderAdapter(Protocol):
         aspect_ratio: str,
         model: str,
         timeout_seconds: int = 120,
+        reference_images: list[bytes] | None = None,
     ) -> ImageGenerationResult: ...
 
 
@@ -81,6 +80,14 @@ def make_deterministic_png(width: int, height: int, seed_text: str) -> bytes:
     )
 
 
+def _sniff_image_mime(data: bytes) -> str:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
 class MockImageAdapter:
     """Deterministic offline image generator producing valid PNG bytes."""
 
@@ -94,6 +101,7 @@ class MockImageAdapter:
         aspect_ratio: str,
         model: str,
         timeout_seconds: int = 120,
+        reference_images: list[bytes] | None = None,
     ) -> ImageGenerationResult:
         if aspect_ratio not in self.supported_aspect_ratios:
             raise ProviderExecutionError(
@@ -133,6 +141,7 @@ class GeminiImageAdapter:
         aspect_ratio: str,
         model: str,
         timeout_seconds: int = 120,
+        reference_images: list[bytes] | None = None,
     ) -> ImageGenerationResult:
         if aspect_ratio not in self.supported_aspect_ratios:
             raise ProviderExecutionError(
@@ -146,16 +155,42 @@ class GeminiImageAdapter:
             normalized = model.strip().lower()
             if "nano-banana" in normalized:
                 op_name = "interactions.create"
-                interaction_input = f"{prompt}\n\nAspect ratio: {aspect_ratio}."
+                refs = [r for r in (reference_images or []) if r][:4]
+                text = prompt
+                if refs:
+                    text = (
+                        f"{prompt}\n\nThe attached image(s) are the character/style reference: "
+                        "keep the same character design, proportions, colours and art style."
+                    )
+                interaction_input: Any = (
+                    [
+                        *(
+                            {
+                                "type": "image",
+                                "data": base64.b64encode(r).decode(),
+                                "mime_type": _sniff_image_mime(r),
+                            }
+                            for r in refs
+                        ),
+                        {"type": "text", "text": text},
+                    ]
+                    if refs
+                    else text
+                )
                 start_time = log_gemini_request(
                     operation=op_name,
                     model=model,
-                    payload={"input": interaction_input, "aspect_ratio": aspect_ratio},
+                    payload={"prompt": text, "aspect_ratio": aspect_ratio, "refs": len(refs)},
                 )
                 resp = await asyncio.wait_for(
                     self._client.aio.interactions.create(
                         model=model,
                         input=interaction_input,
+                        response_format={
+                            "type": "image",
+                            "aspect_ratio": aspect_ratio,
+                            "image_size": "2K",
+                        },
                     ),
                     timeout=timeout_seconds,
                 )
@@ -297,99 +332,14 @@ class GeminiImageAdapter:
         )
 
 
-class OpenAIImageAdapter:
-    """OpenAI Image generation adapter."""
-
-    provider_name = "openai"
-    supported_aspect_ratios = frozenset({"16:9", "9:16", "1:1"})
-
-    def __init__(self, api_key: str) -> None:
-        if not api_key or not api_key.strip():
-            raise ProviderConfigurationError("OPENAI_API_KEY is missing.", code="MISSING_API_KEY")
-        self._api_key = api_key
-
-    async def generate_image(
-        self,
-        *,
-        prompt: str,
-        aspect_ratio: str,
-        model: str,
-        timeout_seconds: int = 120,
-    ) -> ImageGenerationResult:
-        if aspect_ratio not in self.supported_aspect_ratios:
-            raise ProviderExecutionError(
-                f"OpenAI image generator does not support aspect ratio '{aspect_ratio}'.",
-                code="UNSUPPORTED_ASPECT_RATIO",
-                status_code=422,
-            )
-        size_map = {"16:9": "1536x1024", "9:16": "1024x1536", "1:1": "1024x1024"}
-        size = size_map[aspect_ratio]
-        w, h = (int(x) for x in size.split("x"))
-
-        client = AsyncOpenAI(api_key=self._api_key, timeout=float(timeout_seconds))
-        try:
-            resp = await client.images.generate(
-                model=model or "gpt-image-2",
-                prompt=prompt,
-                size=size,
-                n=1,
-            )
-        except openai.APITimeoutError as exc:
-            raise ProviderExecutionError(
-                f"OpenAI image timed out after {timeout_seconds}s.",
-                code="PROVIDER_TIMEOUT",
-                status_code=504,
-                retryable=True,
-            ) from exc
-        except openai.AuthenticationError as exc:
-            raise ProviderConfigurationError(
-                "OPENAI_API_KEY was rejected.", code="INVALID_API_KEY"
-            ) from exc
-        except openai.RateLimitError as exc:
-            raise ProviderExecutionError(
-                "OpenAI image rate limit exceeded.",
-                code="RATE_LIMIT_EXCEEDED",
-                status_code=429,
-                retryable=True,
-            ) from exc
-        except Exception as exc:
-            raise ProviderExecutionError(
-                f"OpenAI image generation failed: {exc}",
-                code="IMAGE_GENERATION_FAILED",
-                status_code=502,
-            ) from exc
-        finally:
-            await client.close()
-
-        b64 = resp.data[0].b64_json if resp.data else None
-        if not b64:
-            raise ProviderExecutionError(
-                "OpenAI returned no image payload.",
-                code="EMPTY_IMAGE_RESPONSE",
-                status_code=502,
-            )
-        return ImageGenerationResult(
-            image_bytes=base64.b64decode(b64),
-            file_extension="png",
-            mime_type="image/png",
-            width=w,
-            height=h,
-            provider=self.provider_name,
-            model=model or "gpt-image-2",
-            estimated_cost_usd=0.04,
-        )
-
-
 def build_image_adapter(settings: Settings, provider: str) -> ImageProviderAdapter:
     normalized = (provider or "").strip().lower()
     if normalized == "mock":
         return MockImageAdapter()
     if normalized == "gemini":
         return GeminiImageAdapter(settings.get_provider_api_key("gemini") or "")
-    if normalized == "openai":
-        return OpenAIImageAdapter(settings.get_provider_api_key("openai") or "")
     raise ProviderConfigurationError(
         f"Image provider '{provider}' is not supported.",
         code="UNSUPPORTED_IMAGE_PROVIDER",
-        recovery_hint="Configure IMAGE_PROVIDER as gemini, openai, or mock.",
+        recovery_hint="Set IMAGE_PROVIDER=gemini.",
     )

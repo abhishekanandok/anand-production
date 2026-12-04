@@ -299,7 +299,7 @@ export function AudioDialoguePanel({ projectId }: { projectId: string }) {
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-cyan-200"
           >
             <Captions className="h-3.5 w-3.5" />
-            Align Words (Whisper)
+            Align Words
           </button>
           <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 cursor-pointer">
             <Upload className="h-3.5 w-3.5" />
@@ -556,7 +556,7 @@ export function AudioDialoguePanel({ projectId }: { projectId: string }) {
               {d.word_timings && d.word_timings.length > 0 ? (
                 <div className="pt-1 space-y-1">
                   <div className="text-[10px] uppercase tracking-wider text-cyan-300">
-                    Word Timestamps ({d.alignment_provider ?? "whisper"})
+                    Word Timestamps ({d.alignment_provider ?? "gemini"})
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {d.word_timings.slice(0, 24).map((w, wIdx) => (

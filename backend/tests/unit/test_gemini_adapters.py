@@ -82,7 +82,8 @@ async def test_gemini_image_adapter_uses_interactions_for_nano_banana() -> None:
 
     async def _fake_interactions_create(**kwargs: Any) -> Any:
         assert kwargs["model"] == "gemini-nano-banana-2.1"
-        assert "16:9" in kwargs["input"]
+        assert kwargs["response_format"]["aspect_ratio"] == "16:9"
+        assert kwargs["input"] == "Swaasta healthcare ecosystem"
         return SimpleNamespace(
             output_image=SimpleNamespace(mime_type="image/jpeg", data=payload)
         )

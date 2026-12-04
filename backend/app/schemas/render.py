@@ -20,7 +20,8 @@ class SubtitleFormat(StrEnum):
 
 
 class SubtitleConfig(BaseModel):
-    enabled: bool = True
+    # Off by default: captions are delivered as .srt/.ass sidecars, never burned in.
+    enabled: bool = False
     format: SubtitleFormat = SubtitleFormat.ASS
     position: str = Field(default="bottom", pattern="^(bottom|top|center)$")
     font_name: str = Field(default="Arial", max_length=80)

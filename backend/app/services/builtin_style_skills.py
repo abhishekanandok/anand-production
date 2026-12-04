@@ -49,6 +49,69 @@ def _style(**fields: Any) -> dict[str, Any]:
 
 BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
     _style(
+        id="builtin-style-talking-cartoon",
+        name="Talking 3D Cartoon Characters",
+        description=(
+            "Pixar-style 3D animated story where expressive original characters act and speak "
+            "their lines on camera with lip-sync, in bright, appealing worlds. Ideal for "
+            "explainers for all ages, kids' science, mythology and fun facts."
+        ),
+        animation_medium="3D Pixar-style cartoon animation",
+        characters_on_camera=True,
+        characters_speak_on_camera=True,
+        character_design=(
+            "Appealing stylised proportions (big heads, large expressive eyes), soft rounded "
+            "shapes, clean saturated colours, distinctive silhouettes and simple outfits"
+        ),
+        visual_style="Bright, warm 3D animated feature-film look with soft global illumination.",
+        camera_language=(
+            "Medium shots and close-ups on whoever is speaking, reaction shots, playful "
+            "push-ins on punchlines, wide establishing shots for new places."
+        ),
+        composition_rules=[
+            "The speaking character is framed medium or close-up, facing camera or partner.",
+            "Keep two-character conversations in clear over-the-shoulder or two-shot framing.",
+        ],
+        lighting_rules=["Soft warm key with gentle rim light; colourful, friendly world lighting."],
+        animation_techniques=[
+            "Full-body acting: gestures, head tilts, squash-and-stretch reactions",
+            "Lip-synced dialogue on every spoken line",
+        ],
+        transition_rules=["Quick cuts between speakers; whip pans to new locations."],
+        editing_rhythm="Cut on every line change; 2-4 s shots, faster on jokes.",
+        audio_design_principles=[
+            "Playful orchestral or ukulele/marimba score under dialogue; cartoon foley accents."
+        ],
+        image_prompt_style=(
+            "3D Pixar-style animated film still, appealing stylised characters, big expressive "
+            "eyes, soft global illumination, warm saturated colours, clean shapes, subsurface "
+            "skin, cinematic depth of field"
+        ),
+        negative_prompt="photoreal humans, live action, text, captions, watermark, creepy faces",
+        grade_preset="none",
+        preferred_transitions=["cut", "whip_pan", "zoom_in", "crossfade"],
+        preferred_visual_types=["character_animation", "ai_video"],
+        target_shot_seconds=3.0,
+        narration_style=(
+            "Characters talk to each other and to the viewer; playful, curious, short lines; "
+            "one character asks, another explains with a fun analogy."
+        ),
+        hook_formula="A character reacts to something surprising and asks the viewer a question.",
+        script_structure=[
+            "Character hook question",
+            "Funny wrong guess",
+            "Simple explanation with a visual analogy",
+            "Surprising extra fact",
+            "Callback joke ending",
+        ],
+        signature_moves=[
+            "Reaction close-up after each surprise",
+            "Character points at the thing being explained",
+        ],
+        do_rules=["Every spoken line is shown on the speaking character", "Keep characters on-model"],
+        dont_rules=["No narrator-over-stills", "No on-screen text"],
+    ),
+    _style(
         id="builtin-style-object-documentary",
         name="Cinematic Object Documentary (hidden-history)",
         description=(

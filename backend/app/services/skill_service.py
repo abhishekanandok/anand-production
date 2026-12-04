@@ -114,6 +114,11 @@ def _merge_profile_into_master(
         if value not in (None, "", [], {}) and out.get(key) in (None, "", [], {}, "none"):
             out[key] = value
 
+    _fill("animation_medium", profile.get("animation_medium"))
+    _fill("character_design", profile.get("character_design"))
+    for flag in ("characters_on_camera", "characters_speak_on_camera"):
+        if profile.get(flag) and not out.get(flag):
+            out[flag] = True
     _fill("image_prompt_style", profile.get("image_prompt_style"))
     _fill("negative_prompt", profile.get("negative_prompt"))
     _fill("grade_preset", profile.get("grade_preset"))
@@ -329,6 +334,12 @@ class SkillService:
             f"Per-shot observations:\n" + "\n".join(digest_lines) + "\n\n"
             "Produce this video's complete STYLE DNA so an autonomous studio can make a brand-new "
             "video on a completely different topic that looks, sounds and is paced the same way. "
+            "FIRST identify animation_medium precisely (e.g. '3D Pixar-style cartoon "
+            "animation', '2D flat vector cartoon', 'anime', 'photoreal live-action "
+            "documentary', 'motion-graphics explainer'), whether characters appear on camera "
+            "(characters_on_camera) and whether they SPEAK on camera with moving lips "
+            "(characters_speak_on_camera), and describe the character_design language "
+            "(proportions, faces, outfits, colours) without copying specific characters. "
             "Be concrete and production-ready: image_prompt_style must be a reusable image "
             "generation suffix (lens, lighting, palette, texture, era, rendering style) of at most "
             "60 words. grade_preset must be one of: " + ", ".join(GRADE_PRESETS) + ". "
@@ -631,7 +642,8 @@ class SkillService:
                 "same style. NEVER copy the source's story, trademarks, people or footage.\n"
                 "Return 3-5 skills. The FIRST skill MUST have skill_kind='master_style': the "
                 "complete, self-sufficient recipe for the whole look & feel, with EVERY field "
-                "filled (image_prompt_style, negative_prompt, grade_preset, preferred_transitions, "
+                "filled (animation_medium, characters_on_camera, characters_speak_on_camera, "
+                "character_design, image_prompt_style, negative_prompt, grade_preset, preferred_transitions, "
                 "preferred_visual_types, target_shot_seconds, narration_style, hook_formula, "
                 "script_structure, signature_moves, do_rules, dont_rules, camera_language, "
                 "lighting_rules, composition_rules, editing_rhythm). The others have "

@@ -1,12 +1,11 @@
-"""OpenAI TTS and Google Cloud TTS voice provider adapters."""
+"""Google Cloud Text-to-Speech voice provider adapter."""
 
 from __future__ import annotations
 
 import base64
+import logging
 
 import httpx
-import openai
-from openai import AsyncOpenAI
 
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
 from app.providers.voice.base import (
@@ -15,52 +14,7 @@ from app.providers.voice.base import (
     VoiceSynthesisResult,
 )
 
-OPENAI_TTS_VOICES: tuple[VoiceProfileInfo, ...] = (
-    VoiceProfileInfo(
-        voice_id="onyx",
-        name="Onyx (Deep Male)",
-        provider="openai_tts",
-        gender="male",
-        languages=("Hinglish", "Hindi", "English"),
-        supports_emotion=False,
-        supports_speed=True,
-        supports_pitch=False,
-        sample_description="Deep documentary male voice.",
-    ),
-    VoiceProfileInfo(
-        voice_id="nova",
-        name="Nova (Clear Female)",
-        provider="openai_tts",
-        gender="female",
-        languages=("Hinglish", "Hindi", "English"),
-        supports_emotion=False,
-        supports_speed=True,
-        supports_pitch=False,
-        sample_description="Energetic, clear female voice.",
-    ),
-    VoiceProfileInfo(
-        voice_id="alloy",
-        name="Alloy (Neutral)",
-        provider="openai_tts",
-        gender="neutral",
-        languages=("Hinglish", "Hindi", "English"),
-        supports_emotion=False,
-        supports_speed=True,
-        supports_pitch=False,
-        sample_description="Balanced neutral voice.",
-    ),
-    VoiceProfileInfo(
-        voice_id="echo",
-        name="Echo (Male Conversational)",
-        provider="openai_tts",
-        gender="male",
-        languages=("Hinglish", "Hindi", "English"),
-        supports_emotion=False,
-        supports_speed=True,
-        supports_pitch=False,
-        sample_description="Conversational male speaker.",
-    ),
-)
+logger = logging.getLogger(__name__)
 
 GOOGLE_TTS_VOICES: tuple[VoiceProfileInfo, ...] = (
     VoiceProfileInfo(
@@ -99,103 +53,6 @@ GOOGLE_TTS_VOICES: tuple[VoiceProfileInfo, ...] = (
 )
 
 
-class OpenAITTSAdapter:
-    """Adapter for OpenAI Text-to-Speech API."""
-
-    provider_name = "openai_tts"
-    supported_languages = frozenset({"Hinglish", "Hindi", "English"})
-    supports_emotion = False
-    supports_speed = True
-    supports_pitch = False
-    max_text_length = 4096
-
-    def __init__(self, api_key: str) -> None:
-        self._api_key = api_key.strip()
-
-    async def list_voices(self, language: str | None = None) -> list[VoiceProfileInfo]:
-        return [v for v in OPENAI_TTS_VOICES if not language or language in v.languages]
-
-    async def synthesize(
-        self,
-        *,
-        text: str,
-        voice_id: str,
-        language: str,
-        emotion: str,
-        settings: VoiceSettings,
-        model: str,
-        timeout_seconds: int = 60,
-    ) -> VoiceSynthesisResult:
-        if not self._api_key:
-            raise ProviderConfigurationError(
-                "OPENAI_API_KEY is missing for OpenAI TTS.",
-                code="MISSING_API_KEY",
-            )
-        if language not in self.supported_languages:
-            raise ProviderExecutionError(
-                f"OpenAI TTS does not support '{language}'.",
-                code="UNSUPPORTED_LANGUAGE",
-                status_code=422,
-            )
-
-        warnings: list[str] = []
-        if settings.pitch != 0.0:
-            warnings.append("OpenAI TTS does not support pitch adjustment; pitch ignored.")
-
-        client = AsyncOpenAI(api_key=self._api_key, timeout=float(timeout_seconds))
-        try:
-            resp = await client.audio.speech.create(
-                model=model or "tts-1",
-                voice=voice_id,
-                input=text,
-                speed=max(0.25, min(4.0, settings.speed)),
-                response_format="mp3",
-            )
-            audio_bytes = resp.read()
-        except openai.APITimeoutError as exc:
-            raise ProviderExecutionError(
-                f"OpenAI TTS timed out after {timeout_seconds}s.",
-                code="PROVIDER_TIMEOUT",
-                status_code=504,
-                retryable=True,
-            ) from exc
-        except openai.AuthenticationError as exc:
-            raise ProviderConfigurationError(
-                "OPENAI_API_KEY was rejected.", code="INVALID_API_KEY"
-            ) from exc
-        except openai.RateLimitError as exc:
-            raise ProviderExecutionError(
-                "OpenAI TTS rate limit exceeded.",
-                code="RATE_LIMIT_EXCEEDED",
-                status_code=429,
-                retryable=True,
-            ) from exc
-        except Exception as exc:
-            raise ProviderExecutionError(
-                f"OpenAI TTS failed: {exc}",
-                code="VOICE_GENERATION_FAILED",
-                status_code=502,
-                retryable=True,
-            ) from exc
-        finally:
-            await client.close()
-
-        est_duration = round(max(0.5, len(text.split()) / 2.3 / max(0.25, settings.speed)), 2)
-        est_cost = round((len(text) / 1_000_000) * 15.0, 6)
-        return VoiceSynthesisResult(
-            audio_bytes=audio_bytes,
-            file_extension="mp3",
-            mime_type="audio/mpeg",
-            duration_seconds=est_duration,
-            provider=self.provider_name,
-            model=model or "tts-1",
-            voice_id=voice_id,
-            characters_billed=len(text),
-            estimated_cost_usd=est_cost,
-            warnings=warnings,
-        )
-
-
 class GoogleTTSAdapter:
     """Adapter for Google Cloud Text-to-Speech REST API."""
 
@@ -210,7 +67,62 @@ class GoogleTTSAdapter:
         self._api_key = api_key.strip()
 
     async def list_voices(self, language: str | None = None) -> list[VoiceProfileInfo]:
-        return [v for v in GOOGLE_TTS_VOICES if not language or language in v.languages]
+        """Every Google Cloud TTS voice for Indian & English locales (live catalog).
+
+        Falls back to a small curated list when no key is configured or the API is unreachable.
+        """
+        voices = await self._fetch_catalog() if self._api_key else []
+        if not voices:
+            voices = list(GOOGLE_TTS_VOICES)
+        return [v for v in voices if not language or language in v.languages]
+
+    async def _fetch_catalog(self) -> list[VoiceProfileInfo]:
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.get(
+                    "https://texttospeech.googleapis.com/v1/voices",
+                    params={"key": self._api_key},
+                )
+            if resp.status_code >= 400:
+                logger.warning("[GoogleTTS] Voice catalog unavailable (%s)", resp.status_code)
+                return []
+            raw = resp.json().get("voices") or []
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("[GoogleTTS] Voice catalog fetch failed: %s", exc)
+            return []
+        out: list[VoiceProfileInfo] = []
+        for v in raw:
+            codes = list(v.get("languageCodes") or [])
+            langs: set[str] = set()
+            if any(c.startswith("hi-") for c in codes):
+                langs |= {"Hindi", "Hinglish"}
+            if any(c == "en-IN" for c in codes):
+                langs |= {"English", "Hinglish"}
+            elif any(c.startswith("en-") for c in codes):
+                langs.add("English")
+            if not langs:
+                continue
+            name = str(v.get("name") or "")
+            gender = str(v.get("ssmlGender") or "neutral").lower()
+            tier = next(
+                (t for t in ("Chirp3-HD", "Chirp-HD", "Studio", "Neural2", "Wavenet", "News",
+                             "Polyglot", "Standard") if t in name),
+                "Voice",
+            )
+            out.append(
+                VoiceProfileInfo(
+                    voice_id=name,
+                    name=f"{name} ({gender.title()})",
+                    provider="google_tts",
+                    gender=gender,
+                    languages=tuple(sorted(langs)),
+                    supports_emotion=False,
+                    supports_speed=True,
+                    supports_pitch="Chirp" not in name,
+                    sample_description=f"Google Cloud {tier} voice, {', '.join(codes)}.",
+                )
+            )
+        return out
 
     async def synthesize(
         self,

@@ -300,8 +300,8 @@ async def test_voice_preview_uses_provider_default_model_when_env_uses_different
 ) -> None:
     db = InMemoryMongoBackend(available=True)
     settings = _phase3_settings(tmp_path)
-    settings.voice_provider = "openai_tts"
-    settings.voice_model = "tts-1"
+    settings.voice_provider = "gemini"
+    settings.voice_model = "gemini-3.8-flash-tts"
     app = create_app(settings=settings, db_backend=db)
 
     seen_models: list[tuple[str, str]] = []
@@ -330,11 +330,11 @@ async def test_voice_preview_uses_provider_default_model_when_env_uses_different
         res = await ac.post(
             "/api/v1/voices/preview",
             json={
-                "provider": "elevenlabs",
-                "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+                "provider": "google_tts",
+                "voice_id": "hi-IN-Chirp3-HD-Charon",
                 "text": "Preview line",
                 "language": "Hinglish",
             },
         )
         assert res.status_code == 200
-        assert seen_models == [("elevenlabs", "eleven_multilingual_v2")]
+        assert seen_models == [("google_tts", "chirp3-hd")]

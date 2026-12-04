@@ -8,11 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-import openai
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
-from openai import AsyncOpenAI
 
 from app.config import Settings
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
@@ -116,138 +114,6 @@ class MockTranscriptionAdapter:
             provider=self.provider_name,
             model=model or "mock-whisper-v1",
             estimated_cost_usd=0.0,
-        )
-
-
-class OpenAIWhisperAdapter:
-    """OpenAI Whisper transcription adapter extracting word-level timestamps."""
-
-    provider_name = "whisper"
-
-    def __init__(self, api_key: str) -> None:
-        if not api_key or not api_key.strip():
-            raise ProviderConfigurationError(
-                "OPENAI_API_KEY is required for Whisper word-level audio alignment.",
-                code="MISSING_API_KEY",
-                recovery_hint="Set OPENAI_API_KEY in .env or switch TRANSCRIPTION_PROVIDER.",
-            )
-        self._api_key = api_key.strip()
-
-    async def transcribe_with_words(
-        self,
-        *,
-        audio_path: Path,
-        model: str,
-        language_hint: str | None = None,
-        text_hint: str | None = None,
-        duration_hint: float | None = None,
-        timeout_seconds: int = 120,
-    ) -> TranscriptionResult:
-        if not audio_path.exists():
-            raise ProviderExecutionError(
-                f"Audio file missing for Whisper alignment: {audio_path.name}",
-                code="MISSING_AUDIO_FILE",
-                status_code=404,
-            )
-        lang_code = None
-        if language_hint:
-            low = language_hint.lower()
-            if low == "english":
-                lang_code = "en"
-            elif low == "hindi":
-                lang_code = "hi"
-
-        client = AsyncOpenAI(api_key=self._api_key, timeout=float(timeout_seconds))
-        try:
-            with open(audio_path, "rb") as fh:
-                kwargs: dict[str, Any] = {
-                    "model": model or "whisper-1",
-                    "file": fh,
-                    "response_format": "verbose_json",
-                    "timestamp_granularities": ["word", "segment"],
-                }
-                if lang_code:
-                    kwargs["language"] = lang_code
-                if text_hint:
-                    kwargs["prompt"] = text_hint[:200]
-                resp = await client.audio.transcriptions.create(**kwargs)
-        except openai.APITimeoutError as exc:
-            raise ProviderExecutionError(
-                f"Whisper alignment timed out after {timeout_seconds}s.",
-                code="PROVIDER_TIMEOUT",
-                status_code=504,
-                retryable=True,
-            ) from exc
-        except openai.AuthenticationError as exc:
-            raise ProviderConfigurationError(
-                "OPENAI_API_KEY was rejected by Whisper API.",
-                code="INVALID_API_KEY",
-            ) from exc
-        except Exception as exc:
-            raise ProviderExecutionError(
-                f"Whisper transcription failed: {exc}",
-                code="TRANSCRIPTION_FAILED",
-                status_code=502,
-            ) from exc
-        finally:
-            await client.close()
-
-        raw_words = getattr(resp, "words", None) or []
-        words = [
-            WordTiming(
-                word=str(
-                    getattr(w, "word", "") or (w.get("word") if isinstance(w, dict) else "")
-                ).strip(),
-                start=round(
-                    float(
-                        getattr(w, "start", 0.0) if not isinstance(w, dict) else w.get("start", 0.0)
-                    ),
-                    3,
-                ),
-                end=round(
-                    float(getattr(w, "end", 0.0) if not isinstance(w, dict) else w.get("end", 0.0)),
-                    3,
-                ),
-            )
-            for w in raw_words
-            if str(getattr(w, "word", "") or (w.get("word") if isinstance(w, dict) else "")).strip()
-        ]
-
-        raw_segments = getattr(resp, "segments", None) or []
-        segments: list[TranscriptionSegment] = []
-        for s in raw_segments:
-            st = float(getattr(s, "start", 0.0) if not isinstance(s, dict) else s.get("start", 0.0))
-            en = float(getattr(s, "end", 0.0) if not isinstance(s, dict) else s.get("end", 0.0))
-            tx = str(
-                getattr(s, "text", "") if not isinstance(s, dict) else s.get("text", "")
-            ).strip()
-            seg_words = [w for w in words if st - 0.05 <= w.start <= en + 0.05]
-            segments.append(
-                TranscriptionSegment(start=round(st, 3), end=round(en, 3), text=tx, words=seg_words)
-            )
-
-        text_out = str(getattr(resp, "text", "") or text_hint or "").strip()
-        dur = float(
-            getattr(resp, "duration", 0.0) or duration_hint or (words[-1].end if words else 2.0)
-        )
-        if not words and text_out:
-            words = build_even_word_timings(text_out, dur)
-        if not segments and text_out:
-            segments = [
-                TranscriptionSegment(start=0.0, end=round(dur, 3), text=text_out, words=words)
-            ]
-
-        # Whisper API costs $0.006 per minute
-        est_cost = round((dur / 60.0) * 0.006, 6)
-        return TranscriptionResult(
-            text=text_out,
-            language=str(getattr(resp, "language", "") or language_hint or "Hinglish"),
-            duration_seconds=round(dur, 3),
-            segments=segments,
-            words=words,
-            provider=self.provider_name,
-            model=model or "whisper-1",
-            estimated_cost_usd=est_cost,
         )
 
 
@@ -397,15 +263,13 @@ class GeminiTranscriptionAdapter:
 def build_transcription_adapter(
     settings: Settings, provider: str | None = None
 ) -> TranscriptionAdapter:
-    norm = (provider or settings.transcription_provider or "whisper").strip().lower()
+    norm = (provider or settings.transcription_provider or "gemini").strip().lower()
     if norm == "mock":
         return MockTranscriptionAdapter()
     if norm == "gemini":
         return GeminiTranscriptionAdapter(settings.get_provider_api_key("gemini") or "")
-    if norm in {"whisper", "openai_whisper", "openai"}:
-        return OpenAIWhisperAdapter(settings.get_provider_api_key("openai") or "")
     raise ProviderConfigurationError(
         f"Transcription provider '{norm}' is not supported.",
         code="UNSUPPORTED_TRANSCRIPTION_PROVIDER",
-        recovery_hint="Set TRANSCRIPTION_PROVIDER to gemini, whisper, or mock.",
+        recovery_hint="Set TRANSCRIPTION_PROVIDER=gemini.",
     )

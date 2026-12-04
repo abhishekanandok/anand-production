@@ -125,12 +125,27 @@ _XFADE_TRANSITIONS: dict[str, str] = {
 _FAST_TRANSITIONS = frozenset({"whip_pan", "glitch_cut", "flash_white", "flash", "zoom_in"})
 
 
+def transition_overlap(
+    name: str, prev_dur: float, next_dur: float, transition_duration: float = 0.45
+) -> float:
+    """Seconds two neighbouring segments overlap for a given transition."""
+    raw = (name or "crossfade").strip().lower().replace("-", "_").replace(" ", "_")
+    if raw == "cut":
+        return 0.04
+    t_dur = max(0.1, min(1.0, float(transition_duration)))
+    td = min(t_dur, max(0.05, prev_dur * 0.35), max(0.05, next_dur * 0.35))
+    if raw in _FAST_TRANSITIONS:
+        td = min(td, 0.28)
+    return td
+
+
 def build_xfade_filter_graph(
     *,
     segment_durations: list[float],
     transitions: list[str],
     fps: int = 30,
     transition_duration: float = 0.45,
+    overlaps: list[float] | None = None,
 ) -> tuple[str, float]:
     """Build an FFmpeg xfade filter chain across 2+ segments. Returns (filter_complex, total_duration)."""
     if len(segment_durations) < 2:
@@ -150,13 +165,11 @@ def build_xfade_filter_graph(
             (transitions[idx - 1] if idx - 1 < len(transitions) else "crossfade").strip().lower()
         )
         raw_t = raw_t.replace("-", "_").replace(" ", "_")
-        xfade_name = _XFADE_TRANSITIONS.get(raw_t, "fade")
-        step_td = min(t_dur, max(0.05, durs[idx - 1] * 0.35), max(0.05, durs[idx] * 0.35))
-        if raw_t in _FAST_TRANSITIONS:
-            step_td = min(step_td, 0.28)
-        if raw_t == "cut":
-            step_td = 0.04
-            xfade_name = "fade"
+        xfade_name = "fade" if raw_t == "cut" else _XFADE_TRANSITIONS.get(raw_t, "fade")
+        if overlaps is not None and idx - 1 < len(overlaps):
+            step_td = max(0.02, float(overlaps[idx - 1]))
+        else:
+            step_td = transition_overlap(raw_t, durs[idx - 1], durs[idx], t_dur)
         offset = max(0.0, elapsed - step_td)
         out_label = "[vxout]" if idx == len(durs) - 1 else f"[vx{idx}]"
         chains.append(
@@ -241,6 +254,7 @@ class FFmpegEngineProtocol(Protocol):
         duck_background_music: bool = True,
         sfx_tracks: list[tuple[Path, float]] | None = None,
         transition_duration: float = 0.45,
+        transition_overlaps: list[float] | None = None,
     ) -> Path: ...
 
     async def run_qa_checks(
@@ -402,6 +416,7 @@ class SubprocessFFmpegEngine:
         duck_background_music: bool = True,
         sfx_tracks: list[tuple[Path, float]] | None = None,
         transition_duration: float = 0.45,
+        transition_overlaps: list[float] | None = None,
     ) -> Path:
         ffmpeg_exe, _ = self.check_installed()
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -425,6 +440,7 @@ class SubprocessFFmpegEngine:
                 transitions=transitions,
                 fps=fps,
                 transition_duration=transition_duration,
+                overlaps=transition_overlaps,
             )
             seg_inputs: list[str] = []
             for seg in scene_segments:
@@ -524,7 +540,7 @@ class SubprocessFFmpegEngine:
             if has_music and background_music_path is not None:
                 audio_inputs.extend(["-stream_loop", "-1", "-i", str(background_music_path)])
                 filter_parts.append(
-                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total_dur:.3f},volume=0.22[bgm_base]"
+                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total_dur:.3f},volume=0.22,afade=t=out:st={max(0.0, total_dur - 2.5):.3f}:d=2.5[bgm_base]"
                 )
                 in_idx += 1
                 if existing_audio and duck_background_music:
