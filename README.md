@@ -1,67 +1,148 @@
 # AI Creator Studio
 
-Personal AI-assisted video production studio for creating documentaries, animated stories, multi-speaker Hinglish/Hindi/English videos, and social shorts.
+A personal, single-user AI video production studio. It turns a topic (or an uploaded voiceover) into a finished long-form YouTube video plus Shorts/Reels, thumbnails and publishing metadata. Supported formats include documentaries, animated stories, multi-speaker Hinglish/Hindi/English videos and motion graphics.
 
-## Phase 1 Architecture (Foundation)
+```
+Topic → Research → Script → Characters → Voice → Alignment → Storyboard → Visuals / 3D / Motion Graphics
+      → Memes → Composition → FFmpeg Render → Shorts → Thumbnail & Metadata
+```
 
-- **Backend**: FastAPI + Pydantic v2 + PyMongo (`AsyncMongoClient`) connected to Cloud MongoDB Atlas (`backend/`)
-- **Frontend**: Next.js (App Router) + TypeScript + Tailwind CSS dark-first UI (`frontend/`)
-- **Storage**: Local project asset/render workspace under `storage/projects/{project_id}/`
+Every expensive or creative step has a human approval gate, cost tracking and retry/fallback handling. You can also hand the whole run to **Autopilot**.
 
-## Environment Setup
+---
 
-1. Copy `.env.example` to `.env` and fill in `MONGODB_URI` (already configured locally if provided) and any AI provider API keys needed in Phase 2+ (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`).
-2. Never commit `.env` or `storage/`.
+## Repository layout
 
-## Running Locally
+| Path | What it is |
+|---|---|
+| [backend/](backend/) | FastAPI + Pydantic v2 + PyMongo async API (`/api/v1`). Python ≥ 3.12, managed with `uv`. |
+| [backend/app/providers/](backend/app/providers/) | Provider adapters: OpenAI, Gemini, ElevenLabs/Google/OpenAI TTS, Tavily, Runway, Whisper, Blender, FFmpeg, Remotion, plus a `mock` adapter. |
+| [backend/app/services/](backend/app/services/) | Business logic, one service per production stage (research, storyboard, render, shorts, director, autopilot, …). |
+| [frontend/](frontend/) | Next.js 16 (App Router) + React 19 + Tailwind 4, dark-first studio UI. |
+| [remotion/](remotion/) | Remotion 4 project used to render motion-graphics scenes. `src/generated/` holds per-scene TSX written by the backend. |
+| [assets/3d/templates/](assets/3d/templates/) | Parameterized Blender (`bpy`) scene templates: space, black hole, science lab, historical environment, data viz, character stage. |
+| `storage/` | Runtime workspace (git-ignored): `storage/projects/{project_id}/…`, exports, memes. |
+| [project.md](project.md) | The original master specification and phase plan. |
 
-### Backend (FastAPI)
+## Prerequisites
+
+- **Python 3.12+** and [**uv**](https://docs.astral.sh/uv/)
+- **Node.js 20+** and npm
+- **MongoDB**: a MongoDB Atlas cluster or a local `mongod`
+- **FFmpeg + ffprobe** on `PATH` (needed for rendering, scene detection and QA)
+- *Optional:* **Blender** for 3D scenes (set `BLENDER_EXECUTABLE`)
+- *Optional:* API keys for the providers you plan to use (see below)
+
+The Settings page (`/settings`) and `GET /api/v1/providers/status` show which tools and providers are detected.
+
+## Quick start
 
 ```powershell
+# 1. Configure environment
+copy .env.example .env        # then edit .env: set MONGODB_URI and at least one AI provider key
+
+# 2. Backend  →  http://127.0.0.1:8000  (OpenAPI docs at /docs)
 cd backend
 uv sync
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
 
-### Frontend (Next.js)
-
-```powershell
+# 3. Frontend →  http://localhost:3000   (in a second terminal)
 cd frontend
 npm install
 npm run dev
+
+# 4. Remotion (only for motion-graphics mode)
+cd remotion
+npm install
 ```
 
-Open `http://localhost:3000`.
+The frontend calls `http://127.0.0.1:8000/api/v1` by default. To point it elsewhere, set `NEXT_PUBLIC_API_URL`.
 
-## Running Tests
+> **No API keys yet?** Set `DEFAULT_AI_PROVIDER=mock` and set the text, research and structure providers to `mock`. You can then try the research, script and storyboard steps without paid calls.
 
-### Backend (`pytest` + `ruff`)
+## Configuration
+
+All configuration lives in the root `.env`. [.env.example](.env.example) documents every variable. Each AI task has its own provider and model, so you can mix vendors:
+
+| Task | Provider / model vars | Options |
+|---|---|---|
+| Script, metadata | `TEXT_PROVIDER`, `TEXT_MODEL` | `openai`, `gemini`, `mock` |
+| Topic research | `RESEARCH_PROVIDER`, `RESEARCH_MODEL` | `openai`, `gemini` (+ `TAVILY_API_KEY` for web search) |
+| Storyboard | `STRUCTURE_PROVIDER`, `STRUCTURE_MODEL` | `openai`, `gemini` |
+| Images, thumbnails | `IMAGE_PROVIDER`, `IMAGE_MODEL` | `openai`, `gemini` |
+| AI video clips | `VIDEO_PROVIDER`, `VIDEO_MODEL` | `gemini` (Veo), `runway` |
+| Voice | `VOICE_PROVIDER`, `VOICE_MODEL` | `openai_tts`, `elevenlabs`, `google_tts` |
+| Word alignment | `TRANSCRIPTION_PROVIDER`, `TRANSCRIPTION_MODEL` | `whisper`, `gemini` |
+| Lip-sync | `LIPSYNC_PROVIDER`, `LIPSYNC_MODEL` | optional; the feature stays gated when empty |
+
+- **Fallbacks** are explicit and off by default. Enable one with `TEXT_FALLBACK_PROVIDER`/`_MODEL`, `RESEARCH_FALLBACK_*` or `STRUCTURE_FALLBACK_*`.
+- **Cost control:** `MONTHLY_BUDGET_USD`, `ENABLE_COST_TRACKING`, `REQUIRE_APPROVAL_BEFORE_EXPENSIVE_GENERATION`.
+- **Reliability:** `MAX_RETRIES`, `REQUEST_TIMEOUT_SECONDS`, `MAX_CONCURRENT_GENERATIONS`.
+- API keys are read only by the backend and never reach the frontend. Never commit `.env` or `storage/`.
+
+## Production modes
+
+A project's `production_mode` decides which pipeline stages run. Stage state is persisted, so a failed stage can be retried or resumed (`/projects/{id}/pipeline/resume`).
+
+| Mode | Stages |
+|---|---|
+| `documentary` (default) | research → script → voice → alignment → storyboard → approval → visuals → composition → render → export |
+| `cinematic_ai` | same as documentary, plus a **characters** stage after script |
+| `motion_graphics` | script → voice → alignment → storyboard → approval → **remotion_codegen** → render → export |
+| `audio_to_video` | **audio_upload** → alignment → storyboard → approval → visuals → composition → render → export |
+
+## Studio features
+
+| UI route | Feature |
+|---|---|
+| `/` | Dashboard: projects, global cost summary, provider readiness |
+| `/projects/new`, `/projects/[id]` | Project workspace: research (approval gate), section-wise script editor with version history, dialogues, storyboard (9 visual types, lock/reorder/regenerate), visuals, memes, render jobs, Shorts, metadata, audit log |
+| `/characters`, `/voices` | Reusable characters (reference sheets, GLB/BLEND upload) and voice previews |
+| `/assets` | Asset library: generate, upload, replace, approve, reuse and download; content-hash caching |
+| `/templates` | 3D Blender scene template catalogue |
+| `/references` | **Reference Studio:** upload or import reference videos, run scene detection and analysis, and extract versioned **Creative Skills** |
+| `/director` | **AI Director:** picks and combines Creative Skills into a production plan bound to the pipeline, then runs post-render **quality evaluation** (blank-frame detection, bounded scene regeneration, feedback into skills) |
+| `/settings` | Provider and system-tool status |
+
+**Autopilot** (`/projects/{id}/autopilot`, with live progress streamed over SSE) runs a project end to end without manual steps.
+
+Rendering uses FFmpeg. Render jobs are persistent and can be cancelled or resumed, and finished scenes are kept when you resume. Renders include speaker-coloured SRT/ASS subtitles and automated QA. Shorts come in 15/30/45/60 s presets for YouTube Shorts and Instagram/Facebook Reels and are re-rendered vertically (9:16) with captions.
+
+## API
+
+The backend serves everything under `/api/v1`. Browse the interactive docs at **http://127.0.0.1:8000/docs** once it is running. Routes are defined in:
+
+- [backend/app/api/v1/router.py](backend/app/api/v1/router.py): projects, research, script, characters, dialogues and voice, storyboard and scenes, assets, 3D, memes, rendering, Shorts, metadata, pipeline, autopilot, costs
+- [backend/app/api/v1/reference_router.py](backend/app/api/v1/reference_router.py): reference videos and Creative Skills
+- [backend/app/api/v1/director_router.py](backend/app/api/v1/director_router.py): director plans and quality evaluations
+
+## Testing
+
+Backend tests use an in-memory Mongo backend (see [backend/tests/conftest.py](backend/tests/conftest.py)), so they need no database or API keys.
 
 ```powershell
+# Backend
 cd backend
 uv run pytest -v
 uv run ruff check app tests
-```
 
-### Frontend (`Vitest` + `next build` + `eslint`)
-
-```powershell
+# Frontend
 cd frontend
-npm test
+npm test          # Vitest
 npm run lint
 npm run build
+
+# Remotion
+cd remotion
+npm run typecheck
 ```
 
-## Phase Status
+## Extending
 
-- **Phase 0**: Repository assessment & architecture plan — Complete
-- **Phase 1**: Application foundation (Dashboard, Project CRUD, Cloud MongoDB persistence, Provider Registry, System Tool Readiness, Tests) — Complete
-- **Phase 2**: Research & Script Generation (Gemini & OpenAI adapters, retry/backoff & explicit fallback, grounded research & approval gate, Hinglish/Hindi/English script generation, section-wise editor & version history, Tests) — Complete
-- **Phase 3**: Multi-Character Storytelling & Multiple Voices (Reusable characters, multi-speaker structured dialogues, ElevenLabs/OpenAI TTS/Google TTS/Mock voice adapters, per-dialogue synthesis & previews, Tests) — Complete
-- **Phase 4**: Storyboard & Scene Planning (Script-to-scene planning across 9 visual types, camera/lighting/audio metadata, scene locking, reordering, single-scene regeneration, proportional visual timeline, Tests) — Complete
-- **Phase 5**: Visual Asset Generation (Image & AI Video adapters, content-hash caching, upload/replace/approve/reuse/download, approval & budget gating, Tests) — Complete
-- **Phase 6**: 3D Animation & Characters (Blender subprocess runner, 6 parameterized 3D scene templates, character reference sheets & GLB/BLEND upload, `/templates` studio, Tests) — Complete
-- **Phase 7**: Meme & Reaction Engine (Licensed & original reaction library, scene-aware suggestions with sensitive-topic guardrails, audio sync modes, human approval UI, Tests) — Complete
-- **Phase 8**: FFmpeg Video Editing & Rendering (Persistent render jobs, cancel/resume with intermediate scene preservation, SRT/ASS speaker-colored subtitles, automated QA verification, Tests) — Complete
-- **Phase 9**: Shorts & Social Media Repurposing (Highlight extraction, 15/30/45/60s YouTube Shorts/IG Reels/FB Reels presets, 9:16 vertical re-rendering with captions, Tests) — Complete
-- **Phase 10**: Thumbnails, Metadata & Final Polish (YouTube SEO titles/descriptions/tags/hashtags/pinned comments, 16:9 AI thumbnails, project audit trail, global & project cost analytics, E2E Scenarios 1–5 tests) — Complete
+- **New AI provider:** add an adapter under [backend/app/providers/](backend/app/providers/), register it in [registry.py](backend/app/providers/registry.py), and add its prices to [pricing.py](backend/app/providers/pricing.py).
+- **New 3D template:** add a `bpy` script to [assets/3d/templates/](assets/3d/templates/). Shared helpers are in `common_bpy.py`.
+- **Next.js version note:** the frontend uses Next.js 16, whose APIs differ from older versions. See [frontend/AGENTS.md](frontend/AGENTS.md) before changing framework-level code.
+
+## Status
+
+Phases 0–10 of [project.md](project.md) are complete: foundation, research and script, multi-character voices, storyboard, visual assets, 3D, memes, FFmpeg rendering, Shorts, and thumbnails/metadata. Later work added the pipeline state machine, Remotion motion graphics, Reference Studio and Creative Skills, the AI Director with quality evaluation, and Autopilot.
