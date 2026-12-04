@@ -186,3 +186,35 @@ async def test_provider_status_never_leaks_api_keys(client: AsyncClient) -> None
     costs = await client.get("/api/v1/costs/summary")
     assert costs.status_code == 200
     assert costs.json()["monthly_budget_usd"] == 50.0
+
+
+async def test_video_focus_auto_and_character_speaking_defaults(client: AsyncClient) -> None:
+    auto_char = await client.post(
+        "/api/v1/projects",
+        json={
+            "topic": "3D host explaining quantum computers",
+            "video_focus": "auto",
+            "autonomous_mode": True,
+        },
+    )
+    assert auto_char.status_code == 201
+    p1 = auto_char.json()
+    assert p1["production_mode"] == "cinematic_ai"
+    assert p1["target_duration_seconds"] == 60
+    assert p1["output_format"] == "Shorts 9:16"
+    assert "speaking" in p1["visual_style"].lower()
+    assert p1["category"] == "Technology"
+
+    story = await client.post(
+        "/api/v1/projects",
+        json={
+            "topic": "Mystery legend of the lost ship",
+            "video_focus": "storytelling",
+            "autonomous_mode": True,
+        },
+    )
+    assert story.status_code == 201
+    p2 = story.json()
+    assert p2["production_mode"] == "cinematic_ai"
+    assert p2["content_style"] == "Cinematic storytelling"
+    assert p2["category"] == "Mystery"

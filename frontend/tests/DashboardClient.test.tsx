@@ -52,7 +52,7 @@ describe("DashboardClient", () => {
     render(<DashboardClient />);
 
     expect(await screen.findByText("Black Holes Mystery")).toBeInTheDocument();
-    expect(screen.getByText(/Hinglish/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Hinglish/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it("displays clear recovery alert when backend or database is unavailable", async () => {

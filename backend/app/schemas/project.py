@@ -29,15 +29,90 @@ def _extract_short_topic(raw_text: str, max_len: int = 240) -> str:
     return raw_text.strip()[:max_len]
 
 
+def _resolve_video_focus_defaults(focus: str, topic: str) -> dict[str, Any]:
+    """Choose best production mode, style, and category when creator picks Auto or a core focus."""
+    low = topic.lower()
+    chosen = focus.strip().lower()
+    if chosen == "auto":
+        if any(
+            k in low
+            for k in (
+                "character",
+                "host",
+                "avatar",
+                "speak",
+                "talking",
+                "dialogue",
+                "podcast",
+                "interview",
+                "coach",
+            )
+        ):
+            chosen = "character_speaking"
+        elif any(
+            k in low
+            for k in (
+                "story",
+                "tale",
+                "mystery",
+                "adventure",
+                "myth",
+                "journey",
+                "crime",
+                "real-life",
+                "fiction",
+                "legend",
+            )
+        ):
+            chosen = "storytelling"
+        else:
+            chosen = "documentary"
+
+    cat = ProjectCategory.SCIENCE.value
+    if any(k in low for k in ("history", "ancient", "king", "war", "1830", "1900", "century")):
+        cat = ProjectCategory.HISTORY.value
+    elif any(k in low for k in ("mystery", "secret", "unsolved", "ghost", "ufo")):
+        cat = ProjectCategory.MYSTERY.value
+    elif any(k in low for k in ("ai", "tech", "software", "robot", "computer", "code")):
+        cat = ProjectCategory.TECHNOLOGY.value
+    elif any(k in low for k in ("story", "tale", "legend", "boy", "girl", "man", "woman")):
+        cat = ProjectCategory.INTERESTING_STORIES.value
+
+    if chosen == "character_speaking":
+        return {
+            "production_mode": ProductionMode.CINEMATIC_AI.value,
+            "content_style": ContentStyle.ANIMATED_STORYTELLING.value,
+            "visual_style": "3D character speaking animation + studio lighting",
+            "narration_preference": NarrationPreference.MULTIPLE_SPEAKERS.value,
+            "category": cat,
+        }
+    if chosen == "storytelling":
+        return {
+            "production_mode": ProductionMode.CINEMATIC_AI.value,
+            "content_style": ContentStyle.CINEMATIC_STORYTELLING.value,
+            "visual_style": "Continuous cinematic storytelling + recurring character continuity",
+            "narration_preference": NarrationPreference.MULTIPLE_SPEAKERS.value,
+            "category": cat,
+        }
+    return {
+        "production_mode": ProductionMode.DOCUMENTARY.value,
+        "content_style": ContentStyle.DOCUMENTARY.value,
+        "visual_style": "3D reconstruction + motion graphics + documentary cinema",
+        "narration_preference": NarrationPreference.MULTIPLE_SPEAKERS.value,
+        "category": cat,
+    }
+
+
 class ProjectCreate(BaseModel):
     """Payload to create a new video production project."""
 
     topic: str = Field(..., min_length=2, max_length=500)
     title: str | None = Field(default=None, max_length=200)
+    video_focus: str | None = Field(default=None, max_length=40)
     production_mode: ProductionMode = ProductionMode.DOCUMENTARY
     category: ProjectCategory = ProjectCategory.SCIENCE
     language: ProjectLanguage = ProjectLanguage.HINGLISH
-    target_duration_seconds: int = Field(default=600, ge=15, le=7200)
+    target_duration_seconds: int = Field(default=60, ge=15, le=7200)
     content_style: ContentStyle = ContentStyle.DOCUMENTARY
     visual_style: str = Field(
         default="3D animation + cinematic AI video",
@@ -45,7 +120,7 @@ class ProjectCreate(BaseModel):
         max_length=150,
     )
     narration_preference: NarrationPreference = NarrationPreference.MULTIPLE_SPEAKERS
-    output_format: OutputFormat = OutputFormat.YOUTUBE_16_9
+    output_format: OutputFormat = OutputFormat.SHORTS_9_16
     humor_level: str = Field(default="Moderate", max_length=50)
     meme_usage_enabled: bool = True
     autonomous_mode: bool = False
@@ -64,9 +139,9 @@ class ProjectCreate(BaseModel):
     def _promote_long_prompt_to_instructions(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        raw_topic = data.get("topic")
+        copied = dict(data)
+        raw_topic = copied.get("topic")
         if isinstance(raw_topic, str) and len(raw_topic.strip()) > 500:
-            copied = dict(data)
             full_prompt = raw_topic.strip()
             short_topic = _extract_short_topic(full_prompt, max_len=240)
             copied["topic"] = short_topic
@@ -76,8 +151,14 @@ class ProjectCreate(BaseModel):
             copied["additional_instructions"] = (
                 f"{full_prompt}\n\n{existing_extra}".strip() if existing_extra else full_prompt
             )
-            return copied
-        return data
+
+        focus = copied.get("video_focus")
+        if isinstance(focus, str) and focus.strip():
+            inferred = _resolve_video_focus_defaults(focus, str(copied.get("topic") or ""))
+            for key, val in inferred.items():
+                if key not in copied or copied.get(key) is None:
+                    copied[key] = val
+        return copied
 
     @field_validator("topic", "visual_style", mode="before")
     @classmethod

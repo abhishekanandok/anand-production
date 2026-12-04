@@ -777,6 +777,14 @@ class AutopilotService:
                 has_ffmpeg = False
 
             total_scenes = max(1, len(sb_resp.scenes))
+            visual_style_lower = str(project.get("visual_style") or "").lower()
+            prefer_3d_speaking = (
+                mode == ProductionMode.CINEMATIC_AI.value
+                or "3d character" in visual_style_lower
+                or "speaking" in visual_style_lower
+            )
+            prev_continuity = ""
+
             for idx, sc in enumerate(sb_resp.scenes, start=1):
                 scene_pct = 62 + int((idx - 1) / total_scenes * 22)
                 vtype = sc.visual_type.value
@@ -785,46 +793,61 @@ class AutopilotService:
                         project_id,
                         step="visual_assets",
                         progress_pct=scene_pct,
-                        detail=f"Scene {idx}/{total_scenes}: Rendering Remotion motion graphic...",
+                        detail=f"Scene {idx}/{total_scenes}: Animating Remotion motion graphic ({sc.title})...",
                         log_line=f"Scene {idx}/{total_scenes}: Remotion ({vtype})",
                     )
                     await remotion_service.generate_scene_remotion(
                         sc.id, RemotionRenderRequest(preview_only=False)
                     )
+                    prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
                     continue
-                if vtype == "blender_3d" and has_blender:
+                if has_blender and (
+                    vtype == "blender_3d" or (vtype == "character_animation" and prefer_3d_speaking)
+                ):
+                    tpl_override = (
+                        "character_stage"
+                        if vtype == "character_animation" and not sc.blender_template
+                        else None
+                    )
                     self._emit(
                         project_id,
                         step="visual_assets",
                         progress_pct=scene_pct,
-                        detail=f"Scene {idx}/{total_scenes}: Rendering Blender 3D shot...",
-                        log_line=f"Scene {idx}/{total_scenes}: Blender 3D",
+                        detail=f"Scene {idx}/{total_scenes}: Rendering 3D {'speaking character' if vtype == 'character_animation' else 'animation'} ({sc.title})...",
+                        log_line=f"Scene {idx}/{total_scenes}: Blender 3D ({'character_stage' if tpl_override else sc.blender_template or 'auto'})",
                     )
-                    await blender_service.render_scene_3d(sc.id, Render3DSceneRequest())
+                    await blender_service.render_scene_3d(
+                        sc.id, Render3DSceneRequest(template_id=tpl_override)
+                    )
+                    prev_continuity = f"{sc.title}: {sc.environment or sc.visual_description}"[:180]
                     continue
 
                 self._emit(
                     project_id,
                     step="visual_assets",
                     progress_pct=scene_pct,
-                    detail=f"Scene {idx}/{total_scenes}: Generating visual via {self._settings.image_model}...",
-                    log_line=f"Scene {idx}/{total_scenes}: AI visual ({vtype})",
+                    detail=f"Scene {idx}/{total_scenes}: Generating visual & camera motion ({sc.title})...",
+                    log_line=f"Scene {idx}/{total_scenes}: AI visual + motion ({vtype})",
                 )
                 await asset_service.generate_scene_visual(
                     sc.id,
-                    GenerateVisualRequest(override_budget=payload.override_budget),
+                    GenerateVisualRequest(
+                        continuity_context=prev_continuity or None,
+                        override_budget=payload.override_budget,
+                    ),
                 )
                 if has_ffmpeg:
                     self._emit(
                         project_id,
                         step="visual_assets",
                         progress_pct=min(84, scene_pct + 2),
-                        detail=f"Scene {idx}/{total_scenes}: Applying Ken Burns camera motion...",
+                        detail=f"Scene {idx}/{total_scenes}: Animating camera motion ({sc.camera_movement or 'push_in'})...",
                     )
                     await asset_service.animate_scene_image(
                         sc.id,
                         AnimateImageRequest(camera_movement=sc.camera_movement),
                     )
+                prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
             await _sync_pipeline(vis_stage, "completed")
             _complete_step("visual_assets")
             self._emit(

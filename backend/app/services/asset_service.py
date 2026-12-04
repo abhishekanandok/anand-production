@@ -263,6 +263,8 @@ class AssetService:
             )
             if char_suffix and char_suffix.strip() not in base_prompt:
                 prompt = f"{base_prompt}{char_suffix}"
+        if payload.continuity_context and payload.continuity_context.strip():
+            prompt = f"{prompt} Scene continuity: {payload.continuity_context.strip()}"
 
         provider = self._settings.image_provider or "mock"
         model = self._settings.image_model or "mock-image-v1"

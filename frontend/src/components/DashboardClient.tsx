@@ -9,6 +9,7 @@ import {
   Cpu,
   DollarSign,
   FolderOpen,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -18,11 +19,16 @@ import {
 import { ApiClientError, formatDuration, formatUsd, studioApi } from "@/lib/api";
 import { useAutopilotWorker } from "@/lib/useAutopilotWorker";
 import { AutoModeStageTracker } from "@/components/AutoModeStageTracker";
-import type {
-  AutopilotStatusResponse,
-  GlobalCostSummary,
-  ProjectSummary,
-  ProvidersStatusResponse,
+import {
+  LANGUAGES,
+  VIDEO_FOCUS_OPTIONS,
+  type AutopilotStatusResponse,
+  type GlobalCostSummary,
+  type OutputFormat,
+  type ProjectLanguage,
+  type ProjectSummary,
+  type ProvidersStatusResponse,
+  type VideoFocus,
 } from "@/types/studio";
 
 type DashboardFilter = "all" | "auto" | "running" | "completed";
@@ -54,6 +60,38 @@ export function DashboardClient() {
   const [workerMap, setWorkerMap] = useState<Record<string, AutopilotStatusResponse>>({});
   const [filterMode, setFilterMode] = useState<DashboardFilter>("all");
   const [query, setQuery] = useState("");
+  const [quickTopic, setQuickTopic] = useState("");
+  const [quickFocus, setQuickFocus] = useState<VideoFocus>("auto");
+  const [quickLanguage, setQuickLanguage] = useState<ProjectLanguage>("Hinglish");
+  const [quickFormat, setQuickFormat] = useState<OutputFormat>("Shorts 9:16");
+  const [quickCreating, setQuickCreating] = useState(false);
+
+  const handleQuickCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (quickTopic.trim().length < 2) {
+      setError({ message: "Enter a topic or story idea (at least 2 characters)." });
+      return;
+    }
+    setQuickCreating(true);
+    setError(null);
+    try {
+      const created = await studioApi.createProject({
+        topic: quickTopic.trim(),
+        video_focus: quickFocus,
+        language: quickLanguage,
+        output_format: quickFormat,
+        target_duration_seconds: 60,
+        autonomous_mode: true,
+      });
+      window.location.href = `/projects/${created.id}?autopilot=1`;
+    } catch (err) {
+      setError({
+        message: err instanceof ApiClientError ? err.message : "Failed to create video.",
+        hint: err instanceof ApiClientError ? err.recoveryHint : undefined,
+      });
+      setQuickCreating(false);
+    }
+  };
 
   const fetchAll = useCallback(async () => {
     const [projRes, costRes, provRes] = await Promise.all([
@@ -182,34 +220,113 @@ export function DashboardClient() {
 
   return (
     <div className="space-y-8 animate-fade-in-up">
-      {/* Apple Glass Hero Header */}
-      <header className="glass-surface p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-        <div>
-          <h1 className="font-bricolage text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
-            Production Studio
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5 max-w-xl">
-            Manage reference skills, direct multi-engine scenes, and monitor autonomous
-            background workers in real time.
-          </p>
+      {/* Instant One-Step AI Video Studio */}
+      <header className="glass-surface p-6 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="font-bricolage text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
+              AI Video Studio
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+              Enter your topic once—the AI automatically plans scenes, 3D speaking characters,
+              continuity, voices, animation, and final MP4 rendering.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 hover:border-[#fe6e58]/60 px-4 py-2 text-xs font-medium text-foreground transition"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+            <Link
+              href="/projects/new"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 hover:border-[#fe6e58]/60 px-4 py-2 text-xs font-medium text-foreground transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Advanced Setup
+            </Link>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 hover:border-[#fe6e58]/60 px-4 py-2.5 text-sm font-medium text-foreground transition backdrop-blur-xl"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-          <Link
-            href="/projects/new"
-            className="inline-flex items-center gap-2 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] px-5 py-2.5 text-sm font-semibold text-white transition shadow-[0_10px_28px_-6px_rgba(254,110,88,0.65)]"
-          >
-            <Plus className="h-4 w-4" />
-            Create Project
-          </Link>
-        </div>
+
+        <form onSubmit={(e) => void handleQuickCreate(e)} className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              value={quickTopic}
+              onChange={(e) => setQuickTopic(e.target.value)}
+              placeholder="What video do you want to make? (e.g. 'Why the Moon is slowly drifting away' or '3D host explaining AI agents')"
+              aria-label="Instant video topic"
+              className="flex-1 rounded-2xl border border-border bg-card/75 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#fe6e58] focus:outline-none backdrop-blur-xl"
+            />
+            <button
+              type="submit"
+              disabled={quickCreating}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#fe6e58] hover:bg-[#f45b43] disabled:opacity-50 px-6 py-3 text-sm font-semibold text-white transition shadow-[0_10px_28px_-6px_rgba(254,110,88,0.65)] shrink-0"
+            >
+              <Play className="h-4 w-4" />
+              {quickCreating ? "Launching Studio..." : "Auto-Create Video"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {VIDEO_FOCUS_OPTIONS.map((opt) => {
+              const selected = quickFocus === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setQuickFocus(opt.id)}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    selected
+                      ? "border-[#fe6e58] bg-[#fe6e58]/12 shadow-[0_6px_18px_-8px_rgba(254,110,88,0.45)]"
+                      : "border-border bg-card/60 hover:border-[#fe6e58]/40"
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-foreground">{opt.label}</div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
+                    {opt.tagline}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="text-muted-foreground font-medium">Language:</span>
+            {LANGUAGES.map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => setQuickLanguage(lang)}
+                className={`rounded-full border px-3 py-1 transition ${
+                  quickLanguage === lang
+                    ? "border-[#fe6e58] bg-[#fe6e58]/14 text-foreground font-semibold"
+                    : "border-border bg-card/60 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {lang}
+              </button>
+            ))}
+            <span className="text-muted-foreground font-medium ml-2">Format:</span>
+            {(["Shorts 9:16", "YouTube 16:9"] as OutputFormat[]).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => setQuickFormat(fmt)}
+                className={`rounded-full border px-3 py-1 transition ${
+                  quickFormat === fmt
+                    ? "border-[#fe6e58] bg-[#fe6e58]/14 text-foreground font-semibold"
+                    : "border-border bg-card/60 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {fmt}
+              </button>
+            ))}
+          </div>
+        </form>
       </header>
 
       {error ? (

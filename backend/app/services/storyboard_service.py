@@ -196,15 +196,16 @@ class StoryboardService:
 
         valid_blender_ids = ", ".join(sorted(BLENDER_TEMPLATE_CATALOG))
         system_prompt = (
-            "You are a cinematic video director & visual planner. Divide the script/audio beats "
-            "into dynamic scenes using intelligent technique selection: use "
+            "You are a cinematic video director & visual planner. Maintain strong visual & character continuity across every consecutive scene. "
+            "Use dynamic animated visuals so scenes NEVER look like static slides: "
+            "'character_animation' (set blender_template='character_stage') when a 3D character speaks directly in the video; "
+            "'blender_3d' ONLY with blender_template in [" + valid_blender_ids + "] for 3D spaces/labs/objects; "
             "'remotion_motion_graphics', 'infographic', 'data_visualization', 'timeline_animation', "
-            "'map_animation', or 'ui_demo' for concepts/stats/timelines/UI; 'blender_3d' for space/labs/3D; "
-            "'ai_video' for dramatic cinematic environments; 'character_animation' for recurring "
-            "characters; 'ai_image' with controlled camera motion; and 'meme_reaction' only if humor enabled. "
-            f"When using 'blender_3d', ONLY pick blender_template from: [{valid_blender_ids}] (or omit it). "
+            "'map_animation', or 'ui_demo' for concepts/stats/timelines/UI; "
+            "'ai_image' with dynamic camera_movement (push_in, pull_out, pan, tilt, drift) for dramatic storytelling frames preserving consistent character appearance and palette from prior scenes; "
+            "and 'meme_reaction' only if humor enabled. "
             "Include camera_angle, camera_movement, character_actions, lighting, environment, on_screen_text, "
-            "and production_decision_reason. Do NOT turn the video into a static slideshow."
+            "and production_decision_reason."
         )
         user_prompt = (
             f"Topic: {project['topic']}\n"

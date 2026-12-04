@@ -26,29 +26,29 @@ class RenderSceneInput:
 
 _KEN_BURNS_PRESETS: dict[str, tuple[str, str, str]] = {
     "push_in": (
-        "min(1.14,1.0+0.14*on/{frames})",
+        "min(1.24,1.0+0.24*on/{frames})",
         "iw/2-(iw/zoom/2)",
         "ih/2-(ih/zoom/2)",
     ),
     "pull_out": (
-        "max(1.0,1.14-0.14*on/{frames})",
+        "max(1.0,1.24-0.24*on/{frames})",
         "iw/2-(iw/zoom/2)",
         "ih/2-(ih/zoom/2)",
     ),
     "pan": (
-        "1.10",
+        "1.16",
         "(iw-iw/zoom)*(on/{frames})",
         "ih/2-(ih/zoom/2)",
     ),
     "tilt": (
-        "1.10",
+        "1.16",
         "iw/2-(iw/zoom/2)",
         "(ih-ih/zoom)*(on/{frames})",
     ),
     "drift": (
-        "min(1.12,1.0+0.12*on/{frames})",
-        "(iw-iw/zoom)*(0.2+0.6*(on/{frames}))",
-        "(ih-ih/zoom)*(0.2+0.6*(on/{frames}))",
+        "min(1.20,1.0+0.20*on/{frames})",
+        "(iw-iw/zoom)*(0.12+0.76*(on/{frames}))",
+        "(ih-ih/zoom)*(0.15+0.70*(on/{frames}))",
     ),
 }
 

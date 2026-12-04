@@ -33,6 +33,7 @@ import { ResearchPanel } from "@/components/ResearchPanel";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import { ShortsPanel } from "@/components/ShortsPanel";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
+import { VideoEditorWorkspace } from "@/components/VideoEditorWorkspace";
 import { VisualAssetsPanel } from "@/components/VisualAssetsPanel";
 import type { AutopilotStatusResponse, ProjectDetail } from "@/types/studio";
 
@@ -66,6 +67,7 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
   const [saving, setSaving] = useState(false);
   const [autopilot, setAutopilot] = useState<AutopilotStatusResponse | null>(null);
   const [autopilotStarting, setAutopilotStarting] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const autoTriggeredRef = useRef(false);
 
   useEffect(() => {
@@ -242,6 +244,17 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           </button>
           <button
             type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              showAdvanced
+                ? "border-[#fe6e58] bg-[#fe6e58]/14 text-foreground"
+                : "border-border bg-card hover:border-[#fe6e58]/50 text-foreground"
+            }`}
+          >
+            {showAdvanced ? "Hide Manual Tools" : "Manual Editor Tabs"}
+          </button>
+          <button
+            type="button"
             onClick={() => setEditing((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card hover:border-[#fe6e58]/50 px-3.5 py-1.5 text-xs font-medium text-foreground transition"
           >
@@ -273,39 +286,82 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         />
       ) : null}
 
-      <PipelineStatusBar
-        key={project.id}
-        projectId={project.id}
-        refreshTrigger={`${autopilot?.status ?? ""}:${autopilot?.current_step ?? ""}:${autopilot?.completed_steps.length ?? 0}`}
-        onResumeAutopilot={
-          autopilot && autopilot.status === "failed"
-            ? () => void handleRunAutopilot()
-            : undefined
-        }
-      />
-
-      {/* Workspace Stage Tabs */}
-      <div className="border-b border-border flex gap-1 overflow-x-auto pb-px">
-        {WORKSPACE_TABS.map((tab) => {
-          const isCurrent = tab.id === activeTab;
-          return (
+      {editing ? (
+        <div className="glass-surface border-[#fe6e58]/40 p-5 space-y-4">
+          <h2 className="text-sm font-bricolage font-semibold text-foreground">
+            Edit Project Details
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Title</label>
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-xl border border-border bg-card/80 px-3 py-2 text-sm text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Visual Style</label>
+              <input
+                type="text"
+                value={editVisualStyle}
+                onChange={(e) => setEditVisualStyle(e.target.value)}
+                className="w-full rounded-xl border border-border bg-card/80 px-3 py-2 text-sm text-foreground"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 px-3.5 py-2.5 text-xs font-medium border-b-2 transition ${
-                isCurrent
-                  ? "border-[#fe6e58] text-foreground font-semibold"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
+              disabled={saving}
+              onClick={() => void handleSaveEdit()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#fe6e58] hover:bg-[#f45b43] px-4 py-2 text-xs font-semibold text-white"
             >
-              {tab.label}
+              <Save className="h-3.5 w-3.5" />
+              {saving ? "Saving..." : "Save Changes"}
             </button>
-          );
-        })}
-      </div>
+          </div>
+        </div>
+      ) : null}
 
-      {activeTab === "research" ? (
+      <VideoEditorWorkspace project={project} autopilot={autopilot} />
+
+      {showAdvanced ? (
+        <>
+          <PipelineStatusBar
+            key={project.id}
+            projectId={project.id}
+            refreshTrigger={`${autopilot?.status ?? ""}:${autopilot?.current_step ?? ""}:${autopilot?.completed_steps.length ?? 0}`}
+            onResumeAutopilot={
+              autopilot && autopilot.status === "failed"
+                ? () => void handleRunAutopilot()
+                : undefined
+            }
+          />
+
+          {/* Workspace Stage Tabs */}
+          <div className="border-b border-border flex gap-1 overflow-x-auto pb-px">
+            {WORKSPACE_TABS.map((tab) => {
+              const isCurrent = tab.id === activeTab;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`shrink-0 px-3.5 py-2.5 text-xs font-medium border-b-2 transition ${
+                    isCurrent
+                      ? "border-[#fe6e58] text-foreground font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === "research" ? (
         <ResearchPanel
           projectId={project.id}
           onResearchApproved={() => {
@@ -360,43 +416,6 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
         />
       ) : activeTab === "overview" ? (
         <div className="space-y-6">
-          {editing ? (
-            <div className="rounded-xl border border-indigo-500/40 bg-[#0d121d] p-5 space-y-4">
-              <h2 className="text-sm font-semibold text-white">Edit Project Details</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Title</label>
-                  <input
-                    type="text"
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Visual Style</label>
-                  <input
-                    type="text"
-                    value={editVisualStyle}
-                    onChange={(e) => setEditVisualStyle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-sm text-white"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveEdit()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-xs font-medium text-white"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="glass-surface p-5 space-y-1">
               <div className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -499,6 +518,8 @@ export function ProjectWorkspaceClient({ projectId }: { projectId: string }) {
           </p>
         </div>
       )}
+        </>
+      ) : null}
     </div>
   );
 }

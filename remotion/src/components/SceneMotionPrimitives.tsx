@@ -13,20 +13,23 @@ export const CameraRig: React.FC<{
   });
 
   const low = cameraMotion.toLowerCase();
-  let scale = 1.0 + progress * 0.05;
-  let translateX = 0;
+  let scale = 1.0 + progress * 0.11;
+  let translateX = interpolate(progress, [0, 1], [-10, 10]);
   let translateY = 0;
 
   if (low.includes("pull")) {
-    scale = 1.08 - progress * 0.08;
+    scale = 1.14 - progress * 0.14;
+    translateX = 0;
   } else if (low.includes("pan")) {
-    scale = 1.06;
-    translateX = interpolate(progress, [0, 1], [18, -18]);
+    scale = 1.12;
+    translateX = interpolate(progress, [0, 1], [32, -32]);
   } else if (low.includes("tilt")) {
-    scale = 1.06;
-    translateY = interpolate(progress, [0, 1], [14, -14]);
+    scale = 1.12;
+    translateX = 0;
+    translateY = interpolate(progress, [0, 1], [24, -24]);
   } else if (low.includes("static")) {
     scale = 1;
+    translateX = 0;
   }
 
   return (

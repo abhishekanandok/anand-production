@@ -5,16 +5,12 @@ import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import {
   Clapperboard,
-  Film,
   FolderKanban,
   LayoutDashboard,
-  Layers,
-  Mic,
   Moon,
   Settings,
   Sun,
   Users,
-  Wand2,
 } from "lucide-react";
 
 interface NavItem {
@@ -25,14 +21,10 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/projects", label: "Projects", icon: FolderKanban },
-  { href: "/references", label: "Reference Studio", icon: Clapperboard },
-  { href: "/director", label: "AI Director", icon: Wand2 },
-  { href: "/characters", label: "Characters", icon: Users },
-  { href: "/voices", label: "Voice Library", icon: Mic },
-  { href: "/assets", label: "Asset Library", icon: Film },
-  { href: "/templates", label: "3D Templates", icon: Layers },
+  { href: "/", label: "Studio Home", icon: LayoutDashboard },
+  { href: "/projects", label: "My Videos", icon: FolderKanban },
+  { href: "/characters", label: "3D & Cast", icon: Users },
+  { href: "/references", label: "Style Studio", icon: Clapperboard },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

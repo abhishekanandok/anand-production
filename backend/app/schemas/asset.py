@@ -11,6 +11,7 @@ from app.schemas.common import ApprovalStatus, AssetType
 
 class GenerateVisualRequest(BaseModel):
     prompt_override: str | None = Field(default=None, max_length=2000)
+    continuity_context: str | None = Field(default=None, max_length=600)
     asset_type: AssetType = AssetType.IMAGE
     use_character_reference: bool = True
     force_regenerate: bool = False

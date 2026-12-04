@@ -28,13 +28,13 @@ export function NewProjectForm() {
   const [productionMode, setProductionMode] = useState<ProductionMode>("documentary");
   const [category, setCategory] = useState<ProjectCategory>("Science");
   const [language, setLanguage] = useState<ProjectLanguage>("Hinglish");
-  const [durationPreset, setDurationPreset] = useState<string>("600");
+  const [durationPreset, setDurationPreset] = useState<string>("60");
   const [customSeconds, setCustomSeconds] = useState<string>("420");
   const [contentStyle, setContentStyle] = useState<ContentStyle>("Documentary");
   const [visualStyle, setVisualStyle] = useState("3D animation + cinematic AI video");
   const [narrationPreference, setNarrationPreference] =
     useState<NarrationPreference>("Multiple speakers");
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>("YouTube 16:9");
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>("Shorts 9:16");
   const [humorLevel, setHumorLevel] = useState("Moderate");
   const [memeUsageEnabled, setMemeUsageEnabled] = useState(true);
   const [autonomousMode, setAutonomousMode] = useState(true);

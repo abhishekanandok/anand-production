@@ -72,7 +72,7 @@ def test_build_ken_burns_filter_covers_camera_presets() -> None:
         duration_seconds=6.0,
     )
     assert used_zp is True
-    assert "zoompan=z='min(1.14,1.0+0.14*on/180)'" in vf_push
+    assert "zoompan=z='min(1.24,1.0+0.24*on/180)'" in vf_push
     assert "s=1920x1080:fps=30" in vf_push
 
     vf_pan, pan_zp = build_ken_burns_filter(
@@ -83,7 +83,7 @@ def test_build_ken_burns_filter_covers_camera_presets() -> None:
         duration_seconds=4.0,
     )
     assert pan_zp is True
-    assert "zoompan=z='1.10'" in vf_pan
+    assert "zoompan=z='1.16'" in vf_pan
     assert "s=1080x1920" in vf_pan
 
     vf_static, static_zp = build_ken_burns_filter(

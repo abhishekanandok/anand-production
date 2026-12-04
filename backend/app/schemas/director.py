@@ -12,8 +12,8 @@ class DirectorPlanRequest(BaseModel):
     topic: str = Field(min_length=2, max_length=10000)
     target_audience: str = Field(default="Curious YouTube viewers", max_length=300)
     language: str = Field(default="English", max_length=40)
-    output_format: str = Field(default="YouTube 16:9", max_length=40)
-    target_duration_seconds: int = Field(default=75, ge=15, le=1800)
+    output_format: str = Field(default="Shorts 9:16", max_length=40)
+    target_duration_seconds: int = Field(default=60, ge=15, le=1800)
     project_id: str | None = None
     selected_skill_ids: list[str] = Field(default_factory=list)
     allow_multi_skill_combination: bool = True

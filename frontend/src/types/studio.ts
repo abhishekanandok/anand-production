@@ -25,6 +25,39 @@ export type OutputFormat =
   | "Reels 9:16"
   | "Square 1:1";
 
+export type VideoFocus =
+  | "auto"
+  | "character_speaking"
+  | "documentary"
+  | "storytelling";
+
+export const VIDEO_FOCUS_OPTIONS: {
+  id: VideoFocus;
+  label: string;
+  tagline: string;
+}[] = [
+  {
+    id: "auto",
+    label: "Auto (Best Way)",
+    tagline: "AI picks the ideal animation, cast & pacing for your topic",
+  },
+  {
+    id: "character_speaking",
+    label: "3D Character Speaking",
+    tagline: "Animated 3D host talking directly in the video with gestures",
+  },
+  {
+    id: "documentary",
+    label: "Documentary",
+    tagline: "Fact-researched story with 3D reconstructions & motion graphics",
+  },
+  {
+    id: "storytelling",
+    label: "Storytelling",
+    tagline: "Continuous narrative scenes with recurring character continuity",
+  },
+];
+
 export type ProductionMode =
   | "documentary"
   | "motion_graphics"
@@ -165,16 +198,17 @@ export interface ProjectDetail extends ProjectSummary {
 export interface ProjectCreatePayload {
   topic: string;
   title?: string;
+  video_focus?: VideoFocus;
   production_mode?: ProductionMode;
-  category: ProjectCategory;
-  language: ProjectLanguage;
-  target_duration_seconds: number;
-  content_style: ContentStyle;
-  visual_style: string;
-  narration_preference: NarrationPreference;
-  output_format: OutputFormat;
-  humor_level: string;
-  meme_usage_enabled: boolean;
+  category?: ProjectCategory;
+  language?: ProjectLanguage;
+  target_duration_seconds?: number;
+  content_style?: ContentStyle;
+  visual_style?: string;
+  narration_preference?: NarrationPreference;
+  output_format?: OutputFormat;
+  humor_level?: string;
+  meme_usage_enabled?: boolean;
   autonomous_mode?: boolean;
   target_audience?: string;
   tone?: string;
