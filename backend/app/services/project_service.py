@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore
+from app.core.exceptions import StudioError
 from app.core.storage import StorageService
+from app.repositories.skill_repo import SkillRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import GenerationStatus
 from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
@@ -56,6 +58,7 @@ class ProjectService:
         self, payload: ProjectCreate, header_idempotency_key: str | None = None
     ) -> tuple[ProjectDetail, bool]:
         idempotency_key = (header_idempotency_key or payload.idempotency_key or "").strip() or None
+        await self._validate_style_skills(payload.style_skill_ids)
         self._storage.ensure_base_dirs()
 
         # Pre-allocate storage path relative to STORAGE_ROOT after project ID is created
@@ -114,7 +117,23 @@ class ProjectService:
             cost_records=[CostRecordResponse(**c) for c in costs],
         )
 
+    async def _validate_style_skills(self, skill_ids: list[str] | None) -> None:
+        """Every chosen style skill must exist and must not be rejected."""
+        if not skill_ids:
+            return
+        skill_repo = SkillRepository(self._repo._db)
+        for sid in skill_ids:
+            sk = await skill_repo.get_skill(sid)
+            if sk.get("validation_status") == "rejected":
+                raise StudioError(
+                    f"Style skill '{sk.get('name', sid)}' was rejected and cannot be applied.",
+                    code="SKILL_REJECTED",
+                    status_code=422,
+                    recovery_hint="Approve the skill in Style Studio or choose another one.",
+                )
+
     async def update_project(self, project_id: str, payload: ProjectUpdate) -> ProjectDetail:
+        await self._validate_style_skills(payload.style_skill_ids)
         await self._repo.update_project(project_id, payload)
         return await self.get_project(project_id)
 

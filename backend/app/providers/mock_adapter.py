@@ -304,6 +304,33 @@ class MockTextAdapter:
                 "music_vibe": "Modern emotional synth pulse with ducked multi-speaker dialogue",
                 "scene_mix_guidance": "Use Remotion motion graphics for UI/data beats and cinema AI/3D for hero shots.",
             }
+        elif "ReferenceStyleProfile" in schema_name:
+            payload = {
+                "style_name": "Warm Archival Object Documentary",
+                "one_line_summary": "Moody photoreal close-ups of period objects that tell a person's story.",
+                "genre_format": "Narrative mini-documentary",
+                "hook_formula": "Open on a single telling object plus a contradiction in the first line.",
+                "narrative_structure": ["Hook object", "Context", "Conflict", "Turn", "Legacy reveal"],
+                "narration_style": "Calm, intimate storyteller voice; short declarative sentences.",
+                "script_patterns": ["Rhetorical question before each reveal"],
+                "visual_look": "Photoreal tabletop still-life, warm tungsten key, deep shadows.",
+                "image_prompt_style": "photoreal macro still life, warm tungsten key light, deep shadows, worn paper textures, 1960s period props, shallow depth of field, 35mm film grain",
+                "negative_prompt": "cartoon, flat vector, neon, text artifacts",
+                "color_grade": "Warm amber highlights, crushed blacks",
+                "grade_preset": "warm_documentary",
+                "lighting": "Single warm practical key with soft falloff",
+                "camera_language": "Slow push-ins on objects, gentle lateral drifts",
+                "motion_techniques": ["slow push_in", "parallax drift"],
+                "typography_and_text": "Rubber-stamp reveals and typewriter date labels",
+                "caption_style": "Small serif lower captions",
+                "transitions": ["Cross dissolve", "Dip to black", "hard cut"],
+                "pacing": "Unhurried 3-5s shots with faster cuts at reveals",
+                "music_and_sound": "Low piano and paper/foley textures",
+                "signature_moves": ["Red stamp slam on key word", "Typewriter date label"],
+                "preferred_visual_types": ["ai_image", "ai_video", "text_animation"],
+                "do_rules": ["Keep one hero object per frame"],
+                "dont_rules": ["No bright saturated colours"],
+            }
         elif "AnalyzedSceneObservations" in schema_name:
             payload = {
                 "scene_summary": "Dynamic medium shot transitioning into glowing particle data overlay.",
@@ -378,6 +405,12 @@ class MockTextAdapter:
                             "FFmpeg push_in zoompan + crossfade 0.45s",
                             "Remotion kinetic_text template with spring entrance",
                         ],
+                        "skill_kind": "master_style",
+                        "grade_preset": "teal_orange",
+                        "preferred_transitions": ["Fast crossfade", "dip to black"],
+                        "preferred_visual_types": ["remotion_motion_graphics", "ai_image", "bogus"],
+                        "hook_formula": "Contrast shot plus a question in the first second.",
+                        "signature_moves": ["Glass card slides in on the key number"],
                         "confidence": 0.88,
                     }
                 ]

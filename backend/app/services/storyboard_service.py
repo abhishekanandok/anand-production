@@ -19,6 +19,7 @@ from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import ProductionStage, TaskType, utc_now
+from app.schemas.skill import SUPPORTED_TRANSITIONS
 from app.schemas.storyboard import (
     AISceneItem,
     AIStoryboardOutput,
@@ -36,6 +37,11 @@ from app.schemas.storyboard import (
     aspect_ratio_for_output_format,
 )
 from app.services.project_service import CostService
+from app.services.style_context import (
+    ensure_visual_prompt,
+    load_project_style,
+    pick_scene_transition,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +223,16 @@ class StoryboardService:
             f"Script / Audio Segments:\n{sections_text}"
             f"{extra}"
         )
+        style = await load_project_style(self._project_repo._db, project)
+        style_brief = style.storyboard_brief()
+        if style_brief:
+            user_prompt = f"{user_prompt}\n\n{style_brief}"
+        user_prompt = (
+            f"{user_prompt}\n\nEvery scene MUST have a rich, self-contained visual_prompt "
+            "(subject, framing, lens, lighting, palette, texture) even for motion-graphics or "
+            "3D scenes, because it is also used for backgrounds and AI video. Choose each "
+            "scene's transition from: " + ", ".join(SUPPORTED_TRANSITIONS) + "."
+        )
 
         result = await self._executor.execute_structured(
             task_type=TaskType.STRUCTURE,
@@ -250,6 +266,10 @@ class StoryboardService:
             scenes_payload.append(
                 {
                     **item,
+                    "visual_prompt": ensure_visual_prompt(item),
+                    "transition": pick_scene_transition(
+                        item.get("transition"), style.preferred_transitions, len(scenes_payload)
+                    ),
                     "blender_template": raw_bt,
                     "dialogue_ids": d_ids,
                     "character_reference": item.get("character_reference") or auto_ref,

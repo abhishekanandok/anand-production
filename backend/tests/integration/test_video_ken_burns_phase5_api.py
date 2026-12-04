@@ -12,7 +12,12 @@ from httpx import ASGITransport, AsyncClient
 from app.config import Settings
 from app.core.exceptions import ProviderExecutionError
 from app.main import create_app
-from app.providers.ffmpeg.renderer import RenderSceneInput, build_ken_burns_filter
+from app.providers.ffmpeg.renderer import (
+    RenderSceneInput,
+    build_finishing_filter,
+    build_ken_burns_filter,
+    build_xfade_filter_graph,
+)
 from app.providers.registry import ProviderRegistry
 from app.providers.video.adapters import (
     MockVideoAdapter,
@@ -72,8 +77,10 @@ def test_build_ken_burns_filter_covers_camera_presets() -> None:
         duration_seconds=6.0,
     )
     assert used_zp is True
-    assert "zoompan=z='min(1.24,1.0+0.24*on/180)'" in vf_push
+    # Eased (smoothstep) push-in from 1.0 to 1.32 over the 180-frame shot.
+    assert "zoompan=z='1.0+0.32*(3*pow(on/180,2)-2*pow(on/180,3))'" in vf_push
     assert "s=1920x1080:fps=30" in vf_push
+    assert "scale=5760:3240" in vf_push  # 3x oversampling against zoompan jitter
 
     vf_pan, pan_zp = build_ken_burns_filter(
         camera_movement="Pan",
@@ -83,7 +90,7 @@ def test_build_ken_burns_filter_covers_camera_presets() -> None:
         duration_seconds=4.0,
     )
     assert pan_zp is True
-    assert "zoompan=z='1.16'" in vf_pan
+    assert "zoompan=z='1.22'" in vf_pan
     assert "s=1080x1920" in vf_pan
 
     vf_static, static_zp = build_ken_burns_filter(
@@ -95,6 +102,26 @@ def test_build_ken_burns_filter_covers_camera_presets() -> None:
     )
     assert static_zp is False
     assert "zoompan" not in vf_static
+    assert "crop=1920:1080" in vf_static  # fills the frame instead of letterboxing
+
+
+def test_finishing_filter_and_transition_mapping() -> None:
+    warm = build_finishing_filter(grade_preset="warm_documentary", grain_strength=7)
+    assert warm.startswith("colorbalance=")
+    assert "vignette=" in warm
+    assert "noise=alls=7:allf=t+u" in warm
+    assert build_finishing_filter(grade_preset="none", grain_strength=0, vignette=False) == ""
+    assert "hue=s=0" in build_finishing_filter(grade_preset="noir_mono")
+
+    graph, total = build_xfade_filter_graph(
+        segment_durations=[3.0, 3.0, 3.0, 3.0],
+        transitions=["whip_pan", "glitch_cut", "flash_white", "crossfade"],
+        fps=30,
+    )
+    assert "transition=smoothleft" in graph
+    assert "transition=pixelize" in graph
+    assert "transition=fadewhite" in graph
+    assert total < 12.0
 
 
 def test_registry_runway_capability_and_mismatch_detection(tmp_path: Path) -> None:

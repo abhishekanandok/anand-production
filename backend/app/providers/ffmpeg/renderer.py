@@ -22,35 +22,86 @@ class RenderSceneInput:
     visual_path: Path | None
     is_video: bool
     camera_movement: str
+    # Optional FFmpeg filter chain appended after scaling (colour grade, vignette, grain).
+    finishing: str = ""
 
+
+# Smoothstep ease-in-out on progress p=on/frames, so camera moves start and land gently
+# instead of the linear, mechanical drift that reads as "a slideshow".
+_EASE = "(3*pow(on/{frames},2)-2*pow(on/{frames},3))"
 
 _KEN_BURNS_PRESETS: dict[str, tuple[str, str, str]] = {
     "push_in": (
-        "min(1.24,1.0+0.24*on/{frames})",
+        "1.0+0.32*" + _EASE,
         "iw/2-(iw/zoom/2)",
         "ih/2-(ih/zoom/2)",
     ),
     "pull_out": (
-        "max(1.0,1.24-0.24*on/{frames})",
+        "1.32-0.32*" + _EASE,
         "iw/2-(iw/zoom/2)",
         "ih/2-(ih/zoom/2)",
     ),
     "pan": (
-        "1.16",
-        "(iw-iw/zoom)*(on/{frames})",
+        "1.22",
+        "(iw-iw/zoom)*" + _EASE,
         "ih/2-(ih/zoom/2)",
     ),
     "tilt": (
-        "1.16",
+        "1.22",
         "iw/2-(iw/zoom/2)",
-        "(ih-ih/zoom)*(on/{frames})",
+        "(ih-ih/zoom)*" + _EASE,
     ),
     "drift": (
-        "min(1.20,1.0+0.20*on/{frames})",
-        "(iw-iw/zoom)*(0.12+0.76*(on/{frames}))",
-        "(ih-ih/zoom)*(0.15+0.70*(on/{frames}))",
+        "1.06+0.22*" + _EASE,
+        "(iw-iw/zoom)*(0.15+0.70*" + _EASE + ")",
+        "(ih-ih/zoom)*(0.20+0.60*" + _EASE + ")",
     ),
 }
+
+# Colour grades for the cinematic finishing pass (pure FFmpeg filters, no LUT files needed).
+GRADE_FILTERS: dict[str, str] = {
+    "none": "",
+    "warm_documentary": (
+        "colorbalance=rs=0.05:gs=0.01:bs=-0.06:rm=0.04:bm=-0.05:rh=0.03:bh=-0.04,"
+        "eq=contrast=1.08:saturation=0.9:gamma=0.97"
+    ),
+    "teal_orange": (
+        "colorbalance=rs=-0.07:bs=0.09:rm=0.02:bm=0.02:rh=0.08:bh=-0.08,"
+        "eq=contrast=1.1:saturation=1.1"
+    ),
+    "noir_mono": "hue=s=0,eq=contrast=1.25:brightness=-0.02",
+    "vintage_film": "curves=preset=vintage,eq=saturation=0.85:contrast=1.04",
+    "clean_natural": "eq=contrast=1.04:saturation=1.05",
+    "neon_night": "colorbalance=rs=0.04:bs=0.1,eq=contrast=1.12:saturation=1.3",
+    "cold_thriller": "colorbalance=rs=-0.05:gs=0.02:bs=0.08,eq=contrast=1.12:saturation=0.8",
+}
+
+
+def build_finishing_filter(
+    *, grade_preset: str = "none", grain_strength: int = 0, vignette: bool = True
+) -> str:
+    """Cinematic finishing chain: colour grade -> vignette -> temporal film grain."""
+    parts: list[str] = []
+    grade = GRADE_FILTERS.get((grade_preset or "none").strip().lower(), "")
+    if grade:
+        parts.append(grade)
+    if vignette:
+        parts.append("vignette=angle=PI/5")
+    if grain_strength > 0:
+        parts.append(f"noise=alls={int(grain_strength)}:allf=t+u")
+    return ",".join(parts)
+
+
+def _cover_scale(width: int, height: int, fps: int) -> str:
+    """Fill the frame (crop overflow) instead of letterboxing with black bars."""
+    return (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1,fps={fps}"
+    )
+
+
+def _with_finishing(vf: str, finishing: str) -> str:
+    return f"{vf},{finishing}" if finishing else vf
 
 
 _XFADE_TRANSITIONS: dict[str, str] = {
@@ -58,9 +109,20 @@ _XFADE_TRANSITIONS: dict[str, str] = {
     "dissolve": "dissolve",
     "fade": "fade",
     "dip_to_black": "fadeblack",
+    "fade_to_black": "fadeblack",
+    "flash_white": "fadewhite",
+    "flash": "fadewhite",
+    "whip_pan": "smoothleft",
     "slide": "slideleft",
     "wipe": "wipeleft",
+    "zoom_in": "zoomin",
+    "glitch_cut": "pixelize",
+    "circle_reveal": "circleopen",
+    "blur_dissolve": "hblur",
 }
+
+# Fast, punchy transitions should be short; dissolves can breathe.
+_FAST_TRANSITIONS = frozenset({"whip_pan", "glitch_cut", "flash_white", "flash", "zoom_in"})
 
 
 def build_xfade_filter_graph(
@@ -87,8 +149,11 @@ def build_xfade_filter_graph(
         raw_t = (
             (transitions[idx - 1] if idx - 1 < len(transitions) else "crossfade").strip().lower()
         )
+        raw_t = raw_t.replace("-", "_").replace(" ", "_")
         xfade_name = _XFADE_TRANSITIONS.get(raw_t, "fade")
         step_td = min(t_dur, max(0.05, durs[idx - 1] * 0.35), max(0.05, durs[idx] * 0.35))
+        if raw_t in _FAST_TRANSITIONS:
+            step_td = min(step_td, 0.28)
         if raw_t == "cut":
             step_td = 0.04
             xfade_name = "fade"
@@ -114,11 +179,7 @@ def build_ken_burns_filter(
     """Return (vf_filter_string, uses_zoompan) for image-to-motion rendering."""
     normalized = (camera_movement or "Slow push-in").strip().lower()
     if normalized == "static":
-        vf = (
-            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
-        )
-        return vf, False
+        return _cover_scale(width, height, fps), False
 
     preset_key = "push_in"
     if any(k in normalized for k in ("pull", "wide", "establish")):
@@ -135,7 +196,8 @@ def build_ken_burns_filter(
     z_expr = z_tpl.format(frames=frames)
     x_expr = x_tpl.format(frames=frames)
     y_expr = y_tpl.format(frames=frames)
-    up_w, up_h = width * 2, height * 2
+    # 3x oversampling keeps zoompan's integer crop offsets sub-pixel at output size (no jitter).
+    up_w, up_h = width * 3, height * 3
     vf = (
         f"scale={up_w}:{up_h}:force_original_aspect_ratio=increase,"
         f"crop={up_w}:{up_h},setsar=1,"
@@ -237,10 +299,7 @@ class SubprocessFFmpegEngine:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         dur = max(0.5, scene.duration_seconds)
 
-        vf = (
-            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}"
-        )
+        vf = _with_finishing(_cover_scale(width, height, fps), scene.finishing)
 
         if scene.visual_path and scene.visual_path.exists():
             if scene.is_video:
@@ -284,7 +343,7 @@ class SubprocessFFmpegEngine:
                         "-t",
                         str(dur),
                         "-vf",
-                        img_vf,
+                        _with_finishing(img_vf, scene.finishing),
                         "-c:v",
                         "libx264",
                         "-preset",

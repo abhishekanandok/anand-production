@@ -27,7 +27,7 @@ from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.skill_repo import SkillRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
-from app.schemas.asset import AnimateImageRequest, GenerateVisualRequest
+from app.schemas.asset import AnimateImageRequest, GenerateVideoRequest, GenerateVisualRequest
 from app.schemas.autopilot import (
     AIYouTubeTrendPlan,
     AutopilotRequest,
@@ -56,6 +56,7 @@ from app.services.remotion_service import RemotionService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
 from app.services.storyboard_service import StoryboardService
+from app.services.style_context import load_project_style
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,21 @@ _REMOTION_VISUAL_TYPES = {
     "ui_demo",
 }
 
+
+
+_AI_VIDEO_SCENE_TYPES = frozenset({"ai_video", "character_animation"})
+
+
+def _wants_ai_video(mode: str, visual_type: str, scene_number: int) -> bool:
+    """Decide whether a still-image scene should be animated by the AI video model."""
+    mode = (mode or "off").strip().lower()
+    if mode == "off" or visual_type == "meme_reaction":
+        return False
+    if mode == "all_image_scenes":
+        return True
+    if visual_type in _AI_VIDEO_SCENE_TYPES:
+        return True
+    return mode == "hero_scenes" and scene_number == 1
 
 class AutopilotService:
     """Runs all production stages autonomously with zero manual approval interruptions."""
@@ -559,7 +575,25 @@ class AutopilotService:
                     log_line=trend_extra,
                 )
 
-            if not (dir_plan and dir_plan.get("status") == "approved"):
+            chosen_style = await load_project_style(self._project_repo._db, project)
+            if chosen_style.has_style:
+                # The chosen style is injected by every stage itself (script, storyboard,
+                # images, AI video, grade), so no keyword guessing is needed here.
+                for sk in chosen_style.skills:
+                    await self._skill_repo.update_skill(
+                        sk["id"],
+                        {"usage_count": int(sk.get("usage_count") or 0) + 1},
+                        bump_version=False,
+                    )
+                self._emit(
+                    project_id,
+                    progress_pct=15,
+                    log_line=(
+                        f"Applying style: {', '.join(chosen_style.skill_names)} "
+                        f"(+{len(chosen_style.lessons)} studio lessons)"
+                    ),
+                )
+            elif not (dir_plan and dir_plan.get("status") == "approved"):
                 approved_skills = await self._skill_repo.list_skills(status="approved")
                 if approved_skills:
                     topic_words = set(str(project.get("topic") or "").lower().split())
@@ -604,7 +638,7 @@ class AutopilotService:
                         await rs_service.generate_research(
                             project_id,
                             ResearchGenerateRequest(
-                                focus_instructions=trend_extra or None,
+                                focus_instructions=trend_extra[:1000] if trend_extra else None,
                                 override_budget=payload.override_budget,
                             ),
                         )
@@ -735,7 +769,7 @@ class AutopilotService:
                 sb_resp = await sb_service.generate_storyboard(
                     project_id,
                     StoryboardGenerateRequest(
-                        additional_instructions=trend_extra or None,
+                        additional_instructions=trend_extra[:1000] if trend_extra else None,
                         override_budget=payload.override_budget,
                     ),
                 )
@@ -829,14 +863,44 @@ class AutopilotService:
                     detail=f"Scene {idx}/{total_scenes}: Generating visual & camera motion ({sc.title})...",
                     log_line=f"Scene {idx}/{total_scenes}: AI visual + motion ({vtype})",
                 )
-                await asset_service.generate_scene_visual(
+                image_asset = await asset_service.generate_scene_visual(
                     sc.id,
                     GenerateVisualRequest(
                         continuity_context=prev_continuity or None,
                         override_budget=payload.override_budget,
                     ),
                 )
-                if has_ffmpeg:
+                animated_with_ai = False
+                if _wants_ai_video(self._settings.autopilot_ai_video_mode, vtype, idx):
+                    self._emit(
+                        project_id,
+                        step="visual_assets",
+                        progress_pct=min(84, scene_pct + 1),
+                        detail=f"Scene {idx}/{total_scenes}: Animating with AI video ({sc.title})...",
+                        log_line=f"Scene {idx}/{total_scenes}: AI video clip ({vtype})",
+                    )
+                    try:
+                        await asset_service.generate_scene_video(
+                            sc.id,
+                            GenerateVideoRequest(
+                                reference_asset_id=image_asset.id,
+                                use_character_reference=False,
+                                confirm_expensive=True,
+                                override_budget=payload.override_budget,
+                            ),
+                        )
+                        animated_with_ai = True
+                    except Exception as vid_exc:
+                        # Degrade visibly to camera motion on the same image (same provider).
+                        _AUTOPILOT_STATE[project_id].warnings.append(
+                            f"AI video failed for scene {idx} ({str(vid_exc)[:140]}); "
+                            "used camera motion on the still instead."
+                        )
+                        self._emit(
+                            project_id,
+                            log_line=f"Scene {idx}: AI video failed, falling back to camera motion",
+                        )
+                if has_ffmpeg and not animated_with_ai:
                     self._emit(
                         project_id,
                         step="visual_assets",
@@ -948,6 +1012,14 @@ class AutopilotService:
                     st = _AUTOPILOT_STATE[project_id]
                     st.quality_evaluation_id = ev.id
                     st.quality_score = ev.overall_score
+                    learned = await qe_service.learn_from_evaluation(ev.id)
+                    self._emit(
+                        project_id,
+                        log_line=(
+                            f"Studio Memory: learned {learned} lesson(s) from this video "
+                            f"(QA score {ev.overall_score:.2f})"
+                        ),
+                    )
                 except Exception as eval_exc:
                     _AUTOPILOT_STATE[project_id].warnings.append(
                         f"Quality evaluation skipped: {eval_exc}"

@@ -7,8 +7,10 @@ from typing import Any
 from app.database import DatabaseBackend
 from app.repositories.skill_repo import SkillRepository
 from app.schemas.skill import SkillValidationStatus
+from app.services.builtin_style_skills import BUILTIN_STYLE_SKILLS
+from app.services.style_context import normalize_style_fields
 
-BUILTIN_CREATIVE_SKILLS: tuple[dict[str, Any], ...] = (
+BUILTIN_CREATIVE_SKILLS_BASE: tuple[dict[str, Any], ...] = (
     {
         "id": "builtin-skill-documentary-kenburns",
         "skill_id": "builtin-skill-documentary-kenburns",
@@ -293,17 +295,44 @@ BUILTIN_CREATIVE_SKILLS: tuple[dict[str, Any], ...] = (
 )
 
 
+BUILTIN_CREATIVE_SKILLS: tuple[dict[str, Any], ...] = (
+    *BUILTIN_CREATIVE_SKILLS_BASE,
+    *BUILTIN_STYLE_SKILLS,
+)
+
+# Fields a creator or the learning loop owns; a built-in refresh must never overwrite them.
+_PRESERVED_ON_REFRESH = frozenset(
+    {"learned_lessons", "usage_count", "validation_status", "feedback_notes", "created_at"}
+)
+
+
 async def seed_builtin_skills(db: DatabaseBackend) -> int:
-    """Idempotently seed starter built-in Creative Skills into MongoDB."""
+    """Idempotently seed built-in skills; refresh ones whose builtin_revision increased.
+
+    Returns how many skills were newly inserted.
+    """
     repo = SkillRepository(db)
     skills_col = db.collection("creative_skills")
     inserted = 0
     for item in BUILTIN_CREATIVE_SKILLS:
+        fields = normalize_style_fields(dict(item))
         existing = await skills_col.find_one({"id": item["id"]})
         if existing is None:
-            await repo.create_skill(
-                dict(item),
-                change_note="Seeded built-in starter studio skill",
-            )
+            await repo.create_skill(fields, change_note="Seeded built-in starter studio skill")
             inserted += 1
+            continue
+        new_rev = int(item.get("builtin_revision") or 1)
+        stored_rev = existing.get("builtin_revision")
+        if int(stored_rev if stored_rev is not None else 1) < new_rev:
+            updates = {
+                k: v
+                for k, v in fields.items()
+                if k not in _PRESERVED_ON_REFRESH and k not in {"id", "skill_id", "version"}
+            }
+            await repo.update_skill(
+                item["id"],
+                updates,
+                bump_version=True,
+                change_note=f"Refreshed built-in skill to revision {new_rev}",
+            )
     return inserted

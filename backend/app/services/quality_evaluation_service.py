@@ -21,6 +21,7 @@ from app.providers.ffmpeg.scene_detector import (
 from app.providers.registry import ProviderRegistry
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.director_repo import DirectorRepository
+from app.repositories.learning_repo import LearningRepository
 from app.repositories.render_repo import RenderRepository
 from app.repositories.skill_repo import SkillRepository
 from app.repositories.storyboard_repo import StoryboardRepository
@@ -34,6 +35,7 @@ from app.schemas.director import (
     RegenerateScenesRequest,
 )
 from app.services.project_service import CostService
+from app.services.style_context import load_project_style
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,8 @@ _BLACKDETECT_RE = re.compile(
     r"black_start:([0-9.]+)\s+black_end:([0-9.]+)\s+black_duration:([0-9.]+)"
 )
 
+
+_EVAL_FRAMES = 8
 
 class QualityEvaluationService:
     """Evaluates rendered videos against Director Plans and manages bounded correction loops."""
@@ -206,11 +210,11 @@ class QualityEvaluationService:
                 spans = [
                     DetectedSceneSpan(
                         scene_index=i + 1,
-                        start_seconds=round((dur / 3.0) * i, 2),
-                        end_seconds=round((dur / 3.0) * (i + 1), 2),
-                        duration_seconds=max(1.0, dur / 3.0),
+                        start_seconds=round((dur / _EVAL_FRAMES) * i, 2),
+                        end_seconds=round((dur / _EVAL_FRAMES) * (i + 1), 2),
+                        duration_seconds=max(0.5, dur / _EVAL_FRAMES),
                     )
-                    for i in range(3)
+                    for i in range(_EVAL_FRAMES)
                 ]
                 sampled = await self._media.sample_scene_media(
                     video_path=mp4_path,
@@ -235,8 +239,18 @@ class QualityEvaluationService:
             f"Scene Count: {len(scenes)} | Export Duration: {dur:.2f}s\n"
             f"Technical QA Results: {tech_checks}\n"
             "Evaluate visual consistency, character consistency, scene continuity, narration sync, "
-            "and pacing; flag any weak scenes with concrete corrective actions."
+            "and pacing; flag any weak scenes with concrete corrective actions. "
+            "In skill_improvement_notes write 2-5 GENERAL, reusable lessons for future videos "
+            "(e.g. 'Hook needs a visible subject in the first second'), not notes about this "
+            "one video's content."
         )
+        style = await load_project_style(self._project_repo._db, project)
+        if style.has_style:
+            prompt = (
+                f"{prompt}\nTarget style the video was meant to reproduce: "
+                f"{', '.join(style.skill_names)}.\n{style.storyboard_brief()[:2500]}\n"
+                "Score how faithfully the frames match this target style."
+            )
         if vision_ok:
             res = await self._executor.execute_multimodal_structured(
                 system_prompt="You are a strict Post-Production Quality Director.",
@@ -362,7 +376,8 @@ class QualityEvaluationService:
         """Record quality evaluation learnings into NEW immutable skill versions without mutating approved vN."""
         ev = await self._director_repo.get_evaluation(evaluation_id)
         plan_id = ev.get("director_plan_id")
-        if not plan_id:
+        if not plan_id or ev.get("feedback_applied_skill_versions"):
+            # Idempotent: autopilot already applies feedback automatically after evaluation.
             return QualityEvaluationResponse(**ev)
 
         plan = await self._director_repo.get_plan(plan_id)
@@ -401,3 +416,57 @@ class QualityEvaluationService:
             evaluation_id, {"feedback_applied_skill_versions": applied_versions}
         )
         return QualityEvaluationResponse(**updated_ev)
+
+    async def learn_from_evaluation(self, evaluation_id: str) -> int:
+        """Turn a quality evaluation into durable Studio Memory + style-skill lessons.
+
+        Returns how many NEW lessons were stored. This is how the agents improve with every
+        video: the next script/storyboard/image prompts include these lessons.
+        """
+        ev = await self._director_repo.get_evaluation(evaluation_id)
+        project = await self._project_repo.get_project(ev["project_id"])
+        lessons: list[str] = [str(n) for n in ev.get("skill_improvement_notes") or []]
+        for issue in ev.get("flagged_scenes") or []:
+            if issue.get("severity") in {"high", "critical"} and issue.get("recommended_action"):
+                if issue.get("issue_type") in {"missing_asset", "black_frames"}:
+                    continue  # pipeline faults, not creative lessons
+                lessons.append(
+                    f"Avoid {issue.get('issue_type', 'weak scenes')}: "
+                    f"{issue['recommended_action']}"
+                )
+
+        style = await load_project_style(self._project_repo._db, project)
+        learning_repo = LearningRepository(self._project_repo._db)
+        new_count = 0
+        stored: list[str] = []
+        for text in lessons:
+            doc, created = await learning_repo.add_learning(
+                text=text,
+                source="quality_evaluation",
+                category="quality",
+                project_id=project["id"],
+                skill_ids=style.skill_ids,
+                score=float(ev.get("overall_score") or 0.0),
+            )
+            if doc is not None:
+                stored.append(doc["text"])
+                new_count += int(created)
+
+        for sk in style.skills:
+            existing = list(sk.get("learned_lessons") or [])
+            merged = [*existing, *[x for x in stored if x not in existing]][-20:]
+            if merged != existing:
+                await self._skill_repo.update_skill(
+                    sk["id"],
+                    {"learned_lessons": merged},
+                    bump_version=True,
+                    change_note=(
+                        f"Learned from project {project['id'][:8]} "
+                        f"(QA score {float(ev.get('overall_score') or 0.0):.2f})"
+                    ),
+                )
+
+        if ev.get("director_plan_id"):
+            await self.apply_skill_feedback(evaluation_id)
+        return new_count
+

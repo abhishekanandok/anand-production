@@ -12,13 +12,20 @@ from fastapi.responses import FileResponse, StreamingResponse
 from app.core.exceptions import NotFoundError, StudioError
 from app.core.storage import sanitize_filename
 from app.providers.executor import ProviderExecutor
+from app.repositories.learning_repo import LearningRepository
 from app.repositories.reference_repo import ReferenceRepository
 from app.repositories.skill_repo import SkillRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.schemas.learning import (
+    CreativeFeedbackRequest,
+    CreativeFeedbackResponse,
+    StudioLearningCreate,
+    StudioLearningPinRequest,
+    StudioLearningResponse,
+)
 from app.schemas.reference import (
     ReferenceCollectionCreate,
     ReferenceCollectionResponse,
-    ReferenceImportUrlRequest,
     ReferenceMetadataUpdateRequest,
     ReferenceProcessRequest,
     ReferenceSceneListResponse,
@@ -36,6 +43,7 @@ from app.schemas.skill import (
     SkillExtractRequest,
     SkillUpdateRequest,
 )
+from app.services.learning_service import LearningService
 from app.services.reference_service import ReferenceService
 from app.services.skill_service import SkillService
 
@@ -51,7 +59,6 @@ def get_reference_service(request: Request) -> ReferenceService:
         transcription_adapter_factory=getattr(
             request.app.state, "transcription_adapter_factory", None
         ),
-        url_downloader=getattr(request.app.state, "reference_url_downloader", None),
     )
 
 
@@ -121,17 +128,6 @@ async def upload_reference_video(
         auto_process=auto_process,
         run_synchronously=run_synchronously,
     )
-
-
-@reference_router.post(
-    "/references/from-url",
-    response_model=ReferenceVideoResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def import_reference_from_url(
-    payload: ReferenceImportUrlRequest, service: ReferenceServiceDep
-) -> ReferenceVideoResponse:
-    return await service.ingest_from_url(payload)
 
 
 @reference_router.get("/references", response_model=ReferenceVideoListResponse)
@@ -237,6 +233,20 @@ async def analyze_reference_video(
     return await service.analyze_reference(reference_id, payload)
 
 
+@reference_router.post(
+    "/references/{reference_id}/analyze/start",
+    response_model=ReferenceVideoResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_reference_analysis(
+    reference_id: str,
+    service: SkillServiceDep,
+    payload: ReferenceAnalyzeRequest | None = None,
+) -> ReferenceVideoResponse:
+    """Start analysis in the background; follow progress on /references/{id}/stream."""
+    return await service.start_analysis(reference_id, payload)
+
+
 @reference_router.get("/references/{reference_id}/analysis")
 async def get_reference_analysis_artifact(
     reference_id: str, service: SkillServiceDep
@@ -317,3 +327,62 @@ async def compare_creative_skills(
     payload: SkillCompareRequest, service: SkillServiceDep
 ) -> SkillComparisonResponse:
     return await service.compare_skills(payload.skill_ids)
+
+
+# --- Studio Memory: lessons learned across productions ---
+
+
+def get_learning_service(request: Request) -> LearningService:
+    db = request.app.state.db
+    return LearningService(
+        learning_repo=LearningRepository(db),
+        project_repo=ProjectRepository(db),
+        skill_repo=SkillRepository(db),
+    )
+
+
+LearningServiceDep = Annotated[LearningService, Depends(get_learning_service)]
+
+
+@reference_router.get("/learnings", response_model=list[StudioLearningResponse], tags=["memory"])
+async def list_studio_learnings(service: LearningServiceDep) -> list[StudioLearningResponse]:
+    return await service.list_learnings()
+
+
+@reference_router.post(
+    "/learnings",
+    response_model=StudioLearningResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["memory"],
+)
+async def add_studio_learning(
+    payload: StudioLearningCreate, service: LearningServiceDep
+) -> StudioLearningResponse:
+    return await service.add_learning(payload)
+
+
+@reference_router.patch(
+    "/learnings/{learning_id}", response_model=StudioLearningResponse, tags=["memory"]
+)
+async def pin_studio_learning(
+    learning_id: str, payload: StudioLearningPinRequest, service: LearningServiceDep
+) -> StudioLearningResponse:
+    return await service.set_pinned(learning_id, payload.pinned)
+
+
+@reference_router.delete(
+    "/learnings/{learning_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["memory"]
+)
+async def delete_studio_learning(learning_id: str, service: LearningServiceDep) -> None:
+    await service.delete_learning(learning_id)
+
+
+@reference_router.post(
+    "/projects/{project_id}/creative-feedback",
+    response_model=CreativeFeedbackResponse,
+    tags=["memory"],
+)
+async def record_creative_feedback(
+    project_id: str, payload: CreativeFeedbackRequest, service: LearningServiceDep
+) -> CreativeFeedbackResponse:
+    return await service.record_creative_feedback(project_id, payload)

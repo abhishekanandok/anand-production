@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AlertCircle, ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { ApiClientError, studioApi } from "@/lib/api";
+import { StyleSkillPicker } from "@/components/StyleSkillPicker";
 import {
   CATEGORIES,
   CONTENT_STYLES,
@@ -21,7 +22,7 @@ import {
   type ProjectLanguage,
 } from "@/types/studio";
 
-export function NewProjectForm() {
+export function NewProjectForm({ initialStyleSkillId }: { initialStyleSkillId?: string } = {}) {
   const router = useRouter();
   const [topic, setTopic] = useState("");
   const [title, setTitle] = useState("");
@@ -44,6 +45,9 @@ export function NewProjectForm() {
   );
   const [tone, setTone] = useState("Engaging & informative");
   const [maxBudgetUsd, setMaxBudgetUsd] = useState("");
+  const [styleSkillIds, setStyleSkillIds] = useState<string[]>(
+    initialStyleSkillId ? [initialStyleSkillId] : []
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +88,7 @@ export function NewProjectForm() {
         target_audience: targetAudience.trim() || undefined,
         tone: tone.trim() || undefined,
         additional_instructions: additionalInstructions.trim() || undefined,
+        style_skill_ids: styleSkillIds.length > 0 ? styleSkillIds : undefined,
         max_budget_usd:
           parsedBudget !== undefined && Number.isFinite(parsedBudget) ? parsedBudget : undefined,
       });
@@ -160,6 +165,8 @@ export function NewProjectForm() {
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
+
+          <StyleSkillPicker value={styleSkillIds} onChange={setStyleSkillIds} />
 
           <div>
             <label htmlFor="title" className="block text-sm font-medium text-slate-200">

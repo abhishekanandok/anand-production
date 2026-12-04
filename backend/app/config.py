@@ -103,6 +103,17 @@ class Settings(BaseSettings):
     request_timeout_seconds: int = Field(default=120, ge=5, le=1800)
     max_concurrent_generations: int = Field(default=2, ge=1, le=16)
 
+    # Style Studio (reference learning)
+    reference_analysis_concurrency: int = Field(default=6, ge=1, le=32)
+    reference_full_video_timeout_seconds: int = Field(default=900, ge=60, le=3600)
+
+    # Visual quality engine
+    # off: images + camera motion only. ai_video_scenes: Veo for ai_video/character scenes.
+    # hero_scenes: also the opening hook scene. all_image_scenes: every image scene becomes a clip.
+    autopilot_ai_video_mode: str = "hero_scenes"
+    cinematic_finishing_enabled: bool = True
+    film_grain_strength: int = Field(default=7, ge=0, le=30)
+
     @field_validator(
         "default_ai_provider",
         "text_provider",

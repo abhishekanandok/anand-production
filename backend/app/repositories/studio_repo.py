@@ -84,6 +84,7 @@ class ProjectRepository:
                 "tone": payload.tone,
                 "reference_urls": list(payload.reference_urls),
                 "additional_instructions": payload.additional_instructions,
+                "style_skill_ids": list(payload.style_skill_ids),
                 "max_budget_usd": payload.max_budget_usd,
                 "current_stage": ProductionStage.RESEARCH.value,
                 "status": GenerationStatus.DRAFT.value,

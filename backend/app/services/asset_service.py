@@ -42,6 +42,7 @@ from app.schemas.asset import (
 )
 from app.schemas.common import ApprovalStatus, AssetType, ProductionStage, TaskType
 from app.services.project_service import CostService
+from app.services.style_context import ensure_visual_prompt, load_project_style
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm"}
@@ -244,16 +245,13 @@ class AssetService:
     ) -> AssetDetailResponse:
         scene = await self._sb_repo.get_scene(scene_id)
         project_id = scene["project_id"]
-        await self._project_repo.get_project(project_id)
+        project = await self._project_repo.get_project(project_id)
 
-        base_prompt = (payload.prompt_override or scene.get("visual_prompt") or "").strip()
-        if not base_prompt:
-            raise StudioError(
-                f"Scene '{scene['title']}' is missing a visual prompt.",
-                code="MISSING_VISUAL_PROMPT",
-                status_code=422,
-                recovery_hint="Edit the scene visual prompt or pass prompt_override.",
-            )
+        base_prompt = (payload.prompt_override or ensure_visual_prompt(scene)).strip()
+        style = await load_project_style(self._project_repo._db, project)
+        style_suffix = style.image_style_suffix()
+        if style_suffix and style_suffix.strip() not in base_prompt:
+            base_prompt = f"{base_prompt}{style_suffix}"
 
         char_ref_ids: list[str] = []
         prompt = base_prompt
@@ -371,13 +369,11 @@ class AssetService:
                     recovery_hint="Approve the storyboard or confirm expensive generation.",
                 )
 
-        prompt = (payload.prompt_override or scene.get("visual_prompt") or "").strip()
-        if not prompt:
-            raise StudioError(
-                f"Scene '{scene['title']}' is missing a visual prompt.",
-                code="MISSING_VISUAL_PROMPT",
-                status_code=422,
-            )
+        prompt = (payload.prompt_override or ensure_visual_prompt(scene)).strip()
+        style = await load_project_style(self._project_repo._db, project)
+        style_suffix = style.image_style_suffix()
+        if style_suffix and style_suffix.strip() not in prompt:
+            prompt = f"{prompt}{style_suffix}"
 
         ref_bytes: bytes | None = None
         ref_ids: list[str] = []
@@ -468,7 +464,8 @@ class AssetService:
             duration_seconds=dur,
             model=model,
             reference_image_bytes=ref_bytes,
-            timeout_seconds=self._settings.request_timeout_seconds,
+            # AI video renders routinely take minutes; the text-call timeout is far too short.
+            timeout_seconds=max(600, int(self._settings.request_timeout_seconds)),
         )
 
         self._storage.ensure_project_dir(project_id)

@@ -121,44 +121,32 @@ async def test_reference_upload_real_ffmpeg_metadata_scenes_and_keyframes(tmp_pa
         assert '"status": "ingested"' in sse_res.text
 
 
-async def test_reference_url_import_and_collection_update_delete(tmp_path: Path) -> None:
+async def test_reference_url_import_removed_and_upload_update_delete(tmp_path: Path) -> None:
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe unavailable")
 
-    sample_mp4 = tmp_path / "url_clip.mp4"
+    sample_mp4 = tmp_path / "local_clip.mp4"
     _make_multicut_mp4(sample_mp4)
 
     db = InMemoryMongoBackend(available=True)
     app = create_app(settings=_ref_settings(tmp_path), db_backend=db)
 
-    async def _fake_downloader(url: str, dest_dir: Path, max_bytes: int) -> str:
-        target = dest_dir / "imported_spot.mp4"
-        target.write_bytes(sample_mp4.read_bytes())
-        return str(target)
-
-    app.state.reference_url_downloader = _fake_downloader
-
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        # Reject private/unsafe URL when default downloader runs
-        bad_app = create_app(settings=_ref_settings(tmp_path / "bad"), db_backend=db)
-        async with AsyncClient(transport=ASGITransport(app=bad_app), base_url="http://test") as bad_ac:
-            bad = await bad_ac.post(
-                "/api/v1/references/from-url",
-                json={"url": "http://127.0.0.1:9999/secret.mp4", "name": "Bad"},
-            )
-            assert bad.status_code == 422
+        # Reference ingestion is local-file only: the URL import route no longer exists.
+        gone = await ac.post(
+            "/api/v1/references/from-url",
+            json={"url": "https://cdn.example.com/reel.mp4", "name": "External"},
+        )
+        assert gone.status_code in {404, 405}
 
         imp = await ac.post(
-            "/api/v1/references/from-url",
-            json={
-                "url": "https://cdn.example.com/reel.mp4",
-                "name": "External Brand Film",
-                "run_synchronously": True,
-            },
+            "/api/v1/references/upload",
+            files={"file": ("brand_film.mp4", sample_mp4.read_bytes(), "video/mp4")},
+            data={"name": "Local Brand Film", "run_synchronously": "true"},
         )
         assert imp.status_code == 201
         ref_id = imp.json()["id"]
-        assert imp.json()["source_type"] == "url"
+        assert imp.json()["source_type"] == "upload"
         assert imp.json()["status"] == "ingested"
 
         upd = await ac.patch(

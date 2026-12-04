@@ -41,6 +41,7 @@ from app.schemas.script import (
     SectionTransformRequest,
 )
 from app.services.project_service import CostService
+from app.services.style_context import load_project_style
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]+")
@@ -432,6 +433,10 @@ class ResearchScriptService:
             f"Verified Source Count: {len(sources)}"
             f"{extra}"
         )
+        style = await load_project_style(self._project_repo._db, project)
+        style_brief = style.script_brief()
+        if style_brief:
+            user_prompt = f"{user_prompt}\n\n{style_brief}"
 
         result = await self._executor.execute_structured(
             task_type=TaskType.TEXT,

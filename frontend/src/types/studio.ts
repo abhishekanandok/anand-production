@@ -130,6 +130,7 @@ export interface ProjectSummary {
   autonomous_mode?: boolean;
   target_audience?: string;
   tone?: string;
+  style_skill_ids?: string[];
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -213,6 +214,7 @@ export interface ProjectCreatePayload {
   target_audience?: string;
   tone?: string;
   additional_instructions?: string;
+  style_skill_ids?: string[];
   max_budget_usd?: number | null;
   idempotency_key?: string;
 }
@@ -1078,7 +1080,7 @@ export interface ReferenceVideo {
   name: string;
   description: string;
   collection_id: string | null;
-  source_type: "upload" | "url";
+  source_type: "upload" | "url"; // "url" only on legacy imports; new references are local files
   source_url: string | null;
   source_filename: string;
   status: "pending" | "processing" | "ingested" | "analyzing" | "analyzed" | "failed";
@@ -1089,11 +1091,65 @@ export interface ReferenceVideo {
   transcript_text: string;
   scene_count: number;
   keyframe_count: number;
+  analyzed_scene_count?: number;
   analysis_artifact_path: string | null;
+  style_profile?: ReferenceStyleProfile | null;
+  pacing?: ReferencePacingStats | null;
   error_message: string | null;
   recent_logs: string[];
   created_at: string;
   updated_at: string;
+}
+
+export interface ReferenceStyleProfile {
+  style_name: string;
+  one_line_summary: string;
+  genre_format: string;
+  hook_formula: string;
+  narrative_structure: string[];
+  narration_style: string;
+  visual_look: string;
+  image_prompt_style: string;
+  color_grade: string;
+  grade_preset: string;
+  lighting: string;
+  camera_language: string;
+  typography_and_text: string;
+  pacing: string;
+  music_and_sound: string;
+  signature_moves: string[];
+  do_rules: string[];
+  dont_rules: string[];
+  normalized_transitions?: string[];
+}
+
+export interface ReferencePacingStats {
+  scene_count: number;
+  total_seconds: number;
+  avg_shot_seconds: number;
+  median_shot_seconds: number;
+  min_shot_seconds: number;
+  max_shot_seconds: number;
+  cuts_per_minute: number;
+  pct_shots_under_2s: number;
+}
+
+export interface StudioLearning {
+  id: string;
+  text: string;
+  source: string;
+  category: string;
+  project_id: string | null;
+  skill_ids: string[];
+  score: number | null;
+  pinned: boolean;
+  created_at: string;
+}
+
+export interface CreativeFeedbackResult {
+  project_id: string;
+  stored_lessons: StudioLearning[];
+  updated_skill_ids: string[];
 }
 
 export interface CreativeSkill {
@@ -1118,6 +1174,22 @@ export interface CreativeSkill {
   observed_characteristics: string[];
   inferred_techniques: string[];
   verified_methods: string[];
+  skill_kind?: "master_style" | "technique" | string;
+  image_prompt_style?: string;
+  negative_prompt?: string;
+  grade_preset?: string;
+  preferred_transitions?: string[];
+  preferred_visual_types?: string[];
+  target_shot_seconds?: number | null;
+  narration_style?: string;
+  hook_formula?: string;
+  script_structure?: string[];
+  signature_moves?: string[];
+  do_rules?: string[];
+  dont_rules?: string[];
+  learned_lessons?: string[];
+  style_profile?: Record<string, unknown>;
+  usage_count?: number;
   confidence: number;
   validation_status: "draft" | "approved" | "rejected";
   source_references: { reference_id: string; reference_name: string }[];

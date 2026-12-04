@@ -205,6 +205,9 @@ class MongoDatabase:
                 [("skill_id", ASCENDING), ("version_number", DESCENDING)]
             )
 
+            await db["studio_learnings"].create_index([("id", ASCENDING)], unique=True)
+            await db["studio_learnings"].create_index([("created_at", DESCENDING)])
+
             await db["director_plans"].create_index([("id", ASCENDING)], unique=True)
             await db["director_plans"].create_index(
                 [("project_id", ASCENDING), ("created_at", DESCENDING)]

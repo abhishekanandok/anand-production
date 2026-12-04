@@ -53,6 +53,15 @@ def _extract_usage_tokens(response: Any) -> tuple[int, int]:
     return in_tokens, out_tokens
 
 
+
+_VIDEO_MIME_TYPES: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+}
+
 class GeminiAdapter:
     """Adapter for Google Gemini via google-genai SDK."""
 
@@ -306,6 +315,34 @@ class GeminiAdapter:
             timeout_seconds=timeout_seconds,
         )
 
+    async def _upload_and_wait_active(self, path: Path, *, timeout_seconds: int) -> Any:
+        """Upload a large file via the Files API and wait until Gemini finishes processing it.
+
+        Gemini rejects a file reference while its state is still PROCESSING, so long reference
+        videos would fail without this wait.
+        """
+        uploaded = await asyncio.to_thread(self._client.files.upload, file=str(path))
+        deadline = asyncio.get_running_loop().time() + max(60, timeout_seconds)
+        while True:
+            state = str(getattr(getattr(uploaded, "state", None), "name", "") or "").upper()
+            if state in {"", "ACTIVE"}:
+                return uploaded
+            if state == "FAILED":
+                raise ProviderExecutionError(
+                    f"Gemini could not process uploaded video '{path.name}'.",
+                    code="PROVIDER_FILE_PROCESSING_FAILED",
+                    status_code=502,
+                )
+            if asyncio.get_running_loop().time() > deadline:
+                raise ProviderExecutionError(
+                    f"Timed out waiting for Gemini to process '{path.name}'.",
+                    code="PROVIDER_TIMEOUT",
+                    status_code=504,
+                    retryable=True,
+                )
+            await asyncio.sleep(3.0)
+            uploaded = await asyncio.to_thread(self._client.files.get, name=uploaded.name)
+
     async def analyze_multimodal_structured(
         self,
         *,
@@ -328,12 +365,15 @@ class GeminiAdapter:
                 parts.append(types.Part.from_bytes(data=img_path.read_bytes(), mime_type=mime))
 
         if video_path is not None and video_path.exists():
-            raw_vid = video_path.read_bytes()
-            if len(raw_vid) <= 18 * 1024 * 1024:
-                parts.append(types.Part.from_bytes(data=raw_vid, mime_type="video/mp4"))
+            video_mime = _VIDEO_MIME_TYPES.get(video_path.suffix.lower(), "video/mp4")
+            if video_path.stat().st_size <= 18 * 1024 * 1024:
+                parts.append(
+                    types.Part.from_bytes(data=video_path.read_bytes(), mime_type=video_mime)
+                )
             else:
-                uploaded = await asyncio.to_thread(self._client.files.upload, path=str(video_path))
-                parts.append(uploaded)
+                parts.append(
+                    await self._upload_and_wait_active(video_path, timeout_seconds=timeout_seconds)
+                )
 
         return await self._invoke_and_parse(
             model=model,

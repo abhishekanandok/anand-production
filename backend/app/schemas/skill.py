@@ -42,9 +42,82 @@ class AnalyzedSceneObservations(BaseModel):
     evidence_confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
+# Colour-grade presets the FFmpeg finishing pass knows how to apply.
+GRADE_PRESETS: tuple[str, ...] = (
+    "none",
+    "warm_documentary",
+    "teal_orange",
+    "noir_mono",
+    "vintage_film",
+    "clean_natural",
+    "neon_night",
+    "cold_thriller",
+)
+
+# Transition names the renderer maps onto real FFmpeg xfade effects.
+SUPPORTED_TRANSITIONS: tuple[str, ...] = (
+    "cut",
+    "crossfade",
+    "dissolve",
+    "dip_to_black",
+    "flash_white",
+    "whip_pan",
+    "slide",
+    "wipe",
+    "zoom_in",
+    "glitch_cut",
+    "circle_reveal",
+    "blur_dissolve",
+)
+
+
+class ReferenceStyleProfile(BaseModel):
+    """Holistic style DNA of a whole reference video (watched end-to-end, with audio)."""
+
+    style_name: str = ""
+    one_line_summary: str = ""
+    genre_format: str = ""
+    hook_formula: str = ""
+    narrative_structure: list[str] = Field(default_factory=list)
+    narration_style: str = ""
+    script_patterns: list[str] = Field(default_factory=list)
+    visual_look: str = ""
+    image_prompt_style: str = ""
+    negative_prompt: str = ""
+    color_grade: str = ""
+    grade_preset: str = "none"
+    lighting: str = ""
+    camera_language: str = ""
+    motion_techniques: list[str] = Field(default_factory=list)
+    typography_and_text: str = ""
+    caption_style: str = ""
+    transitions: list[str] = Field(default_factory=list)
+    pacing: str = ""
+    music_and_sound: str = ""
+    signature_moves: list[str] = Field(default_factory=list)
+    preferred_visual_types: list[str] = Field(default_factory=list)
+    do_rules: list[str] = Field(default_factory=list)
+    dont_rules: list[str] = Field(default_factory=list)
+
+
+class ReferencePacingStats(BaseModel):
+    """Measured (not inferred) editing rhythm from detected shot boundaries."""
+
+    scene_count: int = 0
+    total_seconds: float = 0.0
+    avg_shot_seconds: float = 0.0
+    median_shot_seconds: float = 0.0
+    min_shot_seconds: float = 0.0
+    max_shot_seconds: float = 0.0
+    cuts_per_minute: float = 0.0
+    pct_shots_under_2s: float = 0.0
+
+
 class ReferenceAnalyzeRequest(BaseModel):
     override_budget: bool = False
     use_temporal_clips: bool = True
+    force_reanalyze: bool = False
+    analyze_full_video: bool = True
 
 
 class ReferenceAnalysisArtifact(BaseModel):
@@ -55,7 +128,10 @@ class ReferenceAnalysisArtifact(BaseModel):
     video_understanding_validated: bool = False
     warnings: list[str] = Field(default_factory=list)
     analyzed_scene_count: int = 0
+    failed_scene_count: int = 0
     scenes: list[dict[str, Any]] = Field(default_factory=list)
+    style_profile: dict[str, Any] | None = None
+    pacing: dict[str, Any] | None = None
     analyzed_at: datetime
 
 
@@ -78,6 +154,19 @@ class ExtractedSkillCandidate(BaseModel):
     observed_characteristics: list[str] = Field(default_factory=list)
     inferred_techniques: list[str] = Field(default_factory=list)
     verified_methods: list[str] = Field(default_factory=list)
+    skill_kind: str = "technique"
+    image_prompt_style: str = ""
+    negative_prompt: str = ""
+    grade_preset: str = "none"
+    preferred_transitions: list[str] = Field(default_factory=list)
+    preferred_visual_types: list[str] = Field(default_factory=list)
+    target_shot_seconds: float | None = None
+    narration_style: str = ""
+    hook_formula: str = ""
+    script_structure: list[str] = Field(default_factory=list)
+    signature_moves: list[str] = Field(default_factory=list)
+    do_rules: list[str] = Field(default_factory=list)
+    dont_rules: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
@@ -110,6 +199,19 @@ class SkillUpdateRequest(BaseModel):
     reusable_prompts: list[str] | None = None
     remotion_templates: list[str] | None = None
     blender_templates: list[str] | None = None
+    image_prompt_style: str | None = None
+    negative_prompt: str | None = None
+    grade_preset: str | None = None
+    preferred_transitions: list[str] | None = None
+    preferred_visual_types: list[str] | None = None
+    target_shot_seconds: float | None = None
+    narration_style: str | None = None
+    hook_formula: str | None = None
+    script_structure: list[str] | None = None
+    signature_moves: list[str] | None = None
+    do_rules: list[str] | None = None
+    dont_rules: list[str] | None = None
+    learned_lessons: list[str] | None = None
     edit_notes: str | None = Field(default=None, max_length=500)
 
 
@@ -135,6 +237,22 @@ class CreativeSkillResponse(BaseModel):
     observed_characteristics: list[str] = Field(default_factory=list)
     inferred_techniques: list[str] = Field(default_factory=list)
     verified_methods: list[str] = Field(default_factory=list)
+    skill_kind: str = "technique"
+    image_prompt_style: str = ""
+    negative_prompt: str = ""
+    grade_preset: str = "none"
+    preferred_transitions: list[str] = Field(default_factory=list)
+    preferred_visual_types: list[str] = Field(default_factory=list)
+    target_shot_seconds: float | None = None
+    narration_style: str = ""
+    hook_formula: str = ""
+    script_structure: list[str] = Field(default_factory=list)
+    signature_moves: list[str] = Field(default_factory=list)
+    do_rules: list[str] = Field(default_factory=list)
+    dont_rules: list[str] = Field(default_factory=list)
+    learned_lessons: list[str] = Field(default_factory=list)
+    style_profile: dict[str, Any] = Field(default_factory=dict)
+    usage_count: int = 0
     confidence: float = 0.0
     validation_status: SkillValidationStatus = SkillValidationStatus.DRAFT
     source_references: list[dict[str, str]] = Field(default_factory=list)

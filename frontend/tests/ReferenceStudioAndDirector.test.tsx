@@ -153,6 +153,13 @@ describe("Reference Learning Studio, Skill Library, AI Director & Quality Eval",
 
     expect(await screen.findByText("Tech Commercial Benchmark")).toBeInTheDocument();
     expect(await screen.findByText(/Teal Glass Hook/i)).toBeInTheDocument();
+    // Reference ingestion is local-file only now.
+    expect(screen.queryByText(/Import URL/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Use this style/i })).toHaveAttribute(
+      "href",
+      "/projects/new?style=sk-1"
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Details/i }));
     expect(screen.getByText(/Teal glow contrast/i)).toBeInTheDocument();
     expect(screen.getByText(/Quick cut builds intrigue/i)).toBeInTheDocument();
     expect(screen.getByText(/Remotion kinetic_text/i)).toBeInTheDocument();
@@ -239,5 +246,142 @@ describe("Reference Learning Studio, Skill Library, AI Director & Quality Eval",
     fireEvent.click(screen.getByRole("button", { name: /Run Quality Evaluation/i }));
     expect(await screen.findByText(/Strong visual cohesion/i)).toBeInTheDocument();
     expect(evalSpy).toHaveBeenCalledWith("proj-1");
+  });
+});
+
+describe("Style Studio background analysis, style picker and creator feedback", () => {
+  it("starts background analysis and shows the Style DNA when finished", async () => {
+    const baseRef = {
+      id: "ref-2",
+      name: "Hidden History Reel",
+      description: "",
+      collection_id: null,
+      source_type: "upload" as const,
+      source_url: null,
+      source_filename: "reel.mp4",
+      status: "ingested" as const,
+      progress_pct: 100,
+      current_step: "ingested",
+      detail: "Extracted 3 scene(s).",
+      technical_metadata: {
+        duration_seconds: 9,
+        width: 1280,
+        height: 720,
+        fps: 30,
+        video_codec: "h264",
+        audio_codec: "aac",
+        has_audio: true,
+        bitrate_kbps: 1200,
+        file_size_bytes: 1000,
+      },
+      transcript_text: "",
+      scene_count: 3,
+      keyframe_count: 3,
+      analysis_artifact_path: null,
+      error_message: null,
+      recent_logs: [],
+      created_at: "2026-12-03T00:00:00Z",
+      updated_at: "2026-12-03T00:00:00Z",
+    };
+    vi.spyOn(studioApi, "listReferenceCollections").mockResolvedValueOnce([]);
+    vi.spyOn(studioApi, "listReferences").mockResolvedValueOnce({ total: 1, items: [baseRef] });
+    vi.spyOn(studioApi, "listReferenceScenes").mockResolvedValue({
+      reference_id: "ref-2",
+      total: 0,
+      items: [],
+    });
+    vi.spyOn(studioApi, "listSkills").mockResolvedValueOnce([]);
+    vi.spyOn(studioApi, "listLearnings").mockResolvedValueOnce([
+      {
+        id: "l-1",
+        text: "Show the hero object in the first second",
+        source: "quality_evaluation",
+        category: "quality",
+        project_id: "p-1",
+        skill_ids: [],
+        score: 0.8,
+        pinned: false,
+        created_at: "2026-12-03T00:00:00Z",
+      },
+    ]);
+    const startSpy = vi.spyOn(studioApi, "startReferenceAnalysis").mockResolvedValueOnce({
+      ...baseRef,
+      status: "analyzed",
+      detail: "Analyzed 3 scene(s) and captured the full style profile.",
+      analyzed_scene_count: 3,
+      pacing: {
+        scene_count: 3,
+        total_seconds: 9,
+        avg_shot_seconds: 3,
+        median_shot_seconds: 3,
+        min_shot_seconds: 2,
+        max_shot_seconds: 4,
+        cuts_per_minute: 20,
+        pct_shots_under_2s: 0,
+      },
+      style_profile: {
+        style_name: "Warm Archival Object Documentary",
+        one_line_summary: "Moody close-ups of period objects.",
+        genre_format: "Mini-documentary",
+        hook_formula: "Object plus contradiction",
+        narrative_structure: [],
+        narration_style: "Intimate",
+        visual_look: "Photoreal still life",
+        image_prompt_style: "warm tungsten macro",
+        color_grade: "Warm amber",
+        grade_preset: "warm_documentary",
+        lighting: "Single practical",
+        camera_language: "Slow push-ins",
+        typography_and_text: "Stamp reveals",
+        pacing: "Unhurried",
+        music_and_sound: "Piano",
+        signature_moves: ["Stamp slam"],
+        do_rules: [],
+        dont_rules: [],
+      },
+    });
+
+    render(<ReferenceStudioClient />);
+    expect(await screen.findByText("Show the hero object in the first second")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Analyze Style/i }));
+    await waitFor(() => expect(startSpy).toHaveBeenCalledWith("ref-2", { force_reanalyze: false }));
+    expect(await screen.findByText(/Warm Archival Object Documentary/)).toBeInTheDocument();
+    expect(screen.getByText("20")).toBeInTheDocument(); // cuts per minute
+    expect(screen.getByRole("button", { name: /Extract Style Skill/i })).not.toBeDisabled();
+  });
+
+  it("sends creator feedback as studio memory", async () => {
+    const { CreativeFeedbackCard } = await import("@/components/CreativeFeedbackCard");
+    const fbSpy = vi.spyOn(studioApi, "submitCreativeFeedback").mockResolvedValueOnce({
+      project_id: "p-1",
+      stored_lessons: [
+        {
+          id: "l-2",
+          text: "Creator asked: faster hook",
+          source: "creator_feedback",
+          category: "creator_improve",
+          project_id: "p-1",
+          skill_ids: ["sk-1"],
+          score: 0.8,
+          pinned: false,
+          created_at: "2026-12-03T00:00:00Z",
+        },
+      ],
+      updated_skill_ids: ["sk-1"],
+    });
+    render(<CreativeFeedbackCard projectId="p-1" />);
+    fireEvent.click(screen.getByRole("radio", { name: "4 stars" }));
+    fireEvent.change(screen.getByLabelText("What to improve"), {
+      target: { value: "faster hook" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save feedback/i }));
+    await waitFor(() =>
+      expect(fbSpy).toHaveBeenCalledWith("p-1", {
+        rating: 4,
+        what_worked: "",
+        what_to_improve: "faster hook",
+      })
+    );
+    expect(await screen.findByText(/Learned 1 lesson\(s\) and updated 1 style/)).toBeInTheDocument();
   });
 });

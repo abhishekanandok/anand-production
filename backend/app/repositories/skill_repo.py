@@ -11,6 +11,13 @@ from app.database import DatabaseBackend
 from app.schemas.common import utc_now
 
 
+def _clean_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    """Drop Mongo's ObjectId `_id` (not JSON-serializable); documents are keyed by `id`."""
+    out = dict(doc)
+    out.pop("_id", None)
+    return out
+
+
 class SkillRepository:
     """Manages creative_skills and immutable creative_skill_versions collections."""
 
@@ -31,13 +38,13 @@ class SkillRepository:
             "created_at": now,
             "updated_at": now,
         }
-        await self._skills.insert_one(doc)
+        await self._skills.insert_one(dict(doc))
         await self._versions.insert_one(
             {
                 "id": str(uuid.uuid4()),
                 "skill_id": sid,
                 "version_number": doc["version"],
-                "snapshot": copy.deepcopy(doc),
+                "snapshot": copy.deepcopy(_clean_doc(doc)),
                 "change_note": change_note,
                 "created_at": now,
             }
@@ -48,7 +55,7 @@ class SkillRepository:
         doc = await self._skills.find_one({"id": skill_id})
         if not doc:
             raise NotFoundError("CreativeSkill", skill_id)
-        return doc
+        return _clean_doc(doc)
 
     async def list_skills(
         self,
@@ -78,14 +85,16 @@ class SkillRepository:
                 ).lower()
                 if q not in hay:
                     continue
-            items.append(doc)
+            items.append(_clean_doc(doc))
         return items
 
     async def list_versions(self, skill_id: str) -> list[dict[str, Any]]:
         await self.get_skill(skill_id)
         versions: list[dict[str, Any]] = []
         async for doc in self._versions.find({"skill_id": skill_id}).sort("version_number", -1):
-            versions.append(doc)
+            clean = _clean_doc(doc)
+            clean["snapshot"] = _clean_doc(clean.get("snapshot") or {})
+            versions.append(clean)
         return versions
 
     async def update_skill(

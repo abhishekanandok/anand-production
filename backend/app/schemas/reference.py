@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -34,15 +35,6 @@ class ReferenceCollectionResponse(BaseModel):
     reference_count: int = 0
     created_at: datetime
     updated_at: datetime
-
-
-class ReferenceImportUrlRequest(BaseModel):
-    url: str = Field(min_length=8, max_length=2000)
-    name: str = Field(min_length=1, max_length=200)
-    description: str = Field(default="", max_length=2000)
-    collection_id: str | None = None
-    auto_process: bool = True
-    run_synchronously: bool = False
 
 
 class ReferenceMetadataUpdateRequest(BaseModel):
@@ -115,7 +107,10 @@ class ReferenceVideoResponse(BaseModel):
     transcript_segments: list[ReferenceTranscriptSegment] = Field(default_factory=list)
     scene_count: int = 0
     keyframe_count: int = 0
+    analyzed_scene_count: int = 0
     analysis_artifact_path: str | None = None
+    style_profile: dict[str, Any] | None = None
+    pacing: dict[str, Any] | None = None
     error_message: str | None = None
     recent_logs: list[str] = Field(default_factory=list)
     created_at: datetime

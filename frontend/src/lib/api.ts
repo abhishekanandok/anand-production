@@ -8,6 +8,7 @@ import type {
   BatchAudioGenerationResponse,
   CharacterCreatePayload,
   CharacterItem,
+  CreativeFeedbackResult,
   CreativeSkill,
   CreativeSkillVersion,
   DialogueItem,
@@ -44,6 +45,7 @@ import type {
   ShortClipItem,
   ShortPlatformPreset,
   SkillComparison,
+  StudioLearning,
   SourceItem,
   StoryboardDocument,
   TemplateCatalogResponse,
@@ -822,18 +824,6 @@ export const studioApi = {
       body: formData,
     }),
 
-  importReferenceUrl: (payload: {
-    url: string;
-    name: string;
-    description?: string;
-    collection_id?: string | null;
-    auto_process?: boolean;
-  }) =>
-    request<ReferenceVideo>("/references/from-url", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
   getReference: (refId: string) =>
     request<ReferenceVideo>(`/references/${refId}`),
 
@@ -850,6 +840,15 @@ export const studioApi = {
 
   analyzeReference: (refId: string, payload: { override_budget?: boolean } = {}) =>
     request<Record<string, unknown>>(`/references/${refId}/analyze`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  startReferenceAnalysis: (
+    refId: string,
+    payload: { override_budget?: boolean; force_reanalyze?: boolean } = {}
+  ) =>
+    request<ReferenceVideo>(`/references/${refId}/analyze/start`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -892,6 +891,32 @@ export const studioApi = {
 
   listSkillVersions: (skillId: string) =>
     request<CreativeSkillVersion[]>(`/skills/${skillId}/versions`),
+
+  listLearnings: () => request<StudioLearning[]>("/learnings"),
+
+  addLearning: (payload: { text: string; category?: string }) =>
+    request<StudioLearning>("/learnings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  pinLearning: (learningId: string, pinned: boolean) =>
+    request<StudioLearning>(`/learnings/${learningId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ pinned }),
+    }),
+
+  deleteLearning: (learningId: string) =>
+    request<void>(`/learnings/${learningId}`, { method: "DELETE" }),
+
+  submitCreativeFeedback: (
+    projectId: string,
+    payload: { rating: number; what_worked?: string; what_to_improve?: string }
+  ) =>
+    request<CreativeFeedbackResult>(`/projects/${projectId}/creative-feedback`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   compareSkills: (skillIds: string[]) =>
     request<SkillComparison>("/skills/compare", {

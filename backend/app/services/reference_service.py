@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
-
-import httpx
 
 from app.config import Settings
 from app.core.artifacts import write_json_atomic
-from app.core.exceptions import ProviderExecutionError, StudioError
+from app.core.exceptions import StudioError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.ffmpeg.scene_detector import (
     ReferenceMediaEngine,
@@ -28,7 +24,6 @@ from app.repositories.reference_repo import ReferenceRepository
 from app.schemas.reference import (
     ReferenceCollectionCreate,
     ReferenceCollectionResponse,
-    ReferenceImportUrlRequest,
     ReferenceMetadataUpdateRequest,
     ReferenceProcessingStatus,
     ReferenceProcessRequest,
@@ -57,15 +52,56 @@ def _validation_error(
     )
 
 
-def _is_unsafe_host(hostname: str) -> bool:
-    host = (hostname or "").strip().lower()
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
-        return True
+def reference_doc_to_response(doc: dict[str, Any]) -> ReferenceVideoResponse:
+    tech = ReferenceTechnicalMetadata(**(doc.get("technical_metadata") or {}))
+    segs = [ReferenceTranscriptSegment(**s) for s in (doc.get("transcript_segments") or [])]
+    return ReferenceVideoResponse(
+        id=doc["id"],
+        name=doc["name"],
+        description=doc.get("description") or "",
+        collection_id=doc.get("collection_id"),
+        source_type=ReferenceSourceType(doc["source_type"]),
+        source_url=doc.get("source_url"),
+        source_filename=doc["source_filename"],
+        status=ReferenceProcessingStatus(doc["status"]),
+        progress_pct=int(doc.get("progress_pct") or 0),
+        current_step=str(doc.get("current_step") or "queued"),
+        detail=str(doc.get("detail") or ""),
+        technical_metadata=tech,
+        transcript_text=str(doc.get("transcript_text") or ""),
+        transcript_segments=segs,
+        scene_count=int(doc.get("scene_count") or 0),
+        keyframe_count=int(doc.get("keyframe_count") or 0),
+        analyzed_scene_count=int(doc.get("analyzed_scene_count") or 0),
+        analysis_artifact_path=doc.get("analysis_artifact_path"),
+        style_profile=doc.get("style_profile"),
+        pacing=doc.get("pacing"),
+        error_message=doc.get("error_message"),
+        recent_logs=list(doc.get("recent_logs") or []),
+        created_at=doc["created_at"],
+        updated_at=doc["updated_at"],
+    )
+
+
+def broadcast_reference_doc(storage: StorageService, doc: dict[str, Any]) -> ReferenceVideoResponse:
+    """Mirror a reference's state to status.json and push it to every live SSE subscriber."""
+    resp = reference_doc_to_response(doc)
+    ref_dir = storage.ensure_reference_dir(resp.id)
     try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
-    except ValueError:
-        return False
+        write_json_atomic(ref_dir / "status.json", resp.model_dump(mode="json"))
+    except Exception:
+        pass
+    for q in list(_REF_SUBSCRIBERS.get(resp.id, ())):
+        if q.full():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            q.put_nowait(resp)
+        except asyncio.QueueFull:
+            pass
+    return resp
 
 
 class ReferenceService:
@@ -79,14 +115,12 @@ class ReferenceService:
         repo: ReferenceRepository,
         media_engine: ReferenceMediaEngine | None = None,
         transcription_adapter_factory: Any = None,
-        url_downloader: Callable[[str, Path, int], Awaitable[str]] | None = None,
     ) -> None:
         self._settings = settings
         self._storage = storage
         self._repo = repo
         self._media = media_engine or SubprocessReferenceMediaEngine(settings)
         self._transcription_factory = transcription_adapter_factory
-        self._url_downloader = url_downloader
 
     # --- SSE Subscribers ---
 
@@ -106,53 +140,10 @@ class ReferenceService:
                     _REF_SUBSCRIBERS.pop(reference_id, None)
 
     def _notify(self, doc: dict[str, Any]) -> ReferenceVideoResponse:
-        resp = self._to_video_response(doc)
-        ref_dir = self._storage.ensure_reference_dir(resp.id)
-        try:
-            write_json_atomic(ref_dir / "status.json", resp.model_dump(mode="json"))
-        except Exception:
-            pass
-        for q in list(_REF_SUBSCRIBERS.get(resp.id, ())):
-            if q.full():
-                try:
-                    q.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-            try:
-                q.put_nowait(resp)
-            except asyncio.QueueFull:
-                pass
-        return resp
+        return broadcast_reference_doc(self._storage, doc)
 
     def _to_video_response(self, doc: dict[str, Any]) -> ReferenceVideoResponse:
-        tech = ReferenceTechnicalMetadata(**(doc.get("technical_metadata") or {}))
-        segs = [
-            ReferenceTranscriptSegment(**s)
-            for s in (doc.get("transcript_segments") or [])
-        ]
-        return ReferenceVideoResponse(
-            id=doc["id"],
-            name=doc["name"],
-            description=doc.get("description") or "",
-            collection_id=doc.get("collection_id"),
-            source_type=ReferenceSourceType(doc["source_type"]),
-            source_url=doc.get("source_url"),
-            source_filename=doc["source_filename"],
-            status=ReferenceProcessingStatus(doc["status"]),
-            progress_pct=int(doc.get("progress_pct") or 0),
-            current_step=str(doc.get("current_step") or "queued"),
-            detail=str(doc.get("detail") or ""),
-            technical_metadata=tech,
-            transcript_text=str(doc.get("transcript_text") or ""),
-            transcript_segments=segs,
-            scene_count=int(doc.get("scene_count") or 0),
-            keyframe_count=int(doc.get("keyframe_count") or 0),
-            analysis_artifact_path=doc.get("analysis_artifact_path"),
-            error_message=doc.get("error_message"),
-            recent_logs=list(doc.get("recent_logs") or []),
-            created_at=doc["created_at"],
-            updated_at=doc["updated_at"],
-        )
+        return reference_doc_to_response(doc)
 
     def _to_scene_record(self, doc: dict[str, Any]) -> ReferenceSceneRecord:
         ref_id = doc["reference_id"]
@@ -297,108 +288,6 @@ class ReferenceService:
             return await self.start_processing(
                 ref_id,
                 ReferenceProcessRequest(run_synchronously=run_synchronously),
-            )
-        return resp
-
-    async def _default_download_url(self, url: str, dest_dir: Path, max_bytes: int) -> str:
-        parsed = urlparse(url.strip())
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise _validation_error("Reference URL must be a valid http:// or https:// URL.", code="INVALID_URL")
-        if _is_unsafe_host(parsed.hostname):
-            raise _validation_error("Local/private network reference URLs are blocked.", code="UNSAFE_URL")
-
-        raw_name = Path(parsed.path).name or "reference.mp4"
-        ext = Path(raw_name).suffix.lower()
-        if ext not in ALLOWED_VIDEO_EXTENSIONS:
-            ext = ".mp4"
-        safe_name = sanitize_filename(Path(raw_name).stem or "reference") + ext
-        target = dest_dir / safe_name
-
-        try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=float(self._settings.request_timeout_seconds)) as client:
-                async with client.stream("GET", url) as resp:
-                    if resp.status_code >= 400:
-                        raise ProviderExecutionError(
-                            f"Failed to download reference URL (HTTP {resp.status_code}).",
-                            code="URL_DOWNLOAD_FAILED",
-                            status_code=422,
-                        )
-                    ctype = (resp.headers.get("content-type") or "").lower()
-                    if "text/html" in ctype:
-                        raise _validation_error(
-                            "URL points to a webpage instead of a direct video stream.",
-                            code="DIRECT_VIDEO_URL_REQUIRED",
-                            recovery_hint="Provide a direct MP4/WebM/MOV media URL or upload the video file.",
-                        )
-                    total = 0
-                    with open(target, "wb") as fh:
-                        async for chunk in resp.aiter_bytes(chunk_size=65536):
-                            total += len(chunk)
-                            if total > max_bytes:
-                                target.unlink(missing_ok=True)
-                                raise _validation_error(
-                                    f"Downloaded video exceeds MAX_UPLOAD_MB ({self._settings.max_upload_mb} MB).",
-                                    code="FILE_TOO_LARGE",
-                                )
-                            fh.write(chunk)
-        except (StudioError, ProviderExecutionError):
-            raise
-        except httpx.HTTPError as exc:
-            raise ProviderExecutionError(
-                f"Reference URL download error: {type(exc).__name__}",
-                code="URL_DOWNLOAD_FAILED",
-                status_code=502,
-            ) from exc
-
-        return str(target)
-
-    async def ingest_from_url(self, payload: ReferenceImportUrlRequest) -> ReferenceVideoResponse:
-        if payload.collection_id:
-            await self._repo.get_collection(payload.collection_id)
-
-        ref_id = str(uuid.uuid4())
-        ref_dir = self._storage.ensure_reference_dir(ref_id)
-        max_bytes = int(self._settings.max_upload_mb) * 1024 * 1024
-
-        try:
-            if self._url_downloader is not None:
-                downloaded = Path(await self._url_downloader(payload.url, ref_dir / "source", max_bytes))
-            else:
-                downloaded = Path(
-                    await self._default_download_url(payload.url, ref_dir / "source", max_bytes)
-                )
-        except Exception:
-            self._storage.delete_reference_dir(ref_id)
-            raise
-
-        rel_source = str(downloaded.relative_to(self._storage.root.parent))
-        doc = await self._repo.create_video(
-            {
-                "id": ref_id,
-                "name": payload.name.strip(),
-                "description": payload.description.strip(),
-                "collection_id": payload.collection_id,
-                "source_type": ReferenceSourceType.URL.value,
-                "source_url": payload.url.strip(),
-                "source_filename": downloaded.name,
-                "source_file_path": rel_source,
-                "status": ReferenceProcessingStatus.PENDING.value,
-                "progress_pct": 5 if payload.auto_process else 0,
-                "current_step": "queued" if payload.auto_process else "imported",
-                "detail": f"Imported {downloaded.name} from URL.",
-                "technical_metadata": {
-                    "file_size_bytes": downloaded.stat().st_size if downloaded.exists() else 0
-                },
-                "recent_logs": [
-                    f"{datetime.now(UTC).strftime('%H:%M:%S')} · Imported from URL ({downloaded.name})"
-                ],
-            }
-        )
-        resp = self._notify(doc)
-        if payload.auto_process:
-            return await self.start_processing(
-                ref_id,
-                ReferenceProcessRequest(run_synchronously=payload.run_synchronously),
             )
         return resp
 

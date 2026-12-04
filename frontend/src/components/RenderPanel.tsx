@@ -17,6 +17,7 @@ import {
   resolveBackendUrl,
   studioApi,
 } from "@/lib/api";
+import { CreativeFeedbackCard } from "@/components/CreativeFeedbackCard";
 import { QualityEvaluationCard } from "@/components/QualityEvaluationCard";
 import type { ExportItem, RenderJobItem } from "@/types/studio";
 
@@ -461,6 +462,7 @@ export function RenderPanel({ projectId }: { projectId: string }) {
       ) : null}
 
       <QualityEvaluationCard projectId={projectId} />
+      {exportsList.length > 0 ? <CreativeFeedbackCard projectId={projectId} /> : null}
     </div>
   );
 }

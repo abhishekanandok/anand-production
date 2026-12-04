@@ -16,6 +16,7 @@ from app.providers.ffmpeg.renderer import (
     FFmpegEngineProtocol,
     RenderSceneInput,
     SubprocessFFmpegEngine,
+    build_finishing_filter,
 )
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
@@ -33,6 +34,7 @@ from app.schemas.render import (
     SubtitleConfig,
 )
 from app.schemas.storyboard import aspect_ratio_for_output_format
+from app.services.style_context import CINEMATIC_VISUAL_TYPES, load_project_style
 from app.services.subtitle_service import build_subtitle_cues, render_ass, render_srt
 
 _QUALITY_CRF = {
@@ -354,6 +356,18 @@ class RenderService:
                 if sid and sid not in assets_by_scene:
                     assets_by_scene[sid] = a
 
+            # Cinematic finishing (grade/vignette/grain) follows the project's style skill.
+            project_doc = await self._project_repo.get_project(project_id)
+            style = await load_project_style(self._project_repo._db, project_doc)
+            cinematic_finish = (
+                build_finishing_filter(
+                    grade_preset=style.grade_preset,
+                    grain_strength=int(self._settings.film_grain_strength),
+                )
+                if self._settings.cinematic_finishing_enabled
+                else ""
+            )
+
             segment_paths: list[Path] = []
             saved_rels = list(job.get("intermediate_scene_paths") or [])
             total_scenes = max(1, len(scenes))
@@ -402,6 +416,11 @@ class RenderService:
                         visual_path=vis_path,
                         is_video=is_vid,
                         camera_movement=sc.get("camera_movement") or "Slow push-in",
+                        finishing=(
+                            cinematic_finish
+                            if str(sc.get("visual_type") or "ai_image") in CINEMATIC_VISUAL_TYPES
+                            else ""
+                        ),
                     ),
                     output_path=seg_path,
                     width=w,

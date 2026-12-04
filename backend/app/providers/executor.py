@@ -202,6 +202,7 @@ class ProviderExecutor:
         image_paths: list[Path] | None = None,
         video_path: Path | None = None,
         require_video_understanding: bool = False,
+        timeout_seconds: int | None = None,
     ) -> ProviderCallResult:
         """Validate vision/video understanding capabilities explicitly before running analysis."""
         selection = self._registry.get_task_selection(TaskType.RESEARCH)
@@ -242,7 +243,7 @@ class ProviderExecutor:
                     response_schema=response_schema,
                     image_paths=image_paths,
                     video_path=video_path,
-                    timeout_seconds=self._settings.request_timeout_seconds,
+                    timeout_seconds=timeout_seconds or self._settings.request_timeout_seconds,
                 )
             except ProviderExecutionError as exc:
                 last_error = exc

@@ -1,0 +1,379 @@
+"""Built-in master style skills: complete, reusable production recipes.
+
+Each one is a `master_style` skill, so choosing it shapes script, storyboard, image prompts,
+AI-video, transitions and colour grade at once. They encode widely used craft from documentary,
+retention-focused Shorts editing and science explainers. They describe techniques only, never
+any specific channel's content, characters or branding.
+
+Bump `builtin_revision` on an entry to push an improved version to existing databases on the
+next startup (learned lessons, usage and approval status are preserved).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.schemas.skill import SkillValidationStatus
+
+_BUILTIN_REF = [{"reference_id": "builtin", "reference_name": "Built-in Style Library"}]
+
+
+def _style(**fields: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "skill_id": fields["id"],
+        "skill_kind": "master_style",
+        "builtin_revision": 1,
+        "validation_status": SkillValidationStatus.APPROVED.value,
+        "source_references": _BUILTIN_REF,
+        "feedback_notes": ["Built-in master style recipe."],
+        "learned_lessons": [],
+        "usage_count": 0,
+        "remotion_templates": [],
+        "blender_templates": [],
+        "observed_characteristics": [],
+        "verified_methods": [],
+        "example_scenes": [],
+        "audio_design_principles": [],
+        "motion_graphics_techniques": [],
+        "animation_techniques": [],
+        "composition_rules": [],
+        "lighting_rules": [],
+        "transition_rules": [],
+        "reusable_prompts": [],
+        "style_profile": {},
+        "confidence": 0.9,
+    }
+    base.update(fields)
+    return base
+
+
+BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
+    _style(
+        id="builtin-style-object-documentary",
+        name="Cinematic Object Documentary (hidden-history)",
+        description=(
+            "Story of a person or invention told through moody, photoreal close-ups of period "
+            "objects: ID badges, letters, punch cards, tools. Warm tungsten light, deep shadows, "
+            "tactile wear, stamped reveals and typewriter dates. Ideal for biographies, "
+            "forgotten inventors and 'the story behind' videos."
+        ),
+        visual_style=(
+            "Photoreal tabletop still-life cinematography: one hero object per frame on dark "
+            "wood or paper, warm practical light pooling from one side, rich texture and wear."
+        ),
+        camera_language=(
+            "Slow eased push-ins on the hero object, gentle lateral drifts across desks and "
+            "documents, occasional pull-out to reveal context. Macro detail inserts on reveals."
+        ),
+        composition_rules=[
+            "One hero object per frame, placed on a rule-of-thirds line with negative space for text.",
+            "Shallow depth of field: foreground object sharp, background props soft.",
+            "Show period evidence (dates, documents, tools) instead of faces whenever possible.",
+        ],
+        lighting_rules=[
+            "Single warm tungsten key from the side with long soft falloff into near-black shadow.",
+            "Small warm highlights on metal and glass edges; no flat or overhead light.",
+        ],
+        animation_techniques=["Eased push_in and drift camera moves", "Subtle dust and grain"],
+        motion_graphics_techniques=[
+            "Red rubber-stamp slam on the key word (FIRED, DENIED, PATENTED)",
+            "Typewriter-style date and place labels",
+            "Timeline cards for decades",
+        ],
+        transition_rules=["Slow dissolves between objects; dip to black before each act turn."],
+        editing_rhythm="Unhurried 3-5 s shots; quicken to 1.5-2 s cuts at the reveal.",
+        audio_design_principles=[
+            "Calm close-mic narrator; soft piano or cello bed; paper, typewriter and stamp foley.",
+        ],
+        reusable_prompts=[
+            "photoreal close-up of a worn 1960s employee ID badge on a dark wooden desk, warm "
+            "tungsten side light, deep shadows, punch cards softly blurred behind, 50mm macro",
+        ],
+        image_prompt_style=(
+            "photoreal cinematic still life, warm tungsten side light, deep shadows, worn paper "
+            "and brass textures, period-accurate props, shallow depth of field, 50mm macro lens, "
+            "subtle 35mm film grain, muted amber and deep brown palette"
+        ),
+        negative_prompt="cartoon, flat vector, neon colours, readable fake text, modern gadgets, faces close-up",
+        grade_preset="warm_documentary",
+        preferred_transitions=["dissolve", "dip_to_black", "cut", "zoom_in"],
+        preferred_visual_types=["ai_image", "ai_video", "timeline_animation", "text_animation"],
+        target_shot_seconds=3.5,
+        narration_style=(
+            "Intimate storyteller, short declarative sentences, past tense, one striking "
+            "detail per line, rhetorical question before each reveal."
+        ),
+        hook_formula=(
+            "Open on one telling object and a contradiction: 'In 1968 they fired her. "
+            "Today every chip uses her idea.'"
+        ),
+        script_structure=[
+            "Hook object + contradiction",
+            "Who they were (context)",
+            "The obstacle or injustice",
+            "The breakthrough",
+            "Why it was hidden",
+            "Legacy in today's world",
+            "Closing image that echoes the hook",
+        ],
+        signature_moves=[
+            "Stamp slam on the decisive word",
+            "Typewriter date label at every time jump",
+            "Return to the opening object in the final shot",
+        ],
+        do_rules=[
+            "Keep every frame photoreal and period-consistent",
+            "Let silence breathe before reveals",
+        ],
+        dont_rules=["No bright saturated colours", "No cartoon or vector graphics"],
+        inferred_techniques=[
+            "Objects stand in for people, which keeps visuals consistent and avoids likeness issues.",
+        ],
+    ),
+    _style(
+        id="builtin-style-retention-shorts",
+        name="Retention-Engineered Shorts (9:16)",
+        description=(
+            "Fast vertical format built for watch-time: a visual and spoken hook in the first "
+            "second, a new visual every 1.5-2.5 s, big centred word captions, open loops and an "
+            "ending that loops back to the start."
+        ),
+        visual_style="Bold, high-contrast, subject-centred vertical frames with clean backgrounds.",
+        camera_language="Punch-in zooms on emphasis words, quick pans, constant subtle motion; never a static hold.",
+        composition_rules=[
+            "Subject in the centre third; keep the top 15% and bottom 20% clear for captions and UI.",
+            "Fill the frame: close-ups over wide shots on a phone screen.",
+        ],
+        lighting_rules=["Bright, punchy key light with clear subject separation."],
+        animation_techniques=["Punch-in zoom on beats", "Shake on impact words"],
+        motion_graphics_techniques=[
+            "2-4 word captions centred, key word highlighted",
+            "Big number pop-ups for stats",
+            "Arrow or circle callouts on the subject",
+        ],
+        transition_rules=["Hard cuts and zoom/whip transitions on beats; never slow dissolves."],
+        editing_rhythm="New visual every 1.5-2.5 s; pattern interrupt every 5-7 s.",
+        audio_design_principles=[
+            "Energetic voice, no pauses over 0.4 s; whoosh and hit SFX on cuts."
+        ],
+        image_prompt_style=(
+            "vertical 9:16 composition, bold high-contrast subject centred, clean uncluttered "
+            "background, vivid but natural colours, crisp detail, dramatic lighting"
+        ),
+        negative_prompt="cluttered background, tiny subject, text, watermark",
+        grade_preset="clean_natural",
+        preferred_transitions=["cut", "zoom_in", "whip_pan", "flash_white"],
+        preferred_visual_types=["ai_image", "ai_video", "text_animation", "data_visualization"],
+        target_shot_seconds=1.9,
+        narration_style="Direct second person ('you'), present tense, punchy 6-10 word sentences.",
+        hook_formula="Visual surprise + a claim that contradicts what the viewer believes, in under 1.5 s.",
+        script_structure=[
+            "Hook (0-2 s)",
+            "Stakes: why it matters to you",
+            "3 fast proof beats",
+            "Twist or payoff",
+            "Last line that loops into the first",
+        ],
+        signature_moves=["Loopable ending", "Number pop on every statistic"],
+        do_rules=["Change the picture at least every 2.5 s", "Front-load the most surprising fact"],
+        dont_rules=["No channel intro", "No slow fades or long holds"],
+    ),
+    _style(
+        id="builtin-style-science-explainer",
+        name="Cinematic Science Explainer",
+        description=(
+            "Makes the invisible visible: macro-to-cosmic scale journeys, clean 3D renders, "
+            "labelled diagrams and comparisons that anchor abstract numbers to familiar things."
+        ),
+        visual_style="Clean photoreal and 3D-rendered science visuals with soft studio or space lighting.",
+        camera_language="Continuous scale moves: zoom from the everyday object into the microscopic (or out to space).",
+        composition_rules=[
+            "One concept per shot, centred, with room for a label.",
+            "Use scale comparisons (a human, a coin, a football field) for every big or tiny number.",
+        ],
+        lighting_rules=[
+            "Soft key with rim light for 3D objects; volumetric light for space and cells."
+        ],
+        animation_techniques=[
+            "Scale zooms",
+            "Exploded-view reveals",
+            "Particle flows for processes",
+        ],
+        motion_graphics_techniques=["Labelled diagrams", "Animated charts", "Number counters"],
+        transition_rules=["Zoom transitions to move between scales; dissolves between topics."],
+        editing_rhythm="2.5-4 s shots; slow down on the key diagram.",
+        audio_design_principles=[
+            "Curious, warm narrator; airy ambient synth; subtle UI ticks on labels."
+        ],
+        image_prompt_style=(
+            "high-detail scientific visualization, clean photoreal render, soft studio rim "
+            "lighting, crisp focus, accurate anatomy and physics, cool neutral palette with one "
+            "warm accent colour"
+        ),
+        negative_prompt="inaccurate anatomy, cartoonish style, cluttered labels, watermark",
+        grade_preset="clean_natural",
+        preferred_transitions=["zoom_in", "dissolve", "cut", "blur_dissolve"],
+        preferred_visual_types=[
+            "ai_image",
+            "ai_video",
+            "blender_3d",
+            "data_visualization",
+            "infographic",
+        ],
+        target_shot_seconds=3.0,
+        narration_style="Curious and precise; every claim followed by an everyday comparison.",
+        hook_formula="An impossible-sounding fact shown visually ('Your body replaces 330 billion cells today').",
+        script_structure=[
+            "Surprising fact hook",
+            "The question it raises",
+            "How it works, step by step",
+            "Scale comparison",
+            "Implication for the viewer",
+        ],
+        signature_moves=["Macro-to-micro scale zoom", "Everyday-object scale comparison"],
+        do_rules=["Pair every number with a visual comparison"],
+        dont_rules=["Never show a wall of text", "No unlabelled diagrams"],
+    ),
+    _style(
+        id="builtin-style-mystery-thriller",
+        name="Mystery / True-Story Thriller",
+        description=(
+            "Suspense structure for unsolved cases, disasters and strange history: cold open in "
+            "the middle of the action, cold blue-green grade, slow creeping camera, dread score."
+        ),
+        visual_style="Dark, desaturated, cold-toned photoreal scenes with fog, rain and practical lights.",
+        camera_language="Slow creeping push-ins, handheld-feel drifts, long lenses, partial reveals.",
+        composition_rules=[
+            "Hide part of the subject (silhouette, doorway, out of focus) to create tension.",
+            "Use empty space and long shadows.",
+        ],
+        lighting_rules=["Low-key cold moonlight or sodium street light; single practical sources."],
+        animation_techniques=["Slow push_in", "Flicker on reveal frames"],
+        motion_graphics_techniques=[
+            "Case-file overlays",
+            "Redacted-document reveals",
+            "Map pins with dates",
+        ],
+        transition_rules=["Dip to black between acts; glitch cut on shocking reveals."],
+        editing_rhythm="Slow 4-6 s builds, then 1-2 s rapid cuts at each reveal.",
+        audio_design_principles=["Low drone, heartbeat pulses, silence right before a reveal."],
+        image_prompt_style=(
+            "dark cinematic thriller still, cold blue-green tones, fog and wet surfaces, single "
+            "practical light source, deep shadows, long lens, desaturated, film grain"
+        ),
+        negative_prompt="bright cheerful colours, gore, cartoon style",
+        grade_preset="cold_thriller",
+        preferred_transitions=["dip_to_black", "glitch_cut", "cut", "dissolve"],
+        preferred_visual_types=["ai_image", "ai_video", "map_animation", "timeline_animation"],
+        target_shot_seconds=3.8,
+        narration_style="Low, measured voice; withholds information; poses questions it answers later.",
+        hook_formula="Start at the most unsettling moment, then rewind: 'At 2:14 a.m. the signal stopped.'",
+        script_structure=[
+            "Cold open at the climax",
+            "Rewind to normal life",
+            "First anomaly",
+            "Escalation",
+            "Theories",
+            "Most likely answer + lingering question",
+        ],
+        signature_moves=["Redacted document reveal", "Timestamp labels"],
+        do_rules=["Withhold the answer until late", "Use silence before reveals"],
+        dont_rules=["No graphic violence", "No bright saturated frames"],
+    ),
+    _style(
+        id="builtin-style-archival-collage",
+        name="Archival Collage Video Essay",
+        description=(
+            "Layered paper-cutout look: archival-style photos, halftone textures, torn edges and "
+            "parallax layers, with maps, timelines and handwritten annotations."
+        ),
+        visual_style="Mixed-media collage of vintage-style photos and paper textures with depth layers.",
+        camera_language="Parallax drifts across layered cutouts; slow pans along timelines and maps.",
+        composition_rules=[
+            "Layer foreground cutout, midground photo, background paper texture.",
+            "Leave a paper strip area for handwritten or typed annotations.",
+        ],
+        lighting_rules=["Even, slightly warm scanner-like light with soft paper shadows."],
+        animation_techniques=["Parallax drift", "Paper slide-ins", "Tape and pin pop-ons"],
+        motion_graphics_techniques=[
+            "Map routes drawn on",
+            "Timeline ribbons",
+            "Circled annotations",
+        ],
+        transition_rules=[
+            "Slide or wipe transitions like turning a page; quick cuts on punchlines."
+        ],
+        editing_rhythm="3-4 s shots with constant layer motion.",
+        audio_design_principles=[
+            "Conversational essay voice; light jazz or lo-fi bed; paper rustle SFX."
+        ],
+        image_prompt_style=(
+            "vintage mixed-media collage, halftone print texture, torn paper edges, sepia and "
+            "faded red accents, archival photograph style, layered cutouts, scanner lighting"
+        ),
+        negative_prompt="glossy 3D render, neon, modern UI",
+        grade_preset="vintage_film",
+        preferred_transitions=["slide", "wipe", "cut", "dissolve"],
+        preferred_visual_types=[
+            "ai_image",
+            "map_animation",
+            "timeline_animation",
+            "text_animation",
+        ],
+        target_shot_seconds=3.4,
+        narration_style="Witty, opinionated essay voice with asides; builds an argument.",
+        hook_formula="A provocative thesis in one line, backed by one striking archival-style image.",
+        script_structure=[
+            "Thesis hook",
+            "Background",
+            "Evidence 1-3",
+            "Counterpoint",
+            "Conclusion",
+        ],
+        signature_moves=["Hand-drawn circle annotation", "Map route drawn on"],
+        do_rules=["Keep everything feeling hand-made and layered"],
+        dont_rules=["No glossy CGI look"],
+    ),
+    _style(
+        id="builtin-style-premium-tech",
+        name="Premium Tech / Product Cinematic",
+        description=(
+            "Keynote-grade product and technology look: dark seamless studio, rim-lit hero "
+            "objects, slow orbits, precise kinetic typography and clean data callouts."
+        ),
+        visual_style="Dark studio, glossy hero objects, rim light, reflections, minimal and precise.",
+        camera_language="Slow orbits and macro slides across surfaces; reveal shots from darkness.",
+        composition_rules=[
+            "Hero object centred on a dark seamless background.",
+            "Generous negative space for single-line typography.",
+        ],
+        lighting_rules=[
+            "Strong rim and edge lights, soft gradient top light, controlled reflections."
+        ],
+        animation_techniques=["Slow orbit", "Macro slide", "Light sweep across surfaces"],
+        motion_graphics_techniques=[
+            "Kinetic single-line headlines",
+            "Spec callouts with thin lines",
+        ],
+        transition_rules=["Smooth dissolves and light flashes; match cuts between shapes."],
+        editing_rhythm="Measured 2.5-3.5 s shots synced to the music beat.",
+        audio_design_principles=[
+            "Confident narrator; minimal electronic score; soft whoosh on reveals."
+        ],
+        image_prompt_style=(
+            "premium product cinematography, dark seamless studio, glossy surfaces, precise rim "
+            "lighting, soft reflections, macro detail, minimal composition, high-end commercial"
+        ),
+        negative_prompt="clutter, cheap plastic look, logos, text",
+        grade_preset="teal_orange",
+        preferred_transitions=["dissolve", "flash_white", "zoom_in", "cut"],
+        preferred_visual_types=["ai_image", "ai_video", "blender_3d", "remotion_motion_graphics"],
+        target_shot_seconds=3.0,
+        narration_style="Confident, calm, benefit-led; short lines that land on the beat.",
+        hook_formula="Reveal the object from darkness with one bold claim.",
+        script_structure=["Reveal", "Problem", "How it works", "Key numbers", "Big-picture close"],
+        signature_moves=["Light sweep reveal", "Thin-line spec callouts"],
+        do_rules=["Keep backgrounds dark and clean"],
+        dont_rules=["No busy scenes or real brand logos"],
+    ),
+)

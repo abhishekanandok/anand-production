@@ -102,6 +102,25 @@ class MockVideoAdapter:
         )
 
 
+def veo_duration_for_model(model: str, requested: int) -> int:
+    """Snap a requested clip length onto what each Veo generation accepts.
+
+    Veo 2 takes 5-8 s; Veo 3.x takes only 4, 6 or 8 s. Sending anything else fails the call.
+    """
+    name = (model or "").lower()
+    if "veo-3" in name or "veo3" in name:
+        return min((4, 6, 8), key=lambda d: (abs(d - requested), -d))
+    return max(5, min(8, int(requested)))
+
+
+def sniff_image_mime(data: bytes) -> str:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
 class GeminiVideoAdapter:
     """Google Gemini Veo adapter supporting text-to-video and image-to-video polling."""
 
@@ -134,7 +153,7 @@ class GeminiVideoAdapter:
                 recovery_hint="Use Blender 3D animation or generated image with motion.",
             )
 
-        clamped = max(self.min_duration_seconds, min(self.max_duration_seconds, duration_seconds))
+        clamped = veo_duration_for_model(model, duration_seconds)
         kwargs: dict = {
             "model": model,
             "prompt": prompt,
@@ -144,7 +163,10 @@ class GeminiVideoAdapter:
             ),
         }
         if reference_image_bytes is not None:
-            kwargs["image"] = types.Image(image_bytes=reference_image_bytes, mime_type="image/png")
+            kwargs["image"] = types.Image(
+                image_bytes=reference_image_bytes,
+                mime_type=sniff_image_mime(reference_image_bytes),
+            )
 
         start_time = log_gemini_request(
             operation="models.generate_videos",
