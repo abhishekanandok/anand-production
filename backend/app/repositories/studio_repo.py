@@ -174,6 +174,17 @@ class ProjectRepository:
                 details={"reason": type(exc).__name__},
             ) from exc
 
+    async def set_creator_script(self, project_id: str, data: dict[str, Any]) -> None:
+        try:
+            await self._db.collection("projects").update_one(
+                {"id": project_id}, {"$set": {"creator_script": data, "updated_at": utc_now()}}
+            )
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to store the creator script in Cloud MongoDB.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
     async def set_review_notes(self, project_id: str, notes: list[str]) -> None:
         try:
             await self._db.collection("projects").update_one(

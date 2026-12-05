@@ -299,6 +299,8 @@ class ProjectSummary(BaseModel):
     review_storyboard: bool | None = None
     # Creator feedback from storyboard reviews; applied to research, script and shot planning.
     review_notes: list[str] = Field(default_factory=list)
+    # Scenes/lines/on-screen text pulled verbatim from a creator-written brief ({} = none).
+    creator_script: dict[str, Any] | None = None
     current_stage: ProductionStage
     status: GenerationStatus
     estimated_cost_usd: float = 0.0

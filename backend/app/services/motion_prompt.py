@@ -15,17 +15,49 @@ def _clean(text: Any, limit: int = 400) -> str:
     return " ".join(_LINE_LABEL.sub("", str(text or "")).split())[:limit]
 
 
+_QUOTED = re.compile(r"[\"“”'‘’«»]([^\"“”'‘’«»]{2,120})[\"“”'‘’«»]")
+_LONG_DIGITS = re.compile(r"\+?\d[\d\s\-]{4,}\d")
+_DEVANAGARI_RUN = re.compile(r"[ऀ-ॿ][ऀ-ॿ\s।,!?\-]*")
+_TEXT_ASKS = re.compile(
+    r"\b(?:on-?screen text|text overlays?|captions?|title cards?|headlines?|lettering|"
+    r"signage|signboards?|banners?|logos?|phone numbers?|hud|text)\b",
+    re.I,
+)
+# Brand names written in capitals (e.g. "NURSHING TRADERS") invite the model to letter them.
+_CAPS_RUN = re.compile(r"\b[A-Z][A-Z&'.\-]{2,}(?:\s+[A-Z][A-Z&'.\-]{1,})*\b")
+
+
+def strip_text_requests(text: str) -> str:
+    """Remove what an image/video model would try to draw as text (quoted copy, long numbers,
+    Devanagari words, capitalised brand names, 'logo', 'banner', 'HUD'...). AI models misspell
+    text, so exact text is burned in by our renderer instead."""
+    out = _QUOTED.sub("", text or "")
+    out = _LONG_DIGITS.sub("", out)
+    out = _DEVANAGARI_RUN.sub("", out)
+    out = _TEXT_ASKS.sub("", out)
+    out = _CAPS_RUN.sub("", out)
+    out = re.sub(r"\s+([,.;:])", r"\1", out)
+    out = re.sub(r"([,;:])(?:\s*[,;:])+", r"\1", out)
+    return " ".join(out.split())
+
+
+NO_TEXT_RULE = (
+    "Absolutely no text, letters, numbers, signs, labels, logos or watermarks anywhere in the "
+    "frame (blank surfaces where branding would be); keep the upper area uncluttered."
+)
+
+
 def build_keyframe_prompt(
     scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
 ) -> str:
     """First frame of the shot: same composition the clip will animate from."""
-    parts = [ensure_visual_prompt(scene)]
+    parts = [strip_text_requests(ensure_visual_prompt(scene))]
     cast = _cast_lines(scene, characters)
     if cast:
         parts.append("Characters in frame: " + "; ".join(cast))
     if scene.get("facial_expressions"):
         parts.append(f"Expressions: {_clean(scene['facial_expressions'], 200)}")
-    parts.append("No text, captions, subtitles, logos or watermarks anywhere in the image.")
+    parts.append(NO_TEXT_RULE)
     return " ".join(p for p in parts if p)[:1800]
 
 
@@ -48,7 +80,7 @@ def build_motion_prompt(
     lines: list[str] = [
         f"{medium} video. Animate the attached first frame into a living shot with real motion "
         "and acting; keep the exact characters, design, colours and setting of the image.",
-        f"Scene: {_clean(scene.get('visual_description'), 600)}",
+        f"Scene: {strip_text_requests(_clean(scene.get('visual_description'), 600))}",
     ]
     cast = _cast_lines(scene, characters)
     if cast:
@@ -93,7 +125,7 @@ def build_motion_prompt(
         )
     else:
         lines.append("No dialogue in this shot; focus on expressive motion and atmosphere.")
-    lines.append("No on-screen text, captions, subtitles, logos or watermarks.")
+    lines.append(NO_TEXT_RULE)
     suffix = style.image_style_suffix().strip()
     if suffix:
         lines.append(suffix[:500])

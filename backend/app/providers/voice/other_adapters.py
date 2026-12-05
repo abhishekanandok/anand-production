@@ -22,7 +22,7 @@ GOOGLE_TTS_VOICES: tuple[VoiceProfileInfo, ...] = (
         name="hi-IN-Wavenet-B (Male)",
         provider="google_tts",
         gender="male",
-        languages=("Hinglish", "Hindi"),
+        languages=("Hinglish", "Hindi", "Bhojpuri"),
         supports_emotion=False,
         supports_speed=True,
         supports_pitch=True,
@@ -33,7 +33,7 @@ GOOGLE_TTS_VOICES: tuple[VoiceProfileInfo, ...] = (
         name="hi-IN-Wavenet-A (Female)",
         provider="google_tts",
         gender="female",
-        languages=("Hinglish", "Hindi"),
+        languages=("Hinglish", "Hindi", "Bhojpuri"),
         supports_emotion=False,
         supports_speed=True,
         supports_pitch=True,
@@ -57,7 +57,7 @@ class GoogleTTSAdapter:
     """Adapter for Google Cloud Text-to-Speech REST API."""
 
     provider_name = "google_tts"
-    supported_languages = frozenset({"Hinglish", "Hindi", "English"})
+    supported_languages = frozenset({"Hinglish", "Hindi", "English", "Bhojpuri"})
     supports_emotion = False
     supports_speed = True
     supports_pitch = True
@@ -95,7 +95,7 @@ class GoogleTTSAdapter:
             codes = list(v.get("languageCodes") or [])
             langs: set[str] = set()
             if any(c.startswith("hi-") for c in codes):
-                langs |= {"Hindi", "Hinglish"}
+                langs |= {"Hindi", "Hinglish", "Bhojpuri"}
             if any(c == "en-IN" for c in codes):
                 langs |= {"English", "Hinglish"}
             elif any(c.startswith("en-") for c in codes):

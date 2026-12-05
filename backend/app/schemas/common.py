@@ -23,6 +23,7 @@ class ProjectLanguage(StrEnum):
     HINGLISH = "Hinglish"
     HINDI = "Hindi"
     ENGLISH = "English"
+    BHOJPURI = "Bhojpuri"
 
 
 class ContentStyle(StrEnum):

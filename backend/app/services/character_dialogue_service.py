@@ -301,6 +301,9 @@ class CharacterDialogueService:
         creator_ctx = context_block(project)
         if creator_ctx:
             style_lines.append(creator_ctx)
+        creator_voice = str((project.get("creator_script") or {}).get("voice_direction") or "")
+        if creator_voice:
+            style_lines.append(f"The creator's voice direction (follow it): {creator_voice}")
         sections = "\n\n".join(
             f"[{s_['section_id']}] {s_['title']}\n{s_['narration_text']}"
             for s_ in script["sections"]
@@ -441,6 +444,52 @@ class CharacterDialogueService:
             )
         return created
 
+    async def _creator_dialogues(
+        self,
+        project_id: str,
+        script: dict[str, Any],
+        chars: list[dict[str, Any]],
+        creator: dict[str, Any],
+    ) -> DialogueListResponse:
+        """The creator's voice-over lines, exactly as written, one dialogue line each."""
+        narrator = next(
+            (c for c in chars if "narrat" in f"{c.get('speaker_key')} {c.get('role')}".lower()),
+            chars[0],
+        )
+        entries: list[dict[str, Any]] = []
+        sections = {s["section_id"] for s in script["sections"]}
+        for i, scene in enumerate(creator["scenes"], start=1):
+            section_id = f"creator_{i}"
+            if section_id not in sections:
+                continue
+            lines = scene.get("voiceover_lines") or []
+            for j, text in enumerate(lines):
+                entries.append(
+                    {
+                        "script_id": script["id"],
+                        "section_id": section_id,
+                        "order_index": len(entries),
+                        "speaker_id": narrator["id"],
+                        "speaker_name": narrator["name"],
+                        "speaker_key": narrator["speaker_key"],
+                        "text": text,
+                        "emotion": "confident",
+                        # a breath between lines, a beat between scenes
+                        "pause_after_ms": 350 if j < len(lines) - 1 else 600,
+                        "delivery_notes": str(creator.get("voice_direction") or "")[:300],
+                        "voice_id": narrator.get("voice_id"),
+                        "voice_provider": narrator.get("voice_provider"),
+                        "voice_model": narrator.get("voice_model"),
+                        "audio_file_path": None,
+                        "duration_seconds": None,
+                        "audio_status": "pending",
+                        "last_error": None,
+                        "cost_usd": 0.0,
+                    }
+                )
+        await self._cd_repo.replace_project_dialogues(project_id, entries)
+        return await self.list_dialogues(project_id)
+
     async def convert_script_to_dialogues(
         self, project_id: str, payload: DialoguesFromScriptRequest
     ) -> DialogueListResponse:
@@ -477,6 +526,10 @@ class CharacterDialogueService:
             f"[section_id={s['section_id']}] {s['title']}\n{s['narration_text']}"
             for s in script["sections"]
         )
+
+        creator = project.get("creator_script") or {}
+        if script.get("creator_verbatim") and creator.get("scenes"):
+            return await self._creator_dialogues(project_id, script, chars, creator)
 
         script_words = sum(len(str(s_["narration_text"]).split()) for s_ in script["sections"])
         word_budget = max(20, round(script_words * 1.1))

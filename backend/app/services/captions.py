@@ -145,10 +145,40 @@ def _escape(word: str) -> str:
     return word.replace("\\", "").replace("{", "(").replace("}", ")")
 
 
+_SYMBOLS = re.compile(r"[\U0001F000-\U0001FFFF☀-➿️‍]")
+
+
+def build_title_overlays(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per-shot on-screen text (title boxes) on the voice-locked timeline. Consecutive shots
+    with the same text (a long shot split in parts) become one title."""
+    ordered = sorted(scenes, key=lambda s: int(s.get("order_index") or 0))
+    out: list[dict[str, Any]] = []
+    cursor = 0.0
+    for sc in ordered:
+        start = float(sc["start_seconds"]) if sc.get("start_seconds") is not None else cursor
+        dur = float(sc.get("duration_seconds") or 0.0)
+        cursor = start + dur
+        raw = _SYMBOLS.sub("", str(sc.get("on_screen_text") or ""))
+        lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
+        if not lines or dur <= 0:
+            continue
+        text = "\n".join(lines[:4])
+        if out and out[-1]["text"] == text and abs(out[-1]["end"] - start) < 0.05:
+            out[-1]["end"] = round(start + dur, 3)
+        else:
+            out.append({"text": text, "start": round(start, 3), "end": round(start + dur, 3)})
+    return out
+
+
 def render_karaoke_ass(
-    chunks: list[CaptionChunk], config: SubtitleConfig, width: int, height: int
+    chunks: list[CaptionChunk],
+    config: SubtitleConfig,
+    width: int,
+    height: int,
+    titles: list[dict[str, Any]] | None = None,
 ) -> str:
-    """ASS captions: one event per spoken word; that word is highlighted and scaled up."""
+    """ASS: word-highlight captions (bottom) plus the shots' exact on-screen text (top)."""
+    titles = titles or []
     vertical = height > width
     size = round(min(width, height) * (0.085 if height > width else 0.068))
     safe = VERTICAL_SAFE if vertical else FEED_SAFE
@@ -158,6 +188,10 @@ def render_karaoke_ass(
     margin_r = round(width * safe["right"])
     font = caption_font_for(" ".join(c.text for c in chunks), config.font_name)
     hi = _ass_color(config.highlight_color)
+    # Title boxes: top band, clear of the status bar / app header (vertical) or 7 % (feeds).
+    title_font = caption_font_for(" ".join(t["text"] for t in titles), config.font_name)
+    title_size = round(min(width, height) * (0.058 if vertical else 0.05))
+    title_top = round(height * (VERTICAL_SAFE["top"] + 0.01 if vertical else 0.07))
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -172,7 +206,10 @@ def render_karaoke_ass(
         # Spacing MUST stay 0: non-zero letter spacing makes libass shape glyph by glyph, which
         # detaches Devanagari vowel signs (dotted circles). Verified with a Hindi test burn.
         f"Style: Caption,{font},{size},&H00FFFFFF,{hi},&H00000000,&H96000000,"
-        f"-1,0,0,0,100,100,0,0,1,{max(4, size // 11)},2,2,{margin_l},{margin_r},{margin_v},1\n\n"
+        f"-1,0,0,0,100,100,0,0,1,{max(4, size // 11)},2,2,{margin_l},{margin_r},{margin_v},1\n"
+        # BorderStyle 3 = opaque box behind the text (box colour = OutlineColour in libass).
+        f"Style: Title,{title_font},{title_size},&H00FFFFFF,{hi},&H3A000000,&H00000000,"
+        f"-1,0,0,0,100,100,0,0,3,{max(10, title_size // 4)},0,8,{margin_l},{margin_r},{title_top},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -195,6 +232,17 @@ def render_karaoke_ass(
                 f"Dialogue: 0,{_ass_ts(start)},{_ass_ts(end)},Caption,,0,0,0,,{fade}"
                 + " ".join(parts)
             )
+    for t in titles:
+        start, end = t["start"] + 0.12, t["end"] - 0.08
+        if end - start < 0.4:
+            continue
+        lines = [_escape(line) for line in t["text"].split("\n")]
+        if len(lines) > 1:  # first line is the headline: highlight colour
+            lines[0] = f"{{\\c{hi}&}}{lines[0]}{{\\r}}"
+        events.append(
+            f"Dialogue: 1,{_ass_ts(start)},{_ass_ts(end)},Title,,0,0,0,,{{\\fad(180,150)}}"
+            + "\\N".join(lines)
+        )
     return header + "\n".join(events) + "\n"
 
 

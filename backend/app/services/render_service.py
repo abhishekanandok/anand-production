@@ -35,7 +35,11 @@ from app.schemas.render import (
     SubtitleConfig,
 )
 from app.schemas.storyboard import aspect_ratio_for_output_format
-from app.services.captions import build_caption_chunks, render_karaoke_ass
+from app.services.captions import (
+    build_caption_chunks,
+    build_title_overlays,
+    render_karaoke_ass,
+)
 from app.services.sound_effects import ensure_sound, plan_sound_effects
 from app.services.style_context import CINEMATIC_VISUAL_TYPES, load_project_style
 from app.services.subtitle_service import build_subtitle_cues, render_ass, render_srt
@@ -373,7 +377,7 @@ class RenderService:
                     ),
                     encoding="utf-8",
                 )
-                if sub_cfg.enabled:
+                if sub_cfg.enabled and sub_cfg.style != "karaoke":
                     active_sub_path = ass_path if sub_cfg.format.value == "ass" else srt_path
                 logger.info(
                     "[Render][job=%s] Step 1/4: Generated %d subtitle cues (SRT + ASS).",
@@ -384,8 +388,32 @@ class RenderService:
                     job_id, f"Generated {len(cues)} subtitle cues (SRT + ASS)."
                 )
 
-            # 2. Scene intermediate renders (resumable: skip existing non-empty segments!)
+            # 1b. What gets burned in: word-highlight captions (if enabled) + every shot's exact
+            # on-screen text, drawn by us (AI image/video models misspell text and numbers).
             scenes = await self._sb_repo.list_scenes(project_id)
+            titles = build_title_overlays(scenes) if sub_cfg.on_screen_text else []
+            burn_captions = bool(dialogues) and sub_cfg.enabled and sub_cfg.style == "karaoke"
+            if burn_captions or titles:
+                burn_path = renders_dir / f"{job_id}_burn.ass"
+                burn_path.write_text(
+                    render_karaoke_ass(
+                        build_caption_chunks(dialogues, max_words=sub_cfg.max_words)
+                        if burn_captions
+                        else [],
+                        sub_cfg,
+                        w,
+                        h,
+                        titles=titles,
+                    ),
+                    encoding="utf-8",
+                )
+                active_sub_path = burn_path
+                if titles:
+                    await self._render_repo.append_job_log(
+                        job_id, f"Burning {len(titles)} on-screen text title(s) exactly as written."
+                    )
+
+            # 2. Scene intermediate renders (resumable: skip existing non-empty segments!)
             assets = await self._asset_repo.list_project_assets(project_id)
             assets_by_scene: dict[str, dict[str, Any]] = {}
             for a in assets:

@@ -20,7 +20,7 @@ MOCK_VOICES: tuple[VoiceProfileInfo, ...] = (
         name="Aarav (Narrator Male)",
         provider="mock",
         gender="male",
-        languages=("Hinglish", "Hindi", "English"),
+        languages=("Hinglish", "Hindi", "English", "Bhojpuri"),
         supports_emotion=True,
         supports_speed=True,
         supports_pitch=True,
@@ -31,7 +31,7 @@ MOCK_VOICES: tuple[VoiceProfileInfo, ...] = (
         name="Dr. Meera (Female)",
         provider="mock",
         gender="female",
-        languages=("Hinglish", "Hindi", "English"),
+        languages=("Hinglish", "Hindi", "English", "Bhojpuri"),
         supports_emotion=True,
         supports_speed=True,
         supports_pitch=True,
@@ -42,7 +42,7 @@ MOCK_VOICES: tuple[VoiceProfileInfo, ...] = (
         name="Dr. Kabir (Male)",
         provider="mock",
         gender="male",
-        languages=("Hinglish", "Hindi", "English"),
+        languages=("Hinglish", "Hindi", "English", "Bhojpuri"),
         supports_emotion=True,
         supports_speed=True,
         supports_pitch=True,
@@ -73,7 +73,7 @@ class MockVoiceAdapter:
     """Offline mock speech synthesis adapter for Phase 3 testing and previews."""
 
     provider_name = "mock"
-    supported_languages = frozenset({"Hinglish", "Hindi", "English"})
+    supported_languages = frozenset({"Hinglish", "Hindi", "English", "Bhojpuri"})
     supports_emotion = True
     supports_speed = True
     supports_pitch = True

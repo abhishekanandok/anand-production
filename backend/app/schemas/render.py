@@ -35,6 +35,8 @@ class SubtitleConfig(BaseModel):
     highlight_color: str = Field(default="#FFE600", pattern="^#[0-9A-Fa-f]{6}$")
     max_words: int = Field(default=3, ge=1, le=8)
     uppercase: bool = False
+    # Burn each shot's exact on-screen text (titles, product names, phone numbers) ourselves.
+    on_screen_text: bool = True
 
 
 class RenderRequest(BaseModel):

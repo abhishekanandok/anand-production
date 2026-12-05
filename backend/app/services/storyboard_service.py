@@ -36,6 +36,7 @@ from app.schemas.storyboard import (
     StoryboardResponse,
     aspect_ratio_for_output_format,
 )
+from app.services.creator_script import creator_scene_block, filter_screen_text, locked_numbers
 from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import (
@@ -251,6 +252,11 @@ class StoryboardService:
         creator_ctx = context_block(project)
         if creator_ctx:
             user_prompt = f"{user_prompt}\n\n{creator_ctx}"
+        creator = project.get("creator_script") or None
+        scene_plan = creator_scene_block(creator)
+        if scene_plan:
+            user_prompt = f"{user_prompt}\n\n{scene_plan}"
+        locked = locked_numbers(str(project.get("additional_instructions") or ""))
         if timed_lines:
             user_prompt = (
                 f"{user_prompt}\n\nSHOT RULES FOR THE TIMED VOICE LINES: put line labels (L1, L2, "
@@ -328,6 +334,12 @@ class StoryboardService:
                     "feedback_notes": [],
                 }
             )
+
+        # On-screen text is burned in by our renderer, letter for letter: keep only what the
+        # creator wrote (creator scripts) and never a drifted phone number.
+        for sc in scenes_payload:
+            if sc.get("on_screen_text"):
+                sc["on_screen_text"] = filter_screen_text(str(sc["on_screen_text"]), creator, locked)
 
         # Keep visual types inside what the template's engine can make.
         for sc in scenes_payload:

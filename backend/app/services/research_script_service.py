@@ -40,6 +40,7 @@ from app.schemas.script import (
     SectionTransformAction,
     SectionTransformRequest,
 )
+from app.services.creator_script import enforce_numbers, extract_creator_script, locked_numbers
 from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import load_project_style
@@ -87,7 +88,11 @@ def validate_script_language(
             recovery_hint="Retry script generation to enforce English output.",
         )
 
-    if language == ProjectLanguage.HINDI.value and devanagari_chars < 10 and latin_words > 15:
+    if (
+        language in (ProjectLanguage.HINDI.value, ProjectLanguage.BHOJPURI.value)
+        and devanagari_chars < 10
+        and latin_words > 15
+    ):
         raise ProviderExecutionError(
             "Generated Hindi script did not use Hindi Devanagari text.",
             code="SCRIPT_LANGUAGE_MISMATCH",
@@ -401,7 +406,15 @@ class ResearchScriptService:
             target_words = max(12, round(target_words * style.speech_density))
 
         hinglish_guidance = ""
-        if project["language"] == ProjectLanguage.HINGLISH.value:
+        if project["language"] == ProjectLanguage.BHOJPURI.value:
+            hinglish_guidance = (
+                "\nBhojpuri Style: Write in natural spoken Bhojpuri (Bihar / eastern UP) in "
+                "Devanagari script, the way people actually talk, not Hindi with a few Bhojpuri "
+                "words: use forms like बा / बानी / बाटे, नइखे, रउआ / रउआ के, हमनी, हमार, "
+                "आ (and), खातिर, के (of), लीं / दीं (polite imperative), सकेनी. Keep brand names, "
+                "place names, phone numbers and English product words exactly as given."
+            )
+        elif project["language"] == ProjectLanguage.HINGLISH.value:
             script_pref = (
                 "Roman script (natural conversational Hindi + English words in Latin alphabet, e.g., 'Imagine karo ek aisi jagah...')"
                 if payload.hinglish_script_style == HinglishScriptStyle.ROMAN
@@ -451,6 +464,17 @@ class ResearchScriptService:
         if creator_ctx:
             user_prompt = f"{user_prompt}\n\n{creator_ctx}"
 
+        # The creator may have written the script themselves: then it is used word for word.
+        creator = project.get("creator_script")
+        if creator is None:
+            creator = await extract_creator_script(self._executor, project) or {}
+            await self._project_repo.set_creator_script(project_id, creator)
+            project["creator_script"] = creator
+        if creator:
+            return await self._save_creator_script(
+                project_id, project, research_doc, payload, creator, target_seconds
+            )
+
         result = await self._executor.execute_structured(
             task_type=TaskType.TEXT,
             system_prompt=system_prompt,
@@ -459,6 +483,10 @@ class ResearchScriptService:
             enable_search=False,
         )
         parsed = result.parsed_json or {}
+        locked = locked_numbers(str(project.get("additional_instructions") or ""))
+        for sec in parsed.get("sections") or []:
+            if isinstance(sec, dict) and sec.get("narration_text"):
+                sec["narration_text"] = enforce_numbers(str(sec["narration_text"]), locked)
         sections = [ScriptSection(**s) for s in parsed.get("sections") or []]
         full_text, word_count, est_seconds, fit_note = compute_script_metrics(
             parsed.get("hook", ""), sections, target_seconds
@@ -504,6 +532,67 @@ class ResearchScriptService:
             input_units=result.input_units,
             output_units=result.output_units,
             estimated_cost_usd=result.estimated_cost_usd,
+        )
+        resp = ScriptDocumentResponse(**saved)
+        self._persist_script_artifacts(project_id, project, resp)
+        return resp
+
+    async def _save_creator_script(
+        self,
+        project_id: str,
+        project: dict[str, Any],
+        research_doc: dict[str, Any],
+        payload: Any,
+        creator: dict[str, Any],
+        target_seconds: int,
+    ) -> ScriptDocumentResponse:
+        """Script built from the creator's own lines (verified against the brief, unchanged)."""
+        sections = [
+            ScriptSection(
+                section_id=f"creator_{i}",
+                title=sc.get("title") or f"Scene {i}",
+                purpose=str(sc.get("visual_direction") or "")[:400],
+                narration_text=" ".join(sc["voiceover_lines"]),
+                estimated_duration_seconds=max(1, min(3600, 3 * len(sc["voiceover_lines"]))),
+            )
+            for i, sc in enumerate(creator["scenes"], start=1)
+            if sc.get("voiceover_lines")
+        ]
+        hook = creator["scenes"][0]["voiceover_lines"][0] if creator["scenes"] else ""
+        full_text, word_count, est_seconds, fit_note = compute_script_metrics(
+            hook, sections, target_seconds
+        )
+        script_fields: dict[str, Any] = {
+            "research_id": research_doc.get("id"),
+            "language": project["language"],
+            "hinglish_script_style": payload.hinglish_script_style.value,
+            "title": project["title"],
+            "video_premise": "Creator-written script, used word for word.",
+            "hook": hook,
+            "story_outline": [sc.get("title", "") for sc in creator["scenes"]],
+            "sections": [s.model_dump(mode="json") for s in sections],
+            "music_cues": [],
+            "sfx_cues": [],
+            "full_text": full_text,
+            "word_count": word_count,
+            "estimated_duration_seconds": est_seconds,
+            "target_duration_seconds": target_seconds,
+            "duration_fit_note": fit_note,
+            "status": "draft",
+            "approved_at": None,
+            "provider": "creator",
+            "model": "verbatim",
+            "fallback_used": False,
+            "original_provider": None,
+            "original_model": None,
+            "original_error": None,
+            "estimated_cost_usd": 0.0,
+            "creator_verbatim": True,
+        }
+        saved = await self._rs_repo.save_script(
+            project_id=project_id,
+            script_fields=script_fields,
+            change_summary="Creator-written script used verbatim",
         )
         resp = ScriptDocumentResponse(**saved)
         self._persist_script_artifacts(project_id, project, resp)
