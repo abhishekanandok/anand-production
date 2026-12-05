@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Circle,
   CloudOff,
+  OctagonX,
+  Hand,
   Loader2,
   RotateCw,
   ShieldAlert,
@@ -59,25 +61,33 @@ export function StagesPanel({
   shots: AutopilotSceneProgress[];
 }) {
   const running = status?.status === "running" || status?.status === "queued";
+  const awaiting = status?.status === "awaiting_review";
   const completed = new Set(status?.completed_steps ?? []);
   const failedRun = status?.status === "failed";
+  const stoppedRun = status?.status === "stopped";
   const ready = shots.filter((s) => s.stage === "ready").length;
   return (
     <ol className="space-y-1" aria-label="Pipeline stages">
       {PIPELINE_STEPS.map((step) => {
-        const done = completed.has(step.id);
-        const current = status?.current_step === step.id && (running || failedRun);
+        const reviewHere = awaiting && step.id === "storyboard";
+        const done = completed.has(step.id) && !reviewHere;
+        const current = status?.current_step === step.id && (running || failedRun || stoppedRun);
+        const stoppedHere = current && stoppedRun;
         const failedHere = current && failedRun;
         return (
           <li
             key={step.id}
             className={`relative overflow-hidden rounded-lg px-2.5 py-2 transition-colors ${
-              current ? (failedHere ? "bg-rose-500/10" : "bg-[#fe6e58]/10") : ""
+              current ? (failedHere ? "bg-rose-500/10" : stoppedHere ? "bg-white/[0.04]" : "bg-[#fe6e58]/10") : ""
             }`}
           >
             <div className="flex items-center gap-2">
-              {done ? (
+              {reviewHere ? (
+                <Hand className="h-4 w-4 text-amber-300 animate-pulse" />
+              ) : done ? (
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 animate-pop-in" />
+              ) : stoppedHere ? (
+                <OctagonX className="h-4 w-4 text-slate-300" />
               ) : failedHere ? (
                 <XCircle className="h-4 w-4 text-rose-400" />
               ) : current ? (
@@ -85,8 +95,9 @@ export function StagesPanel({
               ) : (
                 <Circle className="h-4 w-4 text-slate-600" />
               )}
-              <span className={`text-xs ${current ? "text-white font-semibold" : done ? "text-slate-300" : "text-slate-500"}`}>
+              <span className={`text-xs ${reviewHere ? "text-amber-200 font-semibold" : current ? "text-white font-semibold" : done ? "text-slate-300" : "text-slate-500"}`}>
                 {step.label}
+                {reviewHere ? " · waiting for you" : ""}
               </span>
               {step.id === "visual_assets" && shots.length > 0 && (current || done) ? (
                 <span className="ml-auto font-mono text-[10px] text-slate-400 tabular-nums">
@@ -94,7 +105,10 @@ export function StagesPanel({
                 </span>
               ) : null}
             </div>
-            {current && !failedHere ? (
+            {stoppedHere ? (
+              <p className="mt-1 pl-6 text-[10.5px] text-slate-400">Stopped here by you. Resume continues from this step.</p>
+            ) : null}
+            {current && !failedHere && !stoppedHere ? (
               <>
                 <p className="mt-1 pl-6 text-[10.5px] text-slate-400 line-clamp-2">{status?.detail || step.hint}</p>
                 <div className="mt-1.5 ml-6 h-1 rounded-full bg-white/10 overflow-hidden">

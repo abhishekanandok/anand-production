@@ -116,4 +116,52 @@ describe("NewProjectForm (3-step wizard)", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/projects/proj-9"));
     expect(start).not.toHaveBeenCalled();
   });
+
+  it("attaches reference images and websites, defaulting to faceless narration", async () => {
+    vi.spyOn(studioApi, "listVideoTemplates").mockResolvedValue([dataStory]);
+    const create = vi.spyOn(studioApi, "createProject").mockResolvedValueOnce({ id: "proj-ref" } as Created);
+    const upload = vi
+      .spyOn(studioApi, "uploadReferenceImage")
+      .mockResolvedValue({ id: "img-1" } as Awaited<ReturnType<typeof studioApi.uploadReferenceImage>>);
+    vi.spyOn(studioApi, "startProjectAutopilot").mockResolvedValue(
+      {} as Awaited<ReturnType<typeof studioApi.startProjectAutopilot>>
+    );
+    const createObjectURL = vi.fn(() => "blob:preview");
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+
+    render(<NewProjectForm />);
+    fireEvent.change(screen.getByLabelText(/video title/i), { target: { value: "Our cold bottle" } });
+
+    // Website: bare domains are normalised; bad input is refused.
+    fireEvent.change(screen.getByLabelText(/^Websites/i), { target: { value: "not a url" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/website address/i);
+    fireEvent.change(screen.getByLabelText(/^Websites/i), { target: { value: "mockbottle.com/product" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("mockbottle.com/product")).toBeInTheDocument();
+
+    // Images: PNG accepted, a PDF refused.
+    const png = new File(["png"], "bottle.png", { type: "image/png" });
+    const pdf = new File(["pdf"], "deck.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("Reference images"), { target: { files: [png, pdf] } });
+    expect(await screen.findByAltText("bottle.png")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/deck.pdf: use PNG, JPEG or WEBP/);
+
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    await screen.findByRole("radio", { name: "Data Story" });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    expect(screen.getByRole("radio", { name: /Faceless narration/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: /create & produce/i }));
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          faceless: true,
+          reference_urls: ["https://mockbottle.com/product"],
+        })
+      )
+    );
+    await waitFor(() => expect(upload).toHaveBeenCalledWith("proj-ref", png));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/projects/proj-ref"));
+  });
 });

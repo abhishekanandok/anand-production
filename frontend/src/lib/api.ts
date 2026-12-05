@@ -23,6 +23,7 @@ import type {
   ProjectCaptions,
   ProjectContext,
   ReferenceImage,
+  StoryboardReviewPayload,
   ProjectCostSummary,
   ProjectSoundEffects,
   ProjectCreatePayload,
@@ -762,6 +763,15 @@ export const studioApi = {
     request<{ items: AuditLogItem[]; total: number }>(
       `/projects/${projectId}/audit-logs`
     ),
+
+  stopAutopilot: (projectId: string) =>
+    request<AutopilotStatusResponse>(`/projects/${projectId}/autopilot/stop`, { method: "POST" }),
+
+  reviewStoryboard: (projectId: string, payload: StoryboardReviewPayload) =>
+    request<AutopilotStatusResponse>(`/projects/${projectId}/storyboard/review`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   uploadReferenceImage: (projectId: string, file: File) => {
     const form = new FormData();

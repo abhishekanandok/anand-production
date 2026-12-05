@@ -142,6 +142,15 @@ class CharacterDialogueRepository:
                 "Failed to create dialogue.", details={"reason": type(exc).__name__}
             ) from exc
 
+    async def delete_project_dialogues(self, project_id: str) -> None:
+        """Drop every dialogue line of a project (they are re-cut from a rewritten script)."""
+        try:
+            await self._db.collection("dialogues").delete_many({"project_id": project_id})
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to clear dialogues.", details={"reason": type(exc).__name__}
+            ) from exc
+
     async def list_dialogues(self, project_id: str) -> list[dict[str, Any]]:
         try:
             cursor = (

@@ -45,7 +45,7 @@ from app.schemas.asset import (
     GenerateVisualRequest,
     LipSyncRequest,
 )
-from app.schemas.autopilot import AutopilotRequest, AutopilotStatusResponse
+from app.schemas.autopilot import AutopilotRequest, AutopilotStatusResponse, StoryboardReviewRequest
 from app.schemas.blender_3d import (
     CharacterReferenceRequest,
     Render3DSceneRequest,
@@ -592,6 +592,32 @@ async def start_project_autopilot(
     payload: AutopilotRequest | None = None,
 ) -> AutopilotStatusResponse:
     return await service.start_autopilot(project_id, payload or AutopilotRequest())
+
+
+@router.post(
+    "/projects/{project_id}/autopilot/stop",
+    response_model=AutopilotStatusResponse,
+    tags=["pipeline", "autopilot"],
+)
+async def stop_project_autopilot(
+    project_id: str, service: AutopilotServiceDep
+) -> AutopilotStatusResponse:
+    """Stop production now; finished work is kept and Resume continues from the same step."""
+    return await service.stop_autopilot(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/storyboard/review",
+    response_model=AutopilotStatusResponse,
+    tags=["pipeline", "autopilot"],
+)
+async def review_project_storyboard(
+    project_id: str,
+    payload: StoryboardReviewRequest,
+    service: AutopilotServiceDep,
+) -> AutopilotStatusResponse:
+    """Approve the shot plan autopilot paused at, or send feedback to revise it."""
+    return await service.review_storyboard(project_id, payload)
 
 
 @router.get(

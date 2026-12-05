@@ -74,7 +74,7 @@ export function VideoLibraryClient() {
 
   const counts = projects.reduce<Record<string, number>>((acc, p) => {
     const st = videoStatus(p, live[p.id]);
-    const key = st === "running" || st === "pending" ? "running" : st === "completed" || st === "failed" ? st : "draft";
+    const key = st === "running" || st === "pending" ? "running" : st === "completed" ? st : st === "failed" || st === "waiting_for_approval" || st === "cancelled" ? "failed" : "draft";
     acc[key] = (acc[key] ?? 0) + 1;
     acc.all = (acc.all ?? 0) + 1;
     return acc;
@@ -84,7 +84,7 @@ export function VideoLibraryClient() {
   const visible = projects
     .filter((p) => {
       const st = videoStatus(p, live[p.id]);
-      const bucket = st === "running" || st === "pending" ? "running" : st === "completed" || st === "failed" ? st : "draft";
+      const bucket = st === "running" || st === "pending" ? "running" : st === "completed" ? st : st === "failed" || st === "waiting_for_approval" || st === "cancelled" ? "failed" : "draft";
       if (filter !== "all" && bucket !== filter) return false;
       return !q || p.title.toLowerCase().includes(q) || p.topic.toLowerCase().includes(q);
     })

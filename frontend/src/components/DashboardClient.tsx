@@ -104,6 +104,7 @@ export function DashboardClient() {
 
   const sorted = [...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const inProduction = sorted.filter((p) => videoStatus(p, live[p.id]) === "running");
+  const needsReview = sorted.filter((p) => videoStatus(p, live[p.id]) === "waiting_for_approval");
   const ready = projects.filter((p) => videoStatus(p, live[p.id]) === "completed").length;
   const recent = sorted.filter((p) => !inProduction.includes(p)).slice(0, 6);
 
@@ -165,6 +166,29 @@ export function DashboardClient() {
           hint={costs ? `of ${formatUsd(costs.monthly_budget_usd)} budget` : undefined}
         />
       </section>
+
+      {needsReview.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="font-bricolage text-lg font-semibold text-foreground">Waiting for your review</h2>
+          <div className="space-y-2">
+            {needsReview.map((p) => (
+              <Link
+                key={p.id}
+                href={`/projects/${p.id}`}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/[0.06] p-4 hover:border-amber-400/70 transition"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-foreground truncate">{p.title}</div>
+                  <div className="text-xs text-muted-foreground">The shot plan is ready: approve it or send feedback.</div>
+                </div>
+                <span className="shrink-0 text-xs font-semibold text-amber-500 inline-flex items-center gap-1">
+                  Review <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {/* Live productions */}
       {inProduction.length > 0 ? (

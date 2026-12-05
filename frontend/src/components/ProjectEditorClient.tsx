@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Scissors,
   Sparkles,
+  Square,
   Wallet,
 } from "lucide-react";
 import { ApiClientError, formatUsd, resolveBackendUrl, soundEffectUrl, studioApi } from "@/lib/api";
@@ -22,6 +23,7 @@ import { ActivityPanel, StagesPanel } from "@/components/editor/EditorActivity";
 import { ProjectInspector, ShotInspector } from "@/components/editor/EditorInspector";
 import { DEFAULT_TRACKS, EditorTimeline, type TrackStates } from "@/components/editor/EditorTimeline";
 import { PublishKit } from "@/components/editor/PublishKit";
+import { StoryboardReview } from "@/components/editor/StoryboardReview";
 import {
   buildShots,
   estimateRemaining,
@@ -188,6 +190,9 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   }, [projectId, fetchMedia, applyMedia]);
 
   const isRunning = status?.status === "running" || status?.status === "queued";
+  const awaitingReview = status?.status === "awaiting_review";
+  const stopped = status?.status === "stopped";
+  const [stopping, setStopping] = useState(false);
 
   const onStatus = useCallback(
     (next: AutopilotStatusResponse) => {
@@ -388,6 +393,29 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
     }
   };
 
+  const stopProduction = async () => {
+    if (
+      !window.confirm(
+        "Stop production now? Everything finished so far is kept, and you can resume later from the same step."
+      )
+    )
+      return;
+    setStopping(true);
+    setError(null);
+    try {
+      if (renderJob && renderJob.status !== "completed" && renderJob.status !== "failed") {
+        const cancelled = await studioApi.cancelRenderJob(renderJob.id).catch(() => null);
+        if (cancelled) setRenderJob(cancelled);
+      }
+      setStatus(await studioApi.stopAutopilot(projectId));
+      void refresh();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not stop production.");
+    } finally {
+      setStopping(false);
+    }
+  };
+
   const regenerateShot = async (shot: AutopilotSceneProgress) => {
     const keyframe = [...assets]
       .filter((a) => a.scene_id === shot.scene_id && a.mime_type.startsWith("image/"))
@@ -473,7 +501,11 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const previewShot = sourceShot ?? shotAtTime;
   const statusLabel = rendering
     ? "Rendering final cut"
-    : isRunning
+    : awaitingReview
+      ? "Waiting for your review"
+      : stopped
+        ? "Stopped"
+        : isRunning
       ? status?.stage_label ?? "Working"
       : status?.status === "completed"
         ? "Ready"
@@ -513,7 +545,11 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
             className={`inline-flex items-center gap-2 rounded-full border px-3 h-8 text-xs font-semibold ${
               isRunning || rendering
                 ? "border-[#fe6e58]/40 bg-[#fe6e58]/12 text-[#fe8a75]"
-                : status?.status === "completed"
+                : awaitingReview
+                  ? "border-amber-400/50 bg-amber-400/10 text-amber-200"
+                  : stopped
+                  ? "border-slate-400/40 bg-slate-400/10 text-slate-200"
+                  : status?.status === "completed"
                   ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
                   : status?.status === "failed"
                     ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
@@ -535,6 +571,18 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
           <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Cost" value={formatUsd(cost)} />
 
           <div className="flex items-center gap-2">
+            {isRunning || rendering || awaitingReview ? (
+              <button
+                type="button"
+                onClick={() => void stopProduction()}
+                disabled={stopping}
+                aria-label="Stop production"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 h-9 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                {stopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3 fill-current" />}
+                {stopping ? "Stopping…" : "Stop"}
+              </button>
+            ) : null}
             {finalExport && !isRunning ? (
               <button
                 type="button"
@@ -559,7 +607,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
             ) : null}
             <button
               type="button"
-              disabled={isRunning || starting || rendering}
+              disabled={isRunning || starting || rendering || awaitingReview}
               onClick={() => void startProduction()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff8a5b] to-[#fe6e58] px-4 h-9 text-xs font-semibold text-white shadow-[0_8px_20px_-10px_rgba(254,110,88,0.9)] hover:brightness-110 disabled:opacity-50"
             >
@@ -570,7 +618,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {isRunning ? "Producing…" : status?.status === "failed" ? "Resume production" : hasRun ? "Produce again" : "Produce video"}
+              {awaitingReview ? "Waiting for your review" : isRunning ? "Producing…" : status?.status === "failed" || stopped ? "Resume production" : hasRun ? "Produce again" : "Produce video"}
             </button>
           </div>
         </div>
@@ -589,6 +637,19 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         <div role="alert" className="rounded-xl border border-rose-500/45 bg-rose-500/10 p-3 text-sm text-rose-300">
           {error ?? status?.error_message}
         </div>
+      ) : null}
+
+      {awaitingReview ? (
+        <StoryboardReview
+          projectId={projectId}
+          scenes={scenes}
+          notes={project?.review_notes ?? []}
+          onStatus={(next) => {
+            setStatus(next);
+            void refresh();
+            studioApi.getProject(projectId).then(setProject).catch(() => {});
+          }}
+        />
       ) : null}
 
       {/* ---------- Panels + monitor ---------- */}

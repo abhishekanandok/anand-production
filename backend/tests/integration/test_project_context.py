@@ -162,3 +162,30 @@ async def test_faceless_projects_never_put_a_speaker_on_camera(tmp_path: Path) -
         await ac.post(f"/api/v1/projects/{pid}/dialogues/from-script", json={})
         cast = (await ac.get(f"/api/v1/projects/{pid}/characters")).json()["items"]
         assert cast and all(c["on_camera"] is False for c in cast)
+
+
+async def test_redirects_are_rechecked_so_a_public_page_cannot_bounce_to_a_private_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    import app.services.project_context as pc
+
+    def _fake_dns(host: str) -> None:  # offline stand-in for the real public-address check
+        if host.startswith("10.") or host == "internal.example":
+            raise UnsafeUrlError(f"{host} points to a non-public address.")
+
+    monkeypatch.setattr(pc, "_check_public_host", _fake_dns)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "public.example" and request.url.path == "/go":
+            return httpx.Response(302, headers={"location": "http://10.0.0.7/admin"})
+        if request.url.host == "public.example":
+            return httpx.Response(200, html=PAGE, headers={"content-type": "text/html"})
+        return httpx.Response(200, text="SECRET")
+
+    fetcher = pc.SafeWebFetcher(transport=httpx.MockTransport(_handler))
+    page = await fetcher.fetch("https://public.example/")
+    assert page["title"].startswith("Mock Bottle Co")
+    with pytest.raises(UnsafeUrlError):
+        await fetcher.fetch("https://public.example/go")

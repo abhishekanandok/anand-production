@@ -11,7 +11,7 @@ from typing import Any
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore, read_json_safe, write_json_atomic
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, WorkflowPreconditionError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import SubprocessBlenderRunner
 from app.providers.executor import ProviderExecutor
@@ -33,10 +33,11 @@ from app.schemas.autopilot import (
     AIYouTubeTrendPlan,
     AutopilotRequest,
     AutopilotStatusResponse,
+    StoryboardReviewRequest,
 )
 from app.schemas.blender_3d import Render3DSceneRequest
 from app.schemas.character_dialogue import DialoguesFromScriptRequest, VoiceAlignRequest
-from app.schemas.common import ProductionMode, TaskType
+from app.schemas.common import ProductionMode, TaskType, utc_now
 from app.schemas.director import QualityEvaluateRequest
 from app.schemas.metadata import (
     MetadataGenerateRequest,
@@ -80,6 +81,7 @@ AUTOPILOT_STEP_LABELS: dict[str, tuple[int, str]] = {
     "script": (3, "Writing Script"),
     "voice_and_alignment": (4, "Gemini Voice & Alignment"),
     "storyboard": (5, "Storyboard Planning"),
+    "storyboard_review": (5, "Waiting for your review"),
     "visual_assets": (6, "Generating Visuals & Motion"),
     "rendering": (7, "Composing Final Video"),
     "metadata": (8, "Packaging SEO & Thumbnail"),
@@ -311,7 +313,9 @@ class AutopilotService:
             return self.get_status(project_id)
 
         prev_status = self.get_status(project_id)
-        resuming_failed = prev_status.status == "failed"
+        # A run that paused for review, was stopped or failed resumes where it was: same steps,
+        # same logs, finished work reused.
+        resuming_failed = prev_status.status in ("failed", "awaiting_review", "stopped")
         start_step = (
             prev_status.current_step
             if resuming_failed and prev_status.current_step in AUTOPILOT_STEP_LABELS
@@ -422,6 +426,21 @@ class AutopilotService:
             _AUTOPILOT_STATE[project_id].started_at = _now_iso()
         try:
             await self._execute_pipeline(project_id, payload)
+        except asyncio.CancelledError:
+            # Stop button: everything finished so far is kept (resume reuses it).
+            st = _AUTOPILOT_STATE.get(project_id)
+            step = st.current_step if st else "ready"
+            label = AUTOPILOT_STEP_LABELS.get(step, (0, step))[1]
+            await self._cancel_project_renders(project_id)
+            self._emit(
+                project_id,
+                status="stopped",
+                detail=(
+                    f"Stopped by you during {label}. Finished work is kept; press Resume to "
+                    "continue from here."
+                ),
+                log_line=f"Stopped by you at {step}",
+            )
         finally:
             EVENT_LISTENER.reset(token)
 
@@ -880,14 +899,30 @@ class AutopilotService:
             if sb_resp.status != "approved":
                 sb_resp = await sb_service.approve_all_scenes(project_id)
             await _sync_pipeline("storyboard", "completed", artifact_name="storyboard.json")
-            await _sync_pipeline("approval", "completed")
             _complete_step("storyboard")
             self._emit(
                 project_id,
                 progress_pct=60,
-                detail=f"Planned & approved {len(sb_resp.scenes)} scene(s).",
+                detail=f"Planned {len(sb_resp.scenes)} scene(s).",
                 log_line=f"Storyboard ready ({len(sb_resp.scenes)} scenes)",
             )
+
+            # 4b. Human review gate: nothing expensive (keyframes, clips, music) happens until a
+            # person has checked the facts, the spoken lines and the shots.
+            if await self._needs_storyboard_review(project_id):
+                self._emit(
+                    project_id,
+                    step="storyboard_review",
+                    status="awaiting_review",
+                    progress_pct=60,
+                    detail=(
+                        "Shot plan ready. Check the facts, lines and shots, then approve or "
+                        "send feedback."
+                    ),
+                    log_line="Paused for your review of the shot plan",
+                )
+                return
+            await _sync_pipeline("approval", "completed")
 
             # 5. Intelligent Visual Asset Synthesis per Scene (Remotion / 3D / AI Image + Ken Burns)
             vis_stage = (
@@ -1361,6 +1396,119 @@ class AutopilotService:
                     )
             except Exception:
                 self._artifacts.append_log(project_id, f"[Autopilot] Failed: {exc}")
+
+    async def stop_autopilot(self, project_id: str) -> AutopilotStatusResponse:
+        """Stop production now. Finished work is kept and Resume continues from the same step."""
+        await self._project_repo.get_project(project_id)
+        task = _AUTOPILOT_TASKS.get(project_id)
+        if task is not None and not task.done():
+            self._emit(project_id, detail="Stopping…", log_line="Stop requested")
+            task.cancel()
+            # The worker records the stop itself; give it a moment to unwind.
+            await asyncio.wait({task}, timeout=15)
+        else:
+            await self._cancel_project_renders(project_id)
+            current = self.get_status(project_id)
+            if current.status in ("awaiting_review", "running", "queued"):
+                self._emit(
+                    project_id,
+                    status="stopped",
+                    detail="Stopped by you. Press Resume to continue from here.",
+                    log_line="Stopped by you",
+                )
+        return self.get_status(project_id)
+
+    async def _cancel_project_renders(self, project_id: str) -> None:
+        """Mark this project's queued/running render jobs cancelled (and stop their tasks)."""
+        from app.services.render_service import _ACTIVE_TASKS  # local: avoid import cycle
+
+        try:
+            for job in await self._render_repo.list_project_render_jobs(project_id):
+                if job.get("status") not in ("queued", "running"):
+                    continue
+                running = _ACTIVE_TASKS.pop(job["id"], None)
+                if running is not None and not running.done():
+                    running.cancel()
+                await self._render_repo.update_render_job(
+                    job["id"],
+                    {
+                        "status": "cancelled",
+                        "current_stage": "cancelled",
+                        "error_message": "Stopped by user.",
+                        "completed_at": utc_now(),
+                    },
+                )
+        except Exception:
+            logger.debug("render cancellation during stop failed", exc_info=True)
+
+    async def _needs_storyboard_review(self, project_id: str) -> bool:
+        project = await self._project_repo.get_project(project_id)
+        wanted = project.get("review_storyboard")
+        if wanted is None:
+            wanted = self._settings.autopilot_storyboard_review
+        if not wanted:
+            return False
+        latest = await self._sb_repo.get_latest_storyboard(project_id)
+        return latest is not None and not latest[0].get("human_approved_at")
+
+    async def review_storyboard(
+        self, project_id: str, payload: StoryboardReviewRequest
+    ) -> AutopilotStatusResponse:
+        """Approve the paused shot plan (production continues) or revise it with feedback."""
+        project = await self._project_repo.get_project(project_id)
+        task = _AUTOPILOT_TASKS.get(project_id)
+        if task is not None and not task.done():
+            raise WorkflowPreconditionError(
+                "Production is still running; review the shot plan once it pauses.",
+                code="AUTOPILOT_BUSY",
+            )
+        latest = await self._sb_repo.get_latest_storyboard(project_id)
+        if latest is None:
+            raise WorkflowPreconditionError(
+                "There is no shot plan to review yet.", code="STORYBOARD_MISSING"
+            )
+        feedback = payload.feedback.strip()
+        resume = AutopilotRequest(
+            youtube_trend_strategy=True,
+            override_budget=True,
+            run_synchronously=payload.run_synchronously,
+        )
+        if payload.action == "approve":
+            if feedback:  # notes for the rest of production (shots, music, SEO)
+                notes = [*(project.get("review_notes") or []), feedback]
+                await self._project_repo.set_review_notes(project_id, notes)
+            await self._sb_repo.update_storyboard(
+                latest[0]["id"], {"status": "approved", "human_approved_at": utc_now()}
+            )
+            self._emit(project_id, log_line="Shot plan approved by you; continuing production")
+            return await self.start_autopilot(project_id, resume)
+
+        if len(feedback) < 3:
+            raise WorkflowPreconditionError(
+                "Tell the studio what to change (at least a few words).",
+                code="FEEDBACK_REQUIRED",
+            )
+        label = "facts & script" if payload.scope == "facts" else "shots"
+        notes = [*(project.get("review_notes") or []), f"({label}) {feedback}"]
+        await self._project_repo.set_review_notes(project_id, notes)
+        if payload.scope == "facts":
+            # Facts live in the research and the words in the recorded voice lines: redo them.
+            await self._rs_repo.delete_project_research_and_scripts(project_id)
+            await self._cd_repo.delete_project_dialogues(project_id)
+            st = _AUTOPILOT_STATE.get(project_id)
+            if st is not None:
+                st.completed_steps = [
+                    s for s in st.completed_steps if s not in {"research", "script", "voice_and_alignment"}
+                ]
+        await self._sb_repo.delete_project_storyboards(project_id)
+        st = _AUTOPILOT_STATE.get(project_id)
+        if st is not None:
+            st.completed_steps = [s for s in st.completed_steps if s != "storyboard"]
+        self._emit(
+            project_id,
+            log_line=f"Revising the {label} with your feedback: {feedback[:120]}",
+        )
+        return await self.start_autopilot(project_id, resume)
 
     async def regenerate_scenes_and_rerender(
         self, project_id: str, scene_indices: list[int], override_budget: bool

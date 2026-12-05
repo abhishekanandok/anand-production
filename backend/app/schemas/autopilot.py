@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,17 @@ class AutopilotRequest(BaseModel):
     run_synchronously: bool = False
     director_plan_id: str | None = None
     run_quality_evaluation: bool = True
+
+
+class StoryboardReviewRequest(BaseModel):
+    """Human decision on the shot plan autopilot paused at."""
+
+    action: Literal["approve", "revise"]
+    # "shots": re-plan the shots only. "facts": redo research + script + voice lines too
+    # (use it when information or wording is wrong; the voices are recorded from the script).
+    scope: Literal["shots", "facts"] = "shots"
+    feedback: str = Field(default="", max_length=2000)
+    run_synchronously: bool = False
 
 
 class AutopilotStatusResponse(BaseModel):

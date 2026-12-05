@@ -119,6 +119,16 @@ class StoryboardRepository:
                 "Failed to load storyboard.", details={"reason": type(exc).__name__}
             ) from exc
 
+    async def delete_project_storyboards(self, project_id: str) -> None:
+        """Drop every storyboard and scene of a project (re-planning after review feedback)."""
+        try:
+            await self._db.collection("scenes").delete_many({"project_id": project_id})
+            await self._db.collection("storyboards").delete_many({"project_id": project_id})
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to clear storyboard.", details={"reason": type(exc).__name__}
+            ) from exc
+
     async def update_storyboard(
         self, storyboard_id: str, updates: dict[str, Any]
     ) -> dict[str, Any]:

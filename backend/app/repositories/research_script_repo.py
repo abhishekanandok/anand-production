@@ -163,6 +163,16 @@ class ResearchScriptRepository:
             ) from exc
         return _clean_doc(doc)
 
+    async def delete_project_research_and_scripts(self, project_id: str) -> None:
+        """Drop research, sources and scripts so they are rewritten (review feedback on facts)."""
+        try:
+            for name in ("sources", "research_documents", "scripts"):
+                await self._db.collection(name).delete_many({"project_id": project_id})
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to clear research and script.", details={"reason": type(exc).__name__}
+            ) from exc
+
     async def get_latest_script(self, project_id: str) -> dict[str, Any] | None:
         try:
             cursor = (

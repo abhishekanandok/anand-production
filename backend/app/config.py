@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     scene_production_concurrency: int = Field(default=8, ge=1, le=24)
     # Burn word-by-word captions (highlighted from our own voice alignment) into autopilot
     # renders, and add synthesized attention sound effects.
+    # Pause autopilot after the shot plan so a human can approve it or send feedback before any
+    # expensive generation (keyframes, video clips, music). Per project: `review_storyboard`.
+    autopilot_storyboard_review: bool = True
     autopilot_burn_captions: bool = True
     autopilot_sound_effects: bool = True
     cinematic_finishing_enabled: bool = True

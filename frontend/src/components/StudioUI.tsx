@@ -10,6 +10,8 @@ export function videoStatus(p: ProjectSummary, live?: AutopilotStatusResponse): 
   const s = live?.status;
   if (s === "running" || s === "queued") return "running";
   if (s === "completed" || s === "failed") return s;
+  if (s === "awaiting_review") return "waiting_for_approval";
+  if (s === "stopped") return "cancelled";
   return p.status;
 }
 
@@ -18,8 +20,8 @@ const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
   pending: { label: "Queued", cls: "bg-[#fe6e58]/10 text-[#fe6e58] border-[#fe6e58]/25" },
   completed: { label: "Ready", cls: "bg-emerald-500/12 text-emerald-500 border-emerald-500/30" },
   failed: { label: "Needs attention", cls: "bg-rose-500/12 text-rose-500 border-rose-500/30" },
-  waiting_for_approval: { label: "Awaiting approval", cls: "bg-amber-500/12 text-amber-500 border-amber-500/30" },
-  cancelled: { label: "Cancelled", cls: "bg-muted text-muted-foreground border-border" },
+  waiting_for_approval: { label: "Needs your review", cls: "bg-amber-500/12 text-amber-500 border-amber-500/30" },
+  cancelled: { label: "Stopped", cls: "bg-muted text-muted-foreground border-border" },
   draft: { label: "Draft", cls: "bg-muted text-muted-foreground border-border" },
 };
 

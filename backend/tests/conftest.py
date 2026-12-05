@@ -208,3 +208,9 @@ def _offline_sound_effects(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(render_service, "ensure_sound", _fake_ensure_sound)
     monkeypatch.setattr(post_production, "ensure_sound", _fake_ensure_sound)
+
+
+@pytest.fixture(autouse=True)
+def _no_storyboard_review_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests run autopilot end to end; the human review gate is tested explicitly."""
+    monkeypatch.setenv("AUTOPILOT_STORYBOARD_REVIEW", "false")

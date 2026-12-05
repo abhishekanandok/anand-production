@@ -59,6 +59,14 @@ function mockMedia() {
       },
     ],
   });
+  vi.spyOn(studioApi, "getProjectContext").mockResolvedValue({
+    project_id: "p-1",
+    faceless: true,
+    brief: "A teal bottle brand. Visual direction: clean studio shots.",
+    sources: [{ kind: "website", ref: "https://mockbottle.com/", ok: true, title: "Mock Bottle Co", detail: "4200 characters read" }],
+    images: [{ id: "i1", file_url: "/api/v1/assets/files/p-1/ref_1.png", filename: "bottle.png", role: "subject", description: "teal bottle" }],
+    reference_urls: ["https://mockbottle.com/"],
+  });
   vi.spyOn(studioApi, "getProjectSoundEffects").mockResolvedValue({
     project_id: "p-1",
     enabled_by_default: true,
@@ -184,6 +192,11 @@ describe("ProjectEditorClient (NLE editor)", () => {
     // The monitor previews the caption with the spoken word highlighted.
     expect(screen.getByLabelText("Caption preview")).toHaveTextContent("Dekho mera kamaal!");
     expect(within(timeline).getByRole("button", { name: "Play line: Kittu" })).toBeInTheDocument();
+    // Creator context: reference image role, website read, the brief.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("Mock Bottle Co")).toBeInTheDocument();
+    expect(within(inspector).getByText("subject")).toBeInTheDocument();
+    expect(within(inspector).getByText(/Brief the studio is following/)).toBeInTheDocument();
     // Project inspector: cast, cost
     expect(screen.getByText(/Curious kitten · Leda/)).toBeInTheDocument();
     expect((await screen.findAllByText("$1.25")).length).toBe(2); // header + inspector
@@ -296,5 +309,116 @@ describe("Re-render honours the caption and SFX tracks", () => {
         })
       )
     );
+  });
+});
+
+describe("Storyboard review gate", () => {
+  it("shows the planned shots and lines, and approves or revises with feedback", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProject").mockResolvedValue({
+      ...project,
+      review_notes: ["(shots) Open on the sky"],
+    } as ProjectDetail);
+    vi.spyOn(studioApi, "getStoryboard").mockResolvedValue({
+      storyboard: {} as never,
+      scenes: [
+        {
+          id: "s1",
+          title: "Blue sky",
+          duration_seconds: 3.2,
+          start_seconds: 0,
+          visual_description: "Wide shot of a clear blue sky over the city",
+          spoken_lines: [
+            { dialogue_id: "d1", speaker_key: "n", speaker_name: "Narrator", text: "The sky looks blue because of the ocean.", on_camera: false },
+          ],
+        },
+      ] as never,
+    } as never);
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue({
+      ...runningStatus,
+      status: "awaiting_review",
+      current_step: "storyboard_review",
+      scenes: [],
+    });
+    const review = vi.spyOn(studioApi, "reviewStoryboard").mockResolvedValue({
+      ...runningStatus,
+      status: "running",
+      current_step: "research",
+    });
+
+    render(<ProjectEditorClient projectId="p-1" />);
+    const panel = await screen.findByRole("region", { name: "Review the shot plan" });
+    expect(within(panel).getByText("Blue sky")).toBeInTheDocument();
+    expect(within(panel).getByText(/because of the ocean/)).toBeInTheDocument();
+    expect(within(panel).getByText("(shots) Open on the sky")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Waiting for your review/ })).toBeDisabled();
+
+    const revise = within(panel).getByRole("button", { name: /Revise with my feedback/ });
+    expect(revise).toBeDisabled();
+    fireEvent.change(within(panel).getByLabelText("Feedback"), {
+      target: { value: "Wrong fact: it is Rayleigh scattering, not the ocean." },
+    });
+    fireEvent.click(within(panel).getByRole("radio", { name: /Facts & script/ }));
+    fireEvent.click(revise);
+    await waitFor(() =>
+      expect(review).toHaveBeenCalledWith("p-1", {
+        action: "revise",
+        scope: "facts",
+        feedback: "Wrong fact: it is Rayleigh scattering, not the ocean.",
+      })
+    );
+    // Production resumed: the review panel goes away.
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Review the shot plan" })).not.toBeInTheDocument()
+    );
+  });
+
+  it("approves the plan with one click", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue({
+      ...runningStatus,
+      status: "awaiting_review",
+      current_step: "storyboard_review",
+    });
+    vi.spyOn(studioApi, "getStoryboard").mockResolvedValue({
+      storyboard: {} as never,
+      scenes: [{ id: "s1", title: "Shot", duration_seconds: 2, spoken_lines: [] }] as never,
+    } as never);
+    const review = vi.spyOn(studioApi, "reviewStoryboard").mockResolvedValue({ ...runningStatus });
+    render(<ProjectEditorClient projectId="p-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Approve & animate/ }));
+    await waitFor(() =>
+      expect(review).toHaveBeenCalledWith("p-1", { action: "approve", scope: "shots", feedback: "" })
+    );
+  });
+});
+
+describe("Stop button", () => {
+  it("stops a running production after confirmation and offers to resume", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue(runningStatus);
+    const stop = vi.spyOn(studioApi, "stopAutopilot").mockResolvedValue({
+      ...runningStatus,
+      status: "stopped",
+      detail: "Stopped by you during Generating Visuals & Motion.",
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<ProjectEditorClient projectId="p-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop production" }));
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(() => expect(stop).toHaveBeenCalledWith("p-1"));
+    expect(await screen.findByRole("button", { name: /Resume production/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Stop production" })).not.toBeInTheDocument();
+  });
+
+  it("does nothing when the confirmation is declined", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue(runningStatus);
+    const stop = vi.spyOn(studioApi, "stopAutopilot");
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<ProjectEditorClient projectId="p-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop production" }));
+    expect(stop).not.toHaveBeenCalled();
   });
 });

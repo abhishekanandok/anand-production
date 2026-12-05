@@ -84,6 +84,7 @@ class ProjectRepository:
                 "tone": payload.tone,
                 "reference_urls": list(payload.reference_urls),
                 "faceless": payload.faceless,
+                "review_storyboard": payload.review_storyboard,
                 "additional_instructions": payload.additional_instructions,
                 "style_skill_ids": list(payload.style_skill_ids),
                 "template_id": payload.template_id,
@@ -170,6 +171,17 @@ class ProjectRepository:
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to store project context in Cloud MongoDB.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    async def set_review_notes(self, project_id: str, notes: list[str]) -> None:
+        try:
+            await self._db.collection("projects").update_one(
+                {"id": project_id}, {"$set": {"review_notes": notes, "updated_at": utc_now()}}
+            )
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to store review feedback in Cloud MongoDB.",
                 details={"reason": type(exc).__name__},
             ) from exc
 

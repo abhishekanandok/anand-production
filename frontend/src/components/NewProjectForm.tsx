@@ -90,6 +90,7 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [faceless, setFaceless] = useState(true);
+  const [reviewPlan, setReviewPlan] = useState(true);
   const [websites, setWebsites] = useState<string[]>([]);
   const [websiteDraft, setWebsiteDraft] = useState("");
   const [images, setImages] = useState<PendingImage[]>([]);
@@ -199,6 +200,7 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
         autonomous_mode: true,
         faceless,
         reference_urls: websites,
+        review_storyboard: reviewPlan,
       });
       let failedUploads = 0;
       for (const [i, img] of images.entries()) {
@@ -568,6 +570,21 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
                   ))}
                 </div>
               </fieldset>
+              <label className="flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reviewPlan}
+                  onChange={(e) => setReviewPlan(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#fe6e58]"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-foreground">Let me review the shot plan first</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Production pauses after the script and shot plan so you can check the facts and lines
+                    before animation starts. Recommended.
+                  </span>
+                </span>
+              </label>
               <label className="flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer">
                 <input
                   type="checkbox"

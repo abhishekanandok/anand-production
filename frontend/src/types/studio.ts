@@ -139,6 +139,9 @@ export interface ProjectSummary {
   faceless?: boolean;
   reference_urls?: string[];
   context_brief?: string;
+  /** Pause after the shot plan for human approval (null = studio default). */
+  review_storyboard?: boolean | null;
+  review_notes?: string[];
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -228,6 +231,13 @@ export interface ProjectCreatePayload {
   idempotency_key?: string;
   faceless?: boolean;
   reference_urls?: string[];
+  review_storyboard?: boolean;
+}
+
+export interface StoryboardReviewPayload {
+  action: "approve" | "revise";
+  scope?: "shots" | "facts";
+  feedback?: string;
 }
 
 export interface AutopilotTrendPlan {
