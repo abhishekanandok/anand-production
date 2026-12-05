@@ -182,3 +182,120 @@ class SubprocessRemotionRunner:
             return output_path
         finally:
             Path(props_file).unlink(missing_ok=True)
+
+    async def typecheck_file(self, entry: Path, *, timeout_seconds: int = 90) -> tuple[bool, str]:
+        """Typecheck one generated entry (and the scene it imports) in isolation.
+
+        Generated scenes live outside src/, so a broken one can never break the project build
+        or another scene's render.
+        """
+        remotion_dir, _ = self._require_workspace_and_cli()
+        tsc_exe = self.find_tsc_executable()
+        if not tsc_exe:
+            raise StudioError(
+                "TypeScript compiler (tsc) is not available in the remotion workspace.",
+                code="REMOTION_NOT_INSTALLED",
+                status_code=503,
+                recovery_hint="Run 'cd remotion && npm install'.",
+            )
+        returncode, stdout, stderr = await run_subprocess(
+            [
+                tsc_exe,
+                "--noEmit",
+                "--jsx",
+                "react-jsx",
+                "--module",
+                "esnext",
+                "--moduleResolution",
+                "bundler",
+                "--target",
+                "es2022",
+                "--strict",
+                "--skipLibCheck",
+                "--esModuleInterop",
+                "--isolatedModules",
+                str(entry.resolve()),
+            ],
+            cwd=remotion_dir,
+            timeout=timeout_seconds,
+            timeout_code="REMOTION_TYPECHECK_TIMEOUT",
+            timeout_label="Generated scene type check",
+        )
+        if returncode == 0:
+            return True, ""
+        output = (stdout or stderr or b"").decode("utf-8", errors="ignore").strip()
+        return False, output[-2000:]
+
+    async def render_entry(
+        self,
+        entry: Path,
+        *,
+        composition_id: str,
+        output_path: Path,
+        timeout_seconds: int = 420,
+    ) -> Path:
+        """Render a composition from a specific entry file (used for generated scenes)."""
+        remotion_dir, exe = self._require_workspace_and_cli()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        returncode, stdout, stderr = await run_subprocess(
+            [
+                exe,
+                "render",
+                str(entry.resolve()),
+                composition_id,
+                str(output_path.resolve()),
+                "--log",
+                "error",
+            ],
+            cwd=remotion_dir,
+            timeout=timeout_seconds,
+            timeout_code="REMOTION_RENDER_TIMEOUT",
+            timeout_label="Generated scene render",
+        )
+        if returncode != 0 or not output_path.exists():
+            err_tail = (stderr or stdout or b"").decode("utf-8", errors="ignore")[-800:]
+            raise ProviderExecutionError(
+                f"Generated scene render failed (exit {returncode}): {err_tail}",
+                code="REMOTION_RENDER_FAILED",
+                status_code=502,
+            )
+        return output_path
+
+
+    async def render_entry_still(
+        self,
+        entry: Path,
+        *,
+        composition_id: str,
+        output_path: Path,
+        frame: int,
+        timeout_seconds: int = 240,
+    ) -> Path:
+        """Render one frame of a generated scene (for the visual self-review loop)."""
+        remotion_dir, exe = self._require_workspace_and_cli()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        returncode, stdout, stderr = await run_subprocess(
+            [
+                exe,
+                "still",
+                str(entry.resolve()),
+                composition_id,
+                str(output_path.resolve()),
+                "--frame",
+                str(frame),
+                "--log",
+                "error",
+            ],
+            cwd=remotion_dir,
+            timeout=timeout_seconds,
+            timeout_code="REMOTION_RENDER_TIMEOUT",
+            timeout_label="Generated scene still",
+        )
+        if returncode != 0 or not output_path.exists():
+            err_tail = (stderr or stdout or b"").decode("utf-8", errors="ignore")[-800:]
+            raise ProviderExecutionError(
+                f"Generated scene still failed (exit {returncode}): {err_tail}",
+                code="REMOTION_RENDER_FAILED",
+                status_code=502,
+            )
+        return output_path

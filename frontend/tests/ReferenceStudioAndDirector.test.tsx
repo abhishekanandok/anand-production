@@ -149,6 +149,7 @@ describe("Reference Learning Studio, Skill Library, AI Director & Quality Eval",
       updated_at: "2026-12-03T00:00:00Z",
     });
 
+    vi.spyOn(studioApi, "listLearnings").mockResolvedValueOnce([]);
     render(<ReferenceStudioClient />);
 
     expect(await screen.findByText("Tech Commercial Benchmark")).toBeInTheDocument();

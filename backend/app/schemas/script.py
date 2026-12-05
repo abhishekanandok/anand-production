@@ -100,7 +100,7 @@ class ScriptVersionResponse(BaseModel):
 class ScriptDocumentResponse(BaseModel):
     id: str
     project_id: str
-    research_id: str
+    research_id: str | None = None
     language: str
     hinglish_script_style: HinglishScriptStyle
     title: str

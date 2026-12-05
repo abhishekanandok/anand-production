@@ -1,4 +1,4 @@
-"""Schemas for AI multimodal scene analysis and reusable Creative Skill Library."""
+"""Schemas for the style/technique skill library."""
 
 from __future__ import annotations
 
@@ -15,31 +15,6 @@ class SkillValidationStatus(StrEnum):
     REJECTED = "rejected"
 
 
-class AnalyzedSceneObservations(BaseModel):
-    """Structured per-scene visual, audio, camera, and editing observations."""
-
-    scene_summary: str = Field(min_length=3, max_length=600)
-    camera_angle: str = ""
-    camera_movement: str = "push_in"
-    shot_type: str = ""
-    subject_placement: str = ""
-    composition: str = ""
-    lighting: str = ""
-    color_palette: list[str] = Field(default_factory=list)
-    visual_effects: str = ""
-    character_appearance: str = ""
-    character_actions: str = ""
-    facial_expressions: str = ""
-    animation_style: str = ""
-    motion_graphics: str = ""
-    typography: str = ""
-    transitions: str = "crossfade"
-    editing_rhythm: str = ""
-    sound_effects: str = ""
-    music: str = ""
-    narration_sync: str = ""
-    recommended_production_engine: str = "ai_image"
-    evidence_confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
 # Colour-grade presets the FFmpeg finishing pass knows how to apply.
@@ -71,122 +46,18 @@ SUPPORTED_TRANSITIONS: tuple[str, ...] = (
 )
 
 
-class ReferenceStyleProfile(BaseModel):
-    """Holistic style DNA of a whole reference video (watched end-to-end, with audio)."""
-
-    style_name: str = ""
-    # What the picture fundamentally IS: e.g. "3D Pixar-style cartoon animation",
-    # "2D flat vector animation", "anime", "photoreal live-action documentary".
-    animation_medium: str = ""
-    characters_on_camera: bool = False
-    characters_speak_on_camera: bool = False
-    character_design: str = ""
-    one_line_summary: str = ""
-    genre_format: str = ""
-    hook_formula: str = ""
-    narrative_structure: list[str] = Field(default_factory=list)
-    narration_style: str = ""
-    script_patterns: list[str] = Field(default_factory=list)
-    visual_look: str = ""
-    image_prompt_style: str = ""
-    negative_prompt: str = ""
-    color_grade: str = ""
-    grade_preset: str = "none"
-    lighting: str = ""
-    camera_language: str = ""
-    motion_techniques: list[str] = Field(default_factory=list)
-    typography_and_text: str = ""
-    caption_style: str = ""
-    transitions: list[str] = Field(default_factory=list)
-    pacing: str = ""
-    music_and_sound: str = ""
-    signature_moves: list[str] = Field(default_factory=list)
-    preferred_visual_types: list[str] = Field(default_factory=list)
-    do_rules: list[str] = Field(default_factory=list)
-    dont_rules: list[str] = Field(default_factory=list)
 
 
-class ReferencePacingStats(BaseModel):
-    """Measured (not inferred) editing rhythm from detected shot boundaries."""
-
-    scene_count: int = 0
-    total_seconds: float = 0.0
-    avg_shot_seconds: float = 0.0
-    median_shot_seconds: float = 0.0
-    min_shot_seconds: float = 0.0
-    max_shot_seconds: float = 0.0
-    cuts_per_minute: float = 0.0
-    pct_shots_under_2s: float = 0.0
 
 
-class ReferenceAnalyzeRequest(BaseModel):
-    override_budget: bool = False
-    use_temporal_clips: bool = True
-    force_reanalyze: bool = False
-    analyze_full_video: bool = True
 
 
-class ReferenceAnalysisArtifact(BaseModel):
-    reference_id: str
-    provider: str
-    model: str
-    vision_validated: bool = True
-    video_understanding_validated: bool = False
-    warnings: list[str] = Field(default_factory=list)
-    analyzed_scene_count: int = 0
-    failed_scene_count: int = 0
-    scenes: list[dict[str, Any]] = Field(default_factory=list)
-    style_profile: dict[str, Any] | None = None
-    pacing: dict[str, Any] | None = None
-    analyzed_at: datetime
 
 
-class ExtractedSkillCandidate(BaseModel):
-    name: str = Field(min_length=2, max_length=160)
-    description: str = Field(min_length=5, max_length=1000)
-    visual_style: str = ""
-    camera_language: str = ""
-    composition_rules: list[str] = Field(default_factory=list)
-    lighting_rules: list[str] = Field(default_factory=list)
-    animation_techniques: list[str] = Field(default_factory=list)
-    motion_graphics_techniques: list[str] = Field(default_factory=list)
-    transition_rules: list[str] = Field(default_factory=list)
-    editing_rhythm: str = ""
-    audio_design_principles: list[str] = Field(default_factory=list)
-    reusable_prompts: list[str] = Field(default_factory=list)
-    example_scenes: list[str] = Field(default_factory=list)
-    remotion_templates: list[str] = Field(default_factory=list)
-    blender_templates: list[str] = Field(default_factory=list)
-    observed_characteristics: list[str] = Field(default_factory=list)
-    inferred_techniques: list[str] = Field(default_factory=list)
-    verified_methods: list[str] = Field(default_factory=list)
-    skill_kind: str = "technique"
-    animation_medium: str = ""
-    characters_on_camera: bool = False
-    characters_speak_on_camera: bool = False
-    character_design: str = ""
-    image_prompt_style: str = ""
-    negative_prompt: str = ""
-    grade_preset: str = "none"
-    preferred_transitions: list[str] = Field(default_factory=list)
-    preferred_visual_types: list[str] = Field(default_factory=list)
-    target_shot_seconds: float | None = None
-    narration_style: str = ""
-    hook_formula: str = ""
-    script_structure: list[str] = Field(default_factory=list)
-    signature_moves: list[str] = Field(default_factory=list)
-    do_rules: list[str] = Field(default_factory=list)
-    dont_rules: list[str] = Field(default_factory=list)
-    confidence: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
-class ExtractedSkillsBatch(BaseModel):
-    skills: list[ExtractedSkillCandidate] = Field(min_length=1, max_length=8)
 
 
-class SkillExtractRequest(BaseModel):
-    override_budget: bool = False
-    focus_notes: str | None = Field(default=None, max_length=500)
 
 
 class SkillApprovalRequest(BaseModel):
@@ -288,11 +159,4 @@ class CreativeSkillVersionResponse(BaseModel):
     created_at: datetime
 
 
-class SkillCompareRequest(BaseModel):
-    skill_ids: list[str] = Field(min_length=2, max_length=4)
 
-
-class SkillComparisonResponse(BaseModel):
-    skills: list[CreativeSkillResponse]
-    shared_techniques: list[str] = Field(default_factory=list)
-    complementary_combinations: list[str] = Field(default_factory=list)

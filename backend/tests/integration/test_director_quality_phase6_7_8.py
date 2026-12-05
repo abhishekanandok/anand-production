@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
 from app.main import create_app
+from app.services.builtin_skills import seed_builtin_skills
 from tests.conftest import InMemoryMongoBackend
 from tests.integration.test_autopilot_long_prompt_api import _FakeAutopilotFFmpeg
-from tests.integration.test_reference_ingestion_phase1_2 import _make_multicut_mp4
 
 
 def _director_settings(tmp_path: Path) -> Settings:
@@ -47,36 +45,14 @@ def _director_settings(tmp_path: Path) -> Settings:
 async def test_ai_director_multi_skill_autopilot_quality_eval_and_bounded_feedback(
     tmp_path: Path,
 ) -> None:
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        pytest.skip("ffmpeg/ffprobe unavailable")
-
-    sample_mp4 = tmp_path / "ref.mp4"
-    _make_multicut_mp4(sample_mp4)
-
     db = InMemoryMongoBackend(available=True)
     app = create_app(settings=_director_settings(tmp_path), db_backend=db)
     app.state.ffmpeg_engine = _FakeAutopilotFFmpeg()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        # 1. Ingest -> Analyze -> Extract -> Approve skill
-        up = await ac.post(
-            "/api/v1/references/upload",
-            files={"file": ("ref.mp4", sample_mp4.read_bytes(), "video/mp4")},
-            data={
-                "name": "Reference Film",
-                "auto_process": "true",
-                "run_synchronously": "true",
-            },
-        )
-        assert up.status_code == 201
-        ref_id = up.json()["id"]
-        assert (await ac.post(f"/api/v1/references/{ref_id}/analyze", json={})).status_code == 200
-        ex = await ac.post(f"/api/v1/references/{ref_id}/extract-skills", json={})
-        assert ex.status_code == 200
-        skill_id = ex.json()[0]["id"]
-        assert (
-            await ac.post(f"/api/v1/skills/{skill_id}/approve", json={"status": "approved"})
-        ).status_code == 200
+        # 1. Use a built-in style skill (seeded at startup in production)
+        await seed_builtin_skills(db)
+        skill_id = "builtin-style-object-documentary"
 
         # 2. Generate AI Director Plan (awaiting creator approval)
         dp_res = await ac.post(

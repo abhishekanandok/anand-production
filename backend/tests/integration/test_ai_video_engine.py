@@ -213,3 +213,123 @@ def test_timeline_recovers_when_planner_piles_every_line_on_one_scene() -> None:
     assert all(s["dialogue_ids"] for s in shots)
     assert all(any(x["on_camera"] for x in s["spoken_lines"]) for s in shots)
     assert [s["spoken_lines"][0]["speaker_key"] for s in shots] == [d["speaker_key"] for d in lines]
+
+
+async def test_engine_backs_off_on_rate_limit_and_goes_safe_on_refusal(monkeypatch) -> None:
+    import app.services.production_engine as eng_mod
+    from app.core.exceptions import ProviderExecutionError
+    from app.services.production_engine import ProductionEngine
+
+    monkeypatch.setattr(eng_mod, "_RATE_LIMIT_BACKOFF_SECONDS", 0.0)
+    calls: list[str] = []
+
+    class _Assets:
+        async def generate_scene_visual(self, sid, payload):
+            return SimpleNamespace(id="img", file_url="/img.jpg")
+
+        async def generate_scene_video(self, sid, payload):
+            calls.append(payload.prompt_override)
+            if len(calls) == 1:
+                raise ProviderExecutionError(
+                    "Gemini Omni is rate-limited or busy (RESOURCE_EXHAUSTED).",
+                    code="RATE_LIMIT_EXCEEDED",
+                    retryable=True,
+                )
+            if len(calls) == 2:
+                raise ProviderExecutionError("Request blocked due to prohibited content", code="X")
+            return SimpleNamespace(id="clip", file_url="/clip.mp4")
+
+    class _Cast:
+        async def list_project_characters(self, pid):
+            return []
+
+    engine = ProductionEngine.__new__(ProductionEngine)
+    engine._assets = _Assets()
+    engine._cd_repo = _Cast()
+    stages: list[str] = []
+
+    async def _progress(sid, upd):
+        stages.append(upd.get("stage"))
+
+    scene = {
+        "id": "s1",
+        "project_id": "p1",
+        "title": "Jump",
+        "visual_description": "A cat jumps off a tall roof",
+        "duration_seconds": 3,
+        "spoken_lines": [{"speaker_name": "Milo", "text": "Watch me!", "on_camera": True}],
+    }
+    failed = await engine.produce_all(
+        [scene], ProjectStyle(), override_budget=True, progress=_progress, concurrency=1
+    )
+    assert failed == []
+    assert len(calls) == 3
+    assert calls[0] == calls[1]  # same prompt retried after the rate limit
+    assert "Wholesome, family-friendly" in calls[2]  # safe prompt after the refusal
+    assert '"Watch me!"' not in calls[2]
+    assert stages[-1] == "ready"
+
+
+async def test_quota_exhaustion_trips_breaker_and_uses_camera_motion(monkeypatch) -> None:
+    import app.services.production_engine as eng_mod
+    from app.core.exceptions import ProviderExecutionError
+    from app.services.production_engine import ProductionEngine
+
+    monkeypatch.setattr(eng_mod, "_RATE_LIMIT_BACKOFF_SECONDS", 0.0)
+    video_calls: list[str] = []
+    animated: list[str] = []
+
+    class _Assets:
+        async def generate_scene_visual(self, sid, payload):
+            return SimpleNamespace(id=f"img-{sid}", file_url="/img.jpg")
+
+        async def generate_scene_video(self, sid, payload):
+            video_calls.append(sid)
+            raise ProviderExecutionError(
+                "Gemini Omni is rate-limited or busy (RESOURCE_EXHAUSTED).",
+                code="RATE_LIMIT_EXCEEDED",
+                retryable=True,
+            )
+
+        async def animate_scene_image(self, sid, payload):
+            animated.append(sid)
+
+    class _Cast:
+        async def list_project_characters(self, pid):
+            return []
+
+    engine = ProductionEngine.__new__(ProductionEngine)
+    engine._assets = _Assets()
+    engine._cd_repo = _Cast()
+    updates: dict[str, dict] = {}
+
+    async def _progress(sid, upd):
+        updates.setdefault(sid, {}).update(upd)
+
+    scenes = [
+        {"id": f"s{i}", "project_id": "p", "title": f"S{i}", "visual_description": "x", "duration_seconds": 3}
+        for i in range(5)
+    ]
+    failed = await engine.produce_all(
+        scenes, ProjectStyle(), override_budget=True, progress=_progress, concurrency=1
+    )
+    assert failed == []
+    assert engine.quota_exhausted is True
+    # Breaker trips after the first shot's attempts; later shots never call the video model.
+    assert set(video_calls) == {"s0"}
+    assert animated == [s["id"] for s in scenes]
+    assert all(u["stage"] == "ready" and u.get("fallback") for u in updates.values())
+
+
+async def test_motion_graphics_mode_scripts_without_research(tmp_path: Path) -> None:
+    settings = _autopilot_settings(tmp_path)
+    app = create_app(settings=settings, db_backend=InMemoryMongoBackend(available=True))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        pid = (
+            await ac.post(
+                "/api/v1/projects",
+                json={"topic": "Phone etiquette", "production_mode": "motion_graphics"},
+            )
+        ).json()["id"]
+        res = await ac.post(f"/api/v1/projects/{pid}/script", json={})
+        assert res.status_code == 200, res.text

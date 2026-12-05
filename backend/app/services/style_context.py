@@ -193,16 +193,59 @@ def normalize_style_fields(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+MOTION_GRAPHICS_VISUAL_TYPES = frozenset(
+    {
+        "remotion_motion_graphics",
+        "infographic",
+        "map_animation",
+        "timeline_animation",
+        "data_visualization",
+        "ui_demo",
+        "motion_graphics_2d",
+        "text_animation",
+    }
+)
+
+
 @dataclass
 class ProjectStyle:
     """Resolved style directives for one project."""
 
     skills: list[dict[str, Any]] = field(default_factory=list)
     lessons: list[str] = field(default_factory=list)
+    template: Any = None  # video_templates.VideoTemplate | None
 
     @property
     def has_style(self) -> bool:
-        return bool(self.skills)
+        return bool(self.skills) or self.template is not None
+
+    @property
+    def engine(self) -> str:
+        """ai_video | hybrid | motion_graphics (no template: AI video for every shot)."""
+        return str(getattr(self.template, "engine", None) or "ai_video")
+
+    def wants_motion_graphics(self, visual_type: str) -> bool:
+        if self.engine == "motion_graphics":
+            return True
+        return self.engine == "hybrid" and visual_type in MOTION_GRAPHICS_VISUAL_TYPES
+
+    def template_brief(self, *, budget_chars: int) -> str:
+        tpl = self.template
+        if tpl is None:
+            return ""
+        lines = [
+            f"VIDEO TEMPLATE: {tpl.name} - {tpl.description}",
+            f"Shot mix: {tpl.shot_mix}",
+        ]
+        if tpl.motion_graphics_kinds:
+            lines.append("Motion-graphics shot kinds: " + ", ".join(tpl.motion_graphics_kinds))
+        craft = tpl.craft(budget_chars=budget_chars)
+        if craft:
+            lines.append(
+                "PROFESSIONAL CRAFT GUIDE for this format (apply it; ignore tool/code details):\n"
+                + craft
+            )
+        return "\n".join(lines)
 
     @property
     def skill_ids(self) -> list[str]:
@@ -235,6 +278,8 @@ class ProjectStyle:
     @property
     def is_animated(self) -> bool:
         """True for cartoon/anime/animated looks (no film grain, no photographic grade)."""
+        if self.engine == "motion_graphics":
+            return True
         medium = f"{self.animation_medium} {self._first('visual_style') or ''}".lower()
         return any(k in medium for k in _ANIMATED_KEYWORDS)
 
@@ -301,6 +346,9 @@ class ProjectStyle:
     def script_brief(self) -> str:
         """Narrative-level directives for research focus and script writing."""
         lines: list[str] = []
+        tb = self.template_brief(budget_chars=7000)
+        if tb:
+            lines.append(tb)
         if self.skills:
             lines.append(
                 "STYLE TO REPRODUCE (copy the technique, never the source content): "
@@ -337,6 +385,27 @@ class ProjectStyle:
     def storyboard_brief(self) -> str:
         """Shot-level directives for the storyboard director."""
         lines: list[str] = []
+        tb = self.template_brief(budget_chars=12000)
+        if tb:
+            lines.append(tb)
+            mg = ", ".join(sorted(MOTION_GRAPHICS_VISUAL_TYPES))
+            if self.engine == "ai_video":
+                lines.append(
+                    "ENGINE: every scene is an AI-animated video clip; use visual_type "
+                    "'character_animation' when a character speaks on camera, else 'ai_video'."
+                )
+            elif self.engine == "motion_graphics":
+                lines.append(
+                    "ENGINE: every scene is code-animated motion graphics; use visual_type "
+                    f"from [{mg}] and describe the exact on-screen words/numbers in on_screen_text."
+                )
+            else:
+                lines.append(
+                    "ENGINE: hybrid. People, places and real things are AI-animated clips "
+                    "(visual_type 'ai_video' or 'character_animation'); text, numbers, charts, "
+                    f"maps, chats and diagrams are code-animated motion graphics (visual_type from [{mg}]) "
+                    "with their exact display copy in on_screen_text. Follow the shot mix."
+                )
         if self.skills:
             lines.append(
                 "VISUAL STYLE TO REPRODUCE ACROSS EVERY SCENE: " + ", ".join(self.skill_names)
@@ -398,9 +467,12 @@ class ProjectStyle:
 
 
 async def load_project_style(db: DatabaseBackend, project: dict[str, Any]) -> ProjectStyle:
-    """Resolve a project's selected style skills and the studio's learned lessons."""
+    """Resolve a project's template, style skills and the studio's learned lessons."""
+    from app.services.video_templates import find_template  # local: avoid import cycle
+
     skill_repo = SkillRepository(db)
     skills: list[dict[str, Any]] = []
+    template = find_template(project.get("template_id"))
     for sid in list(project.get("style_skill_ids") or [])[:MAX_STYLE_SKILLS]:
         try:
             sk = await skill_repo.get_skill(str(sid))
@@ -418,4 +490,4 @@ async def load_project_style(db: DatabaseBackend, project: dict[str, Any]) -> Pr
                 lessons.append(text)
     except Exception as exc:  # Studio Memory must never block generation.
         logger.warning("[Style] Could not load studio learnings: %s", exc)
-    return ProjectStyle(skills=skills, lessons=lessons)
+    return ProjectStyle(skills=skills, lessons=lessons, template=template)

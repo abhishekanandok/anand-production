@@ -224,9 +224,22 @@ class GeminiVideoAdapter:
         out_video = getattr(it, "output_video", None)
         raw = getattr(out_video, "data", None) if out_video is not None else None
         if status_txt != "completed" or not raw:
+            errs = getattr(it, "errors", None) or []
+            codes = {str(getattr(e, "code", "") or "").upper() for e in errs}
+            detail = "; ".join(
+                f"{getattr(e, 'code', '')}: {getattr(e, 'message', '')}" for e in errs
+            )
+            if codes & {"RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE_EXCEEDED"}:
+                raise ProviderExecutionError(
+                    f"Gemini Omni is rate-limited or busy ({detail[:200]}).",
+                    code="RATE_LIMIT_EXCEEDED",
+                    status_code=429,
+                    retryable=True,
+                )
             raise ProviderExecutionError(
-                f"Gemini Omni returned no video (status={status_txt or 'unknown'}). "
-                "The prompt may have been blocked by safety filters.",
+                f"Gemini Omni returned no video (status={status_txt or 'unknown'}"
+                + (f"; {detail[:200]}" if detail else "; possibly blocked by safety filters")
+                + ").",
                 code="EMPTY_VIDEO_RESPONSE",
                 status_code=502,
                 retryable=status_txt != "completed",

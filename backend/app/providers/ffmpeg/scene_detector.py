@@ -8,14 +8,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from pydantic import BaseModel
+
 from app.config import Settings
 from app.core.exceptions import ProviderExecutionError
 from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
-from app.schemas.reference import ReferenceTechnicalMetadata
 
 _SHOWINFO_PTS_RE = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")
 _SCDET_SCORE_RE = re.compile(r"lavfi\.scd\.score=([0-9]+(?:\.[0-9]+)?)")
 
+
+
+
+class ReferenceTechnicalMetadata(BaseModel):
+    """ffprobe summary of a video file (used by post-render quality checks)."""
+
+    duration_seconds: float = 0.0
+    width: int = 0
+    height: int = 0
+    fps: float = 0.0
+    video_codec: str = ""
+    audio_codec: str = ""
+    has_audio: bool = False
+    bitrate_kbps: int = 0
+    file_size_bytes: int = 0
 
 @dataclass
 class DetectedSceneSpan:

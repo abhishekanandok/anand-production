@@ -68,16 +68,3 @@ class StorageService:
         project_dir = self.resolve_within_root("projects", safe_id)
         if project_dir.exists() and project_dir.is_dir():
             shutil.rmtree(project_dir)
-
-    def ensure_reference_dir(self, reference_id: str) -> Path:
-        safe_id = sanitize_filename(reference_id)
-        ref_dir = self.resolve_within_root("references", safe_id)
-        for sub in ("source", "audio", "frames", "clips", "logs"):
-            (ref_dir / sub).mkdir(parents=True, exist_ok=True)
-        return ref_dir
-
-    def delete_reference_dir(self, reference_id: str) -> None:
-        safe_id = sanitize_filename(reference_id)
-        ref_dir = self.resolve_within_root("references", safe_id)
-        if ref_dir.exists() and ref_dir.is_dir():
-            shutil.rmtree(ref_dir)

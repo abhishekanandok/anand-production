@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from typing import Any
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore
-from app.core.exceptions import StudioError
+from app.core.exceptions import NotFoundError, StudioError
 from app.core.storage import StorageService
 from app.repositories.skill_repo import SkillRepository
 from app.repositories.studio_repo import ProjectRepository
-from app.schemas.common import GenerationStatus
+from app.schemas.common import GenerationStatus, ProductionMode
 from app.schemas.cost import GlobalCostSummary, ProjectCostSummary
 from app.schemas.pipeline import stages_for_mode
 from app.schemas.project import (
@@ -24,6 +25,7 @@ from app.schemas.project import (
     ProjectSummary,
     ProjectUpdate,
 )
+from app.services.video_templates import find_template
 
 
 def _aggregate_task_counts(jobs: list[dict]) -> tuple[int, int]:
@@ -58,6 +60,7 @@ class ProjectService:
         self, payload: ProjectCreate, header_idempotency_key: str | None = None
     ) -> tuple[ProjectDetail, bool]:
         idempotency_key = (header_idempotency_key or payload.idempotency_key or "").strip() or None
+        payload = self._apply_template(payload)
         await self._validate_style_skills(payload.style_skill_ids)
         self._storage.ensure_base_dirs()
 
@@ -117,6 +120,21 @@ class ProjectService:
             cost_records=[CostRecordResponse(**c) for c in costs],
         )
 
+    @staticmethod
+    def _apply_template(payload: ProjectCreate) -> ProjectCreate:
+        """A template brings its own style unless the creator picked styles explicitly."""
+        if not payload.template_id:
+            return payload
+        tpl = find_template(payload.template_id)
+        if tpl is None:
+            raise NotFoundError("VideoTemplate", payload.template_id)
+        updates: dict[str, Any] = {}
+        if not payload.style_skill_ids and tpl.style_skill_id:
+            updates["style_skill_ids"] = [tpl.style_skill_id]
+        if tpl.engine == "motion_graphics":
+            updates["production_mode"] = ProductionMode.MOTION_GRAPHICS
+        return payload.model_copy(update=updates) if updates else payload
+
     async def _validate_style_skills(self, skill_ids: list[str] | None) -> None:
         """Every chosen style skill must exist and must not be rejected."""
         if not skill_ids:
@@ -133,6 +151,8 @@ class ProjectService:
                 )
 
     async def update_project(self, project_id: str, payload: ProjectUpdate) -> ProjectDetail:
+        if payload.template_id and find_template(payload.template_id) is None:
+            raise NotFoundError("VideoTemplate", payload.template_id)
         await self._validate_style_skills(payload.style_skill_ids)
         await self._repo.update_project(project_id, payload)
         return await self.get_project(project_id)

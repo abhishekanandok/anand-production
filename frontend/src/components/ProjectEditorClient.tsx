@@ -498,7 +498,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
                   <button
                     key={s.scene_id}
                     type="button"
-                    title={`${s.index}. ${s.title} (${s.duration.toFixed(1)}s)`}
+                    title={`${s.index}. ${s.title} (${s.duration.toFixed(1)}s)${s.error ? ` — ${s.error}` : ""}`}
                     onClick={() => setSelectedShot(s.scene_id)}
                     style={{ flexGrow: Math.max(0.5, s.duration), flexBasis: 0 }}
                     className={`relative overflow-hidden rounded-md border text-left ${
@@ -518,7 +518,11 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
                       {s.index}. {s.title}
                     </span>
                     <span className="absolute top-1 right-1">
-                      {s.stage === "ready" ? (
+                      {s.stage === "ready" && s.fallback ? (
+                        <span className="rounded bg-amber-500/90 px-1 text-[8px] font-semibold text-black">
+                          still
+                        </span>
+                      ) : s.stage === "ready" ? (
                         <Play className="h-3 w-3 text-emerald-400 fill-emerald-400" />
                       ) : s.stage === "failed" ? (
                         <XCircle className="h-3 w-3 text-rose-400" />

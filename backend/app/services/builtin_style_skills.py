@@ -49,6 +49,84 @@ def _style(**fields: Any) -> dict[str, Any]:
 
 BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
     _style(
+        id="builtin-style-flat-2d-explainer",
+        name="Flat 2D Animated Explainer",
+        description=(
+            "Clean vector explainer look: flat shapes, bold friendly characters, simple "
+            "diagrams that build piece by piece, generous negative space."
+        ),
+        animation_medium="2D flat vector animation (motion-graphics explainer)",
+        characters_on_camera=True,
+        characters_speak_on_camera=True,
+        character_design=(
+            "Flat vector characters with simple geometric bodies, dot or oval eyes, limited "
+            "palette, no outlines or thin consistent outlines"
+        ),
+        visual_style="Flat 2D vector illustration, soft pastel backgrounds, one strong accent colour.",
+        camera_language="Locked-off frames with smooth zooms into diagram parts; slide transitions between ideas.",
+        composition_rules=[
+            "One idea per frame; the element being explained is the largest thing on screen.",
+            "Build diagrams incrementally in the order the narration mentions them.",
+        ],
+        lighting_rules=["Flat even lighting; depth from colour value and soft shadows only."],
+        animation_techniques=["Ease-out pops for new elements", "Draw-on lines for connections"],
+        motion_graphics_techniques=["Diagram builds", "Icon reveals", "Number count-ups"],
+        transition_rules=["Slide and wipe between ideas; quick cuts on punchlines."],
+        editing_rhythm="New visual element every 1.5-3 s; a full scene change every 5-8 s.",
+        image_prompt_style=(
+            "flat 2D vector illustration, clean geometric shapes, pastel background, bold accent "
+            "colour, minimal shading, explainer-video style, crisp edges"
+        ),
+        negative_prompt="photoreal, 3D render, cluttered background, text, watermark",
+        grade_preset="none",
+        preferred_transitions=["slide", "wipe", "cut", "zoom_in"],
+        preferred_visual_types=["ai_video", "remotion_motion_graphics", "infographic", "text_animation"],
+        target_shot_seconds=3.0,
+        narration_style="Friendly teacher voice; one concept per sentence; concrete analogies.",
+        hook_formula="State the surprising problem in one sentence over a bold visual.",
+        script_structure=["Problem hook", "Simple model", "Step-by-step build", "Real example", "Takeaway"],
+        signature_moves=["Diagram builds in sync with the words", "Zoom into the part being explained"],
+        do_rules=["Keep shapes simple and consistent"],
+        dont_rules=["No photoreal elements", "No walls of text"],
+    ),
+    _style(
+        id="builtin-style-data-story",
+        name="Clean Data Story",
+        description=(
+            "Editorial data-journalism look: animated charts and numbers carry the story, with "
+            "short cinematic inserts that make the numbers feel real."
+        ),
+        animation_medium="Editorial motion-graphics data visualisation with cinematic b-roll",
+        characters_on_camera=False,
+        characters_speak_on_camera=False,
+        visual_style="Off-white or deep navy canvas, one highlight colour, crisp sans-serif numerals.",
+        camera_language="Static frames for charts; slow push-ins on b-roll inserts.",
+        composition_rules=[
+            "One number or one comparison per shot; highlight the value the narration says.",
+            "Label data directly on the chart instead of using legends.",
+        ],
+        lighting_rules=["B-roll: soft natural light, muted colours that do not fight the charts."],
+        animation_techniques=["Bars grow from the baseline", "Counters tick up to the value", "Lines draw left to right"],
+        motion_graphics_techniques=["Animated bar/line charts", "Big-number cards", "Comparison splits"],
+        transition_rules=["Cut or crossfade; morph one chart into the next when the data continues."],
+        editing_rhythm="3-5 s per data beat; let the key number hold for at least 1.5 s.",
+        image_prompt_style=(
+            "editorial documentary photograph, natural light, muted colour palette, shallow depth "
+            "of field, realistic, no text"
+        ),
+        negative_prompt="cartoon, text, logos, watermark",
+        grade_preset="clean_natural",
+        preferred_transitions=["cut", "crossfade", "wipe"],
+        preferred_visual_types=["data_visualization", "infographic", "remotion_motion_graphics", "ai_video"],
+        target_shot_seconds=4.0,
+        narration_style="Calm analyst voice; every claim backed by a specific number.",
+        hook_formula="Lead with the single most surprising number.",
+        script_structure=["Shock number", "Context", "Trend", "Comparison", "What it means for you"],
+        signature_moves=["Number count-up on the key stat", "Highlight one bar in the accent colour"],
+        do_rules=["Always show units and the time period"],
+        dont_rules=["No 3D pie charts", "No more than 5 data points per chart"],
+    ),
+    _style(
         id="builtin-style-talking-cartoon",
         name="Talking 3D Cartoon Characters",
         description=(

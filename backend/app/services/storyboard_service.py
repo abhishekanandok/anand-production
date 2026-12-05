@@ -38,6 +38,7 @@ from app.schemas.storyboard import (
 )
 from app.services.project_service import CostService
 from app.services.style_context import (
+    MOTION_GRAPHICS_VISUAL_TYPES,
     ensure_visual_prompt,
     load_project_style,
     pick_scene_transition,
@@ -321,6 +322,16 @@ class StoryboardService:
                     "feedback_notes": [],
                 }
             )
+
+        # Keep visual types inside what the template's engine can make.
+        for sc in scenes_payload:
+            vt = str(sc.get("visual_type") or "ai_video")
+            if style.engine == "ai_video" and vt in MOTION_GRAPHICS_VISUAL_TYPES:
+                sc["visual_type"] = "ai_video"
+            elif style.engine == "motion_graphics" and vt not in MOTION_GRAPHICS_VISUAL_TYPES:
+                sc["visual_type"] = "remotion_motion_graphics"
+            elif vt in {"blender_3d", "stock_footage", "ai_image", "meme_reaction"} and style.template:
+                sc["visual_type"] = "ai_video"
 
         # Make every shot start/end with its spoken lines (voice track drives the edit).
         if timeline_ready(dialogues):

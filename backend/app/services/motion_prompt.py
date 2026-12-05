@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.services.style_context import ProjectStyle, ensure_visual_prompt
 
+_LINE_LABEL = re.compile(r"\s*,?\s*(speaking|says|saying|delivering)?\s*line\s+L\d+\b", re.I)
+
 
 def _clean(text: Any, limit: int = 400) -> str:
-    return " ".join(str(text or "").split())[:limit]
+    # Planner sometimes writes "speaking line L3"; the real words are added separately.
+    return " ".join(_LINE_LABEL.sub("", str(text or "")).split())[:limit]
 
 
 def build_keyframe_prompt(

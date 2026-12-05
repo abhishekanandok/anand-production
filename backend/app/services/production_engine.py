@@ -20,7 +20,7 @@ from app.core.storage import StorageService, sanitize_filename
 from app.providers.image.adapters import build_image_adapter
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
-from app.schemas.asset import GenerateVideoRequest, GenerateVisualRequest
+from app.schemas.asset import AnimateImageRequest, GenerateVideoRequest, GenerateVisualRequest
 from app.schemas.common import ApprovalStatus, AssetType
 from app.services.asset_service import AssetService
 from app.services.motion_prompt import (
@@ -34,6 +34,11 @@ from app.services.style_context import ProjectStyle
 logger = logging.getLogger(__name__)
 
 SceneProgressCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+_MAX_SHOT_ATTEMPTS = 4
+# Consecutive rate-limit failures on one shot that mean "quota exhausted", not a blip.
+_QUOTA_TRIP_AFTER = 3
+_RATE_LIMIT_BACKOFF_SECONDS = 20.0
 
 
 def asset_url(project_id: str, output_path: str) -> str:
@@ -68,7 +73,9 @@ class ProductionEngine:
         cd_repo: CharacterDialogueRepository,
         image_adapter_factory: Any = None,
         music_adapter_factory: Any = None,
+        motion_graphics_writer: Any = None,
     ) -> None:
+        self._mg_writer = motion_graphics_writer
         self._settings = settings
         self._storage = storage
         self._assets = asset_service
@@ -215,13 +222,48 @@ class ProductionEngine:
             str(c["speaker_key"]): c for c in await self._cd_repo.list_project_characters(project_id)
         }
         sem = asyncio.Semaphore(max(1, concurrency))
+        mg_sem = asyncio.Semaphore(2)  # Remotion renders are CPU-heavy
         failed: list[str] = []
+        # Circuit breaker: once the video model's quota is confirmed exhausted, stop calling
+        # it and give the remaining shots camera motion on their keyframes instead.
+        breaker = {"quota_exhausted": False}
+        self.quota_exhausted = False
+
+        async def _motion_graphics(sc: dict[str, Any]) -> bool:
+            """Code-animated shot via the Remotion scene writer. False = fall back to AI video."""
+            writer = getattr(self, "_mg_writer", None)
+            if writer is None or not writer.available():
+                return False
+            try:
+                await progress(sc["id"], {"stage": "animating", "engine": "motion_graphics"})
+                doc = await writer.produce(sc, style, project_id=sc["project_id"])
+                await progress(
+                    sc["id"],
+                    {
+                        "stage": "ready",
+                        "engine": "motion_graphics",
+                        "clip_url": asset_url(sc["project_id"], doc["output_path"]),
+                    },
+                )
+                return True
+            except Exception as exc:
+                logger.warning(
+                    "[Engine] Motion-graphics shot %s failed, using AI video: %s", sc.get("title"), exc
+                )
+                return False
 
         async def _guarded(sc: dict[str, Any]) -> None:
+            if style.wants_motion_graphics(str(sc.get("visual_type") or "")):
+                async with mg_sem:
+                    if await _motion_graphics(sc):
+                        return
             async with sem:
                 last_exc: Exception | None = None
                 safe_mode = False
-                for attempt in range(2):
+                rate_limit_hits = 0
+                for attempt in range(_MAX_SHOT_ATTEMPTS):
+                    if breaker["quota_exhausted"]:
+                        break
                     try:
                         await self.produce_scene(
                             sc,
@@ -232,21 +274,64 @@ class ProductionEngine:
                             safe_mode=safe_mode,
                         )
                         return
-                    except Exception as exc:  # one retry: AI video occasionally refuses/flakes
+                    except Exception as exc:
                         last_exc = exc
-                        # A safety block repeats with the same prompt; retry family-safe instead.
                         msg = str(exc).lower()
-                        safe_mode = any(
-                            k in msg for k in ("prohibited", "blocked", "safety", "status=failed")
+                        rate_limited = any(
+                            k in msg
+                            for k in ("rate-limited", "rate limit", "resource_exhausted", "429", "busy")
                         )
                         logger.warning(
-                            "[Engine] Scene %s attempt %d failed: %s", sc.get("title"), attempt + 1, exc
+                            "[Engine] Scene %s attempt %d failed (%s): %s",
+                            sc.get("title"),
+                            attempt + 1,
+                            "rate limit" if rate_limited else "error",
+                            exc,
                         )
+                        if attempt + 1 >= _MAX_SHOT_ATTEMPTS:
+                            break
+                        if rate_limited:
+                            rate_limit_hits += 1
+                            if rate_limit_hits >= _QUOTA_TRIP_AFTER:
+                                breaker["quota_exhausted"] = True
+                                self.quota_exhausted = True
+                                break
+                            # Quota/throughput limit: wait and try the same prompt again.
+                            await progress(sc["id"], {"stage": "queued", "error": "waiting: rate limit"})
+                            await asyncio.sleep(_RATE_LIMIT_BACKOFF_SECONDS * (2**attempt))
+                        else:
+                            # A safety refusal repeats with the same prompt; go family-safe.
+                            safe_mode = safe_mode or any(
+                                k in msg for k in ("prohibited", "blocked", "safety")
+                            )
+                if await self._camera_motion_fallback(sc):
+                    reason = (
+                        "AI video quota exhausted"
+                        if breaker["quota_exhausted"]
+                        else f"AI video failed ({str(last_exc)[:120]})"
+                    )
+                    await progress(
+                        sc["id"],
+                        {"stage": "ready", "fallback": True, "error": f"{reason}; camera motion used"},
+                    )
+                    return
                 failed.append(sc["id"])
                 await progress(sc["id"], {"stage": "failed", "error": str(last_exc)[:240]})
 
         await asyncio.gather(*(_guarded(sc) for sc in scenes))
         return failed
+
+    async def _camera_motion_fallback(self, scene: dict[str, Any]) -> bool:
+        """Animate the shot's keyframe with eased camera motion (no AI video call)."""
+        try:
+            await self._assets.animate_scene_image(
+                scene["id"],
+                AnimateImageRequest(camera_movement=scene.get("camera_movement") or "push_in"),
+            )
+            return True
+        except Exception as exc:
+            logger.warning("[Engine] Camera-motion fallback failed for %s: %s", scene.get("title"), exc)
+            return False
 
     # --- music -----------------------------------------------------------------------
 

@@ -18,6 +18,7 @@ from app.providers.executor import ProviderExecutor
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
 from app.schemas.common import ProductionStage, ProjectLanguage, TaskType, utc_now
+from app.schemas.pipeline import stages_for_mode
 from app.schemas.research import (
     AIResearchOutput,
     ResearchDocumentResponse,
@@ -362,8 +363,13 @@ class ResearchScriptService:
     ) -> ScriptDocumentResponse:
         project = await self._project_repo.get_project(project_id)
         research_pair = await self._rs_repo.get_latest_research(project_id)
+        mode_has_research = "research" in stages_for_mode(project.get("production_mode"))
+        if research_pair is None and not mode_has_research:
+            # Modes without a research stage (e.g. motion graphics) write from the brief alone.
+            research_pair = ({"overview": "", "important_facts": []}, [])
         if research_pair is None or (
-            research_pair[0].get("status") != "approved" and not project.get("autonomous_mode")
+            research_pair[0].get("status", "approved") != "approved"
+            and not project.get("autonomous_mode")
         ):
             raise WorkflowPreconditionError(
                 "Research must be reviewed and approved before generating a script.",
@@ -450,7 +456,7 @@ class ResearchScriptService:
         validate_script_language(project["language"], payload.hinglish_script_style, full_text)
 
         script_fields: dict[str, Any] = {
-            "research_id": research_doc["id"],
+            "research_id": research_doc.get("id"),
             "language": project["language"],
             "hinglish_script_style": payload.hinglish_script_style.value,
             "title": parsed.get("title", project["title"]),

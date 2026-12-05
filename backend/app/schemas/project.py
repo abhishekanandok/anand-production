@@ -132,6 +132,7 @@ class ProjectCreate(BaseModel):
     reference_urls: list[str] = Field(default_factory=list, max_length=20)
     additional_instructions: str = Field(default="", max_length=30000)
     style_skill_ids: list[str] = Field(default_factory=list, max_length=3)
+    template_id: str | None = Field(default=None, max_length=80)
     max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
@@ -198,6 +199,7 @@ class ProjectUpdate(BaseModel):
     reference_urls: list[str] | None = None
     additional_instructions: str | None = Field(default=None, max_length=30000)
     style_skill_ids: list[str] | None = Field(default=None, max_length=3)
+    template_id: str | None = Field(default=None, max_length=80)
     max_budget_usd: float | None = Field(default=None, ge=0.0, le=10000.0)
 
     @field_validator("topic", "title", "visual_style", mode="before")
@@ -280,6 +282,7 @@ class ProjectSummary(BaseModel):
     reference_urls: list[str] = Field(default_factory=list)
     additional_instructions: str = ""
     style_skill_ids: list[str] = Field(default_factory=list)
+    template_id: str | None = None
     max_budget_usd: float | None = None
     current_stage: ProductionStage
     status: GenerationStatus

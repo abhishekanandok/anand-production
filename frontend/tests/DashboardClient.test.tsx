@@ -53,6 +53,7 @@ describe("DashboardClient", () => {
       system_tools: [],
     });
 
+    vi.spyOn(studioApi, "listSkills").mockResolvedValue([]);
     render(<DashboardClient />);
 
     expect(await screen.findByText("Black Holes Mystery")).toBeInTheDocument();
@@ -85,6 +86,7 @@ describe("DashboardClient", () => {
       system_tools: [],
     });
 
+    vi.spyOn(studioApi, "listSkills").mockResolvedValue([]);
     render(<DashboardClient />);
 
     await waitFor(() => {

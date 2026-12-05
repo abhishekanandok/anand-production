@@ -1800,7 +1800,7 @@ async def record_project_feedback(
 
 
 from app.api.v1.director_router import director_router  # noqa: E402
-from app.api.v1.reference_router import reference_router  # noqa: E402
+from app.api.v1.library_router import library_router  # noqa: E402
 
-router.include_router(reference_router)
+router.include_router(library_router)
 router.include_router(director_router)

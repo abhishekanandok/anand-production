@@ -53,6 +53,7 @@ from app.services.pipeline_service import PipelineService
 from app.services.production_engine import ProductionEngine
 from app.services.project_service import CostService
 from app.services.quality_evaluation_service import QualityEvaluationService
+from app.services.remotion_scene_writer import RemotionSceneWriter
 from app.services.remotion_service import RemotionService
 from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
@@ -822,10 +823,7 @@ class AutopilotService:
             )
             prev_continuity = ""
 
-            use_engine = (
-                self._settings.autopilot_ai_video_mode == "all_scenes"
-                and mode != ProductionMode.MOTION_GRAPHICS.value
-            )
+            use_engine = self._settings.autopilot_ai_video_mode == "all_scenes"
             if use_engine:
                 style_now = await load_project_style(self._project_repo._db, project)
                 engine = ProductionEngine(
@@ -836,6 +834,14 @@ class AutopilotService:
                     cd_repo=self._cd_repo,
                     image_adapter_factory=self._image_factory,
                     music_adapter_factory=self._music_factory,
+                    motion_graphics_writer=RemotionSceneWriter(
+                        settings=self._settings,
+                        storage=self._storage,
+                        executor=self._executor,
+                        asset_repo=self._asset_repo,
+                        rs_repo=self._rs_repo,
+                        runner=remotion_runner,
+                    ),
                 )
                 scene_docs = await self._sb_repo.list_scenes(project_id)
                 st = _AUTOPILOT_STATE[project_id]
@@ -850,6 +856,11 @@ class AutopilotService:
                             str(x.get("text") or "") for x in d.get("spoken_lines") or []
                         )[:200],
                         "stage": "queued",
+                        "engine": (
+                            "motion_graphics"
+                            if style_now.wants_motion_graphics(str(d.get("visual_type") or ""))
+                            else "ai_video"
+                        ),
                         "image_url": None,
                         "clip_url": None,
                         "error": None,
@@ -931,6 +942,16 @@ class AutopilotService:
                     concurrency=self._settings.scene_production_concurrency,
                 )
                 await music_task
+                if engine.quota_exhausted:
+                    fallback_n = sum(
+                        1 for x in _AUTOPILOT_STATE[project_id].scenes if x.get("fallback")
+                    )
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        f"Gemini Omni video quota is exhausted on this API key: {fallback_n} "
+                        "shot(s) used camera motion on their keyframe instead of AI animation. "
+                        "Check your quota/billing in Google AI Studio, then press Produce again "
+                        "(finished shots are reused)."
+                    )
                 if failed_ids and len(failed_ids) == len(scene_docs):
                     raise RuntimeError("Every shot failed to generate; see the scene errors.")
                 if failed_ids:

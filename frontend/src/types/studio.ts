@@ -262,6 +262,7 @@ export interface AutopilotSceneProgress {
   image_url: string | null;
   clip_url: string | null;
   error: string | null;
+  fallback?: boolean;
 }
 
 export interface AutopilotCastMember {
@@ -490,7 +491,7 @@ export interface ScriptVersion {
 export interface ScriptDocument {
   id: string;
   project_id: string;
-  research_id: string;
+  research_id: string | null;
   language: string;
   hinglish_script_style: HinglishScriptStyle;
   title: string;

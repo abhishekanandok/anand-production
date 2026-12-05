@@ -100,16 +100,12 @@ class Settings(BaseSettings):
     request_timeout_seconds: int = Field(default=120, ge=5, le=1800)
     max_concurrent_generations: int = Field(default=2, ge=1, le=16)
 
-    # Style Studio (reference learning)
-    reference_analysis_concurrency: int = Field(default=6, ge=1, le=32)
-    reference_full_video_timeout_seconds: int = Field(default=900, ge=60, le=3600)
-
     # Visual quality engine
     # off: images + camera motion. ai_video_scenes / hero_scenes / all_image_scenes: legacy
     # per-scene modes.
     # all_scenes: every shot becomes an AI-video clip (character sheet -> keyframe -> Omni clip).
     autopilot_ai_video_mode: str = "all_scenes"
-    scene_production_concurrency: int = Field(default=4, ge=1, le=12)
+    scene_production_concurrency: int = Field(default=3, ge=1, le=12)
     cinematic_finishing_enabled: bool = True
     film_grain_strength: int = Field(default=7, ge=0, le=30)
 
