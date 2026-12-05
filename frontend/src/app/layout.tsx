@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { StudioShell } from "@/components/StudioShell";
@@ -20,9 +20,22 @@ const bricolage = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
-  title: "AI Creator Studio",
+  title: {
+    default: "Anand Film Production · AI video studio",
+    template: "%s · Anand Film Production",
+  },
   description:
-    "Personal AI Video Creator Studio for documentaries, animated storytelling, and shorts.",
+    "Anand Film Production: an autonomous AI film studio that researches, writes, casts, voices, animates, scores and edits videos for YouTube and Instagram.",
+  applicationName: "Anand Film Production",
+  openGraph: {
+    title: "Anand Film Production",
+    description: "From an idea to a finished, edited video: written, voiced, animated and scored by AI.",
+    type: "website",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0e0f13",
 };
 
 export default function RootLayout({
@@ -34,7 +47,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} h-full antialiased`}
+      className={`dark ${geistSans.variable} ${geistMono.variable} ${bricolage.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-background text-foreground">
         <StudioShell>{children}</StudioShell>

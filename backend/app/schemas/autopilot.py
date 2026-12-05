@@ -52,4 +52,7 @@ class AutopilotStatusResponse(BaseModel):
     scenes: list[dict[str, Any]] = Field(default_factory=list)
     characters: list[dict[str, Any]] = Field(default_factory=list)
     music_url: str | None = None
+    # Live production telemetry for the editor.
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    started_at: str | None = None
     updated_at: str | None = None

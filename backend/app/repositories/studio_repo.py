@@ -157,6 +157,18 @@ class ProjectRepository:
                 details={"reason": type(exc).__name__},
             ) from exc
 
+    async def set_cover_url(self, project_id: str, url: str | None) -> None:
+        """Set the project's poster image (thumbnail or first keyframe)."""
+        try:
+            await self._db.collection("projects").update_one(
+                {"id": project_id}, {"$set": {"cover_url": url, "updated_at": utc_now()}}
+            )
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to update project cover in Cloud MongoDB.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
     async def update_stage_status(
         self, project_id: str, *, current_stage: str, status: str
     ) -> None:

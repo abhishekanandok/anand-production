@@ -31,6 +31,15 @@ from app.services.project_service import CostService
 logger = logging.getLogger(__name__)
 
 
+def _thumbnail_aspect(output_format: str) -> str:
+    """YouTube thumbnails are 16:9; Shorts/Reels covers are vertical; square stays square."""
+    if "9:16" in output_format:
+        return "9:16"
+    if "1:1" in output_format:
+        return "1:1"
+    return "16:9"
+
+
 class MetadataService:
     """Generates YouTube metadata, 16:9 thumbnails, and maintains project audit logs."""
 
@@ -83,10 +92,15 @@ class MetadataService:
         script_excerpt = script["full_text"][:2000] if script else project["topic"]
 
         system_prompt = (
-            "Generate YouTube publishing metadata and a thumbnail prompt. "
-            "Thumbnail requirements: strong visual hierarchy, large readable overlay text "
-            "(2-4 words), clear focal subject, high contrast, consistent channel identity, "
-            "avoid overcrowding, and avoid misleading clickbait claims."
+            "Generate YouTube/Instagram publishing metadata and a thumbnail prompt. "
+            "Title: under 70 characters, curiosity + the main keyword up front, honest (no "
+            "misleading clickbait), in the video's language style. "
+            "Description: the first two lines are a hook that works in search previews, then "
+            "2-4 short paragraphs using the topic's keywords naturally, then a call to action; "
+            "plain text, no markdown. Tags: 12-20 search phrases. Hashtags: 3-6, each starting "
+            "with #. Thumbnail prompt: describe one striking frame featuring the video's own "
+            "characters and art style mid-reaction, strong visual hierarchy, clear focal subject, "
+            "high contrast; overlay text is 2-4 words and goes in thumbnail_overlay_text."
         )
         user_prompt = (
             f"Topic: {project['topic']}\n"
@@ -94,6 +108,8 @@ class MetadataService:
             f"Language: {project['language']}\n"
             f"Category: {project['category']}\n"
             f"Channel Identity: {payload.channel_identity}\n"
+            f"Visual style: {project.get('visual_style', '')}\n"
+            f"Creator brief: {str(project.get('additional_instructions') or '')[:800]}\n"
             f"Research Sources: {source_titles}\n"
             f"Script Excerpt:\n{script_excerpt}"
         )
@@ -173,9 +189,25 @@ class MetadataService:
                 status_code=422,
             )
 
+        project = await self._project_repo.get_project(project_id)
+        aspect = _thumbnail_aspect(str(project.get("output_format") or ""))
+        overlay = str(meta.get("thumbnail_overlay_text") or "").strip()
+        full_prompt = (
+            f"{prompt}\n\nPlatform thumbnail/cover, {aspect} frame. "
+            + (
+                f'Render the overlay text "{overlay}" exactly once, very large, bold and '
+                "perfectly legible, with a strong outline or contrasting panel. "
+                if overlay
+                else "No text unless the prompt asks for it. "
+            )
+            + "Expressive faces, one clear focal subject, bright high-contrast colour, "
+            "uncluttered background, no watermarks, no logos, no borders."
+        )
+        refs = await self._cast_reference_images(project_id)
+
         provider = self._settings.image_provider or "mock"
         model = self._settings.image_model or "mock-image-v1"
-        logger.info("[Metadata] Generating 16:9 thumbnail via %s/%s...", provider, model)
+        logger.info("[Metadata] Generating %s thumbnail via %s/%s...", aspect, provider, model)
         adapter = (
             self._image_factory(provider)
             if self._image_factory is not None
@@ -184,10 +216,11 @@ class MetadataService:
         res, _used = await run_with_fallback(
             gemini_chain(provider, model, self._settings.image_fallback_models),
             lambda m: adapter.generate_image(
-                prompt=prompt,
-                aspect_ratio="16:9",
+                prompt=full_prompt,
+                aspect_ratio=aspect,
                 model=m,
                 timeout_seconds=self._settings.request_timeout_seconds,
+                reference_images=refs or None,
             ),
             label="thumbnail",
         )
@@ -229,6 +262,7 @@ class MetadataService:
                 "thumbnail_url": file_url,
             },
         )
+        await self._project_repo.set_cover_url(project_id, file_url)
         await self._rs_repo.record_cost_and_stage(
             project_id=project_id,
             provider=res.provider,
@@ -244,6 +278,22 @@ class MetadataService:
             details={"provider": res.provider, "model": res.model, "asset_id": asset_doc["id"]},
         )
         return PublishingMetadataResponse(**updated)
+
+    async def _cast_reference_images(self, project_id: str, limit: int = 3) -> list[bytes]:
+        """Character reference sheets, so the thumbnail shows the video's actual cast."""
+        out: list[bytes] = []
+        try:
+            for asset in await self._asset_repo.list_project_assets(project_id):
+                if asset.get("asset_type") != AssetType.CHARACTER_REFERENCE.value:
+                    continue
+                path = self._storage.root.parent / asset["output_path"]
+                if path.exists():
+                    out.append(path.read_bytes())
+                if len(out) >= limit:
+                    break
+        except Exception:  # references only improve consistency; never block a thumbnail
+            logger.debug("thumbnail references unavailable", exc_info=True)
+        return out
 
     async def list_audit_logs(self, project_id: str) -> AuditLogListResponse:
         await self._project_repo.get_project(project_id)

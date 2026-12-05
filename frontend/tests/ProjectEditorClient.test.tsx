@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectEditorClient } from "@/components/ProjectEditorClient";
 import { studioApi } from "@/lib/api";
 import type { AutopilotStatusResponse, ProjectDetail } from "@/types/studio";
@@ -21,93 +21,162 @@ function mockMedia() {
     items: [
       {
         id: "d1",
+        order_index: 0,
         speaker_key: "kittu",
         speaker_name: "Kittu",
         text: "Meow! Dekho mera kamaal!",
         duration_seconds: 2.4,
         pause_after_ms: 300,
+        audio_url: "/api/v1/assets/files/p-1/d1.wav",
+        audio_status: "completed",
       },
     ] as never,
   });
   vi.spyOn(studioApi, "listProjectCharacters").mockResolvedValue({ total: 0, items: [] });
   vi.spyOn(studioApi, "listProjectAssets").mockResolvedValue({ total: 0, items: [] });
   vi.spyOn(studioApi, "listProjectRenders").mockResolvedValue({ jobs: [], exports: [] });
+  vi.spyOn(studioApi, "getProjectCosts").mockResolvedValue({
+    project_id: "p-1",
+    estimated_total_usd: 1.25,
+    actual_total_usd: 0,
+    by_provider: { gemini: 1.25 },
+    by_model: { "gemini-omni-1.2-flash": 1.0 },
+  });
 }
 
-describe("ProjectEditorClient", () => {
-  it("shows live shots, cast, activity and stage progress without manual panels", async () => {
+const runningStatus: AutopilotStatusResponse = {
+  project_id: "p-1",
+  status: "running",
+  current_step: "visual_assets",
+  stage_label: "Animate shots",
+  detail: "Animating 2 shots in parallel",
+  progress_pct: 62,
+  completed_steps: ["research", "script", "voice_and_alignment", "storyboard"],
+  trend_plan: null,
+  export_id: null,
+  export_url: null,
+  error_message: null,
+  warnings: [],
+  recent_logs: ["00:39:10 · Shot 'Jump': ready"],
+  started_at: "2026-12-05T10:00:00Z",
+  events: [
+    {
+      kind: "retry",
+      label: "video clip 'Landing'",
+      model: "gemini-omni-1.2-flash",
+      detail: "rate limit (attempt 1/4): 429 RESOURCE_EXHAUSTED",
+      delay_seconds: 15,
+      at: "2026-12-05T10:03:00Z",
+    },
+    {
+      kind: "fallback",
+      label: "video clip 'Landing'",
+      model: "gemini-omni-1.1-flash",
+      detail: "switched from gemini-omni-1.2-flash to gemini-omni-1.1-flash",
+      delay_seconds: null,
+      at: "2026-12-05T10:04:00Z",
+    },
+  ],
+  scenes: [
+    {
+      scene_id: "s1",
+      index: 1,
+      title: "Jump",
+      duration: 2.7,
+      start: 0,
+      spoken: "Meow! Dekho mera kamaal!",
+      stage: "ready",
+      image_url: "/api/v1/assets/files/p-1/a.jpg",
+      clip_url: "/api/v1/assets/files/p-1/a.mp4",
+      error: null,
+      engine: "ai_video",
+      model: "gemini-omni-1.2-flash",
+      clip_seconds: 4,
+      started_at: "2026-12-05T10:01:00Z",
+      finished_at: "2026-12-05T10:02:30Z",
+    },
+    {
+      scene_id: "s2",
+      index: 2,
+      title: "Landing",
+      duration: 3,
+      start: 2.7,
+      spoken: "",
+      stage: "animating",
+      image_url: "/api/v1/assets/files/p-1/b.jpg",
+      clip_url: null,
+      error: null,
+      engine: "ai_video",
+      started_at: "2026-12-05T10:01:00Z",
+    },
+    {
+      scene_id: "s3",
+      index: 3,
+      title: "Stat card",
+      duration: 2,
+      start: 5.7,
+      spoken: "",
+      stage: "ready",
+      image_url: null,
+      clip_url: "/api/v1/assets/files/p-1/c.mp4",
+      error: null,
+      engine: "motion_graphics",
+      model: "remotion",
+    },
+  ],
+  characters: [
+    { id: "c1", name: "Kittu", role: "Curious kitten", voice_id: "Leda", on_camera: true, image_url: null },
+  ],
+  music_url: "/api/v1/assets/files/p-1/music.mp3",
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("ProjectEditorClient (NLE editor)", () => {
+  it("shows a layered timeline, live stages, cost and retry/fallback telemetry", async () => {
     mockMedia();
-    const status: AutopilotStatusResponse = {
-      project_id: "p-1",
-      status: "completed",
-      current_step: "completed",
-      stage_label: "Completed",
-      progress_pct: 100,
-      completed_steps: ["research", "script", "voice_and_alignment", "storyboard", "visual_assets"],
-      trend_plan: null,
-      export_id: null,
-      export_url: null,
-      error_message: null,
-      warnings: ["1 shot(s) failed and will render as plain frames."],
-      recent_logs: ["00:39:10 · Shot 'Jump': ready"],
-      scenes: [
-        {
-          scene_id: "s1",
-          index: 1,
-          title: "Jump",
-          duration: 2.7,
-          start: 0,
-          spoken: "Meow! Dekho mera kamaal!",
-          stage: "ready",
-          image_url: "/api/v1/assets/files/p-1/a.jpg",
-          clip_url: "/api/v1/assets/files/p-1/a.mp4",
-          error: null,
-        },
-        {
-          scene_id: "s2",
-          index: 2,
-          title: "Landing",
-          duration: 3,
-          start: 2.7,
-          spoken: "",
-          stage: "failed",
-          image_url: null,
-          clip_url: null,
-          error: "blocked",
-        },
-      ],
-      characters: [
-        {
-          id: "c1",
-          name: "Kittu",
-          role: "Curious kitten",
-          voice_id: "Leda",
-          on_camera: true,
-          image_url: null,
-        },
-      ],
-      music_url: "/api/v1/assets/files/p-1/music.mp3",
-    };
-    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue(status);
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue(runningStatus);
 
     render(<ProjectEditorClient projectId="p-1" />);
 
-    expect(await screen.findByText("Why cats land on their feet")).toBeInTheDocument();
-    expect((await screen.findAllByText("Kittu")).length).toBe(2); // cast card + voice track
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Why cats land on their feet" })
+    ).toBeInTheDocument();
+    // Live status + overall progress
+    expect(screen.getAllByText(/Animate shots/).length).toBeGreaterThan(0);
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    // Layered tracks
+    const timeline = screen.getByRole("region", { name: "Timeline" });
+    for (const t of ["Graphics", "Video", "Voice", "Music"]) {
+      expect(within(timeline).getByText(t)).toBeInTheDocument();
+    }
+    expect(within(timeline).getByRole("button", { name: "Shot 3: Stat card" })).toBeInTheDocument();
+    expect(within(timeline).getByText(/Lyria score/)).toBeInTheDocument();
+    expect(within(timeline).getByRole("button", { name: "Play line: Kittu" })).toBeInTheDocument();
+    // Project inspector: cast, cost
     expect(screen.getByText(/Curious kitten · Leda/)).toBeInTheDocument();
-    expect(screen.getByText(/Shot 'Jump': ready/)).toBeInTheDocument();
-    expect(screen.getByText(/1 shot\(s\) failed/)).toBeInTheDocument();
-    expect(screen.getByText(/Lyria score/)).toBeInTheDocument();
-    // No manual phase tabs (research/script/storyboard editors) on this page.
+    expect((await screen.findAllByText("$1.25")).length).toBe(2); // header + inspector
+    // Activity: retries & fallbacks are visible
+    fireEvent.click(screen.getByRole("tab", { name: /Retries & fallbacks/ }));
+    expect(screen.getAllByText(/Switched model/).length).toBeGreaterThan(0);
+    // No manual phase tabs on this page.
     expect(screen.queryByRole("button", { name: /^Research$/ })).not.toBeInTheDocument();
+  });
 
-    // Selecting a shot previews its clip and shows the spoken line.
-    fireEvent.click(screen.getByTitle("1. Jump (2.7s)"));
-    expect(await screen.findByText(/Shot 1 · Jump/)).toBeInTheDocument();
-    expect(screen.getByText(/Dekho mera kamaal/, { selector: "p" })).toBeInTheDocument();
+  it("inspects a shot: engine, model, timings and its own retries", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue(runningStatus);
+    render(<ProjectEditorClient projectId="p-1" />);
 
-    // Completed videos invite feedback for Studio Memory.
-    expect(screen.getByRole("region", { name: /Teach the studio/i })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Shot 1: Jump" }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(within(inspector).getByText("Jump")).toBeInTheDocument();
+    expect(within(inspector).getByText("gemini-omni-1.2-flash")).toBeInTheDocument();
+    expect(within(inspector).getByText("1m 30s")).toBeInTheDocument();
+    expect(within(inspector).getByText(/None for this shot/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Shot 2: Landing" }));
+    expect(within(inspector).getByText(/Retries & fallbacks \(2\)/)).toBeInTheDocument();
   });
 
   it("starts production with one click", async () => {
@@ -142,5 +211,16 @@ describe("ProjectEditorClient", () => {
         override_budget: true,
       })
     );
+  });
+
+  it("invites feedback once the video is complete", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue({
+      ...runningStatus,
+      status: "completed",
+      current_step: "completed",
+    });
+    render(<ProjectEditorClient projectId="p-1" />);
+    expect(await screen.findByRole("region", { name: /Teach the studio/i })).toBeInTheDocument();
   });
 });

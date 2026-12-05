@@ -284,6 +284,8 @@ class ProjectSummary(BaseModel):
     style_skill_ids: list[str] = Field(default_factory=list)
     template_id: str | None = None
     max_budget_usd: float | None = None
+    # Poster for cards/editor: the generated thumbnail, else the first keyframe.
+    cover_url: str | None = None
     current_stage: ProductionStage
     status: GenerationStatus
     estimated_cost_usd: float = 0.0

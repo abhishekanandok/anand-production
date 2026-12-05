@@ -17,6 +17,7 @@ raised so the caller can switch to a family-safe prompt.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import random
 import time
@@ -86,10 +87,33 @@ class ModelRateLimiter:
                     return
                 wait = 60.0 - (now - window[0]) + 0.05
                 logger.info("[Pacing] %s at %d/min; waiting %.1fs", model, rpm, wait)
+                _publish("pacing", model, model, f"{model} is at its {rpm}/min limit", wait)
                 await asyncio.sleep(wait)
 
 
 LIMITER = ModelRateLimiter()
+
+# The running production registers a listener so retries/fallbacks/pacing show up live in the
+# editor. ContextVars flow into tasks created inside the production (asyncio.gather etc.).
+EVENT_LISTENER: contextvars.ContextVar = contextvars.ContextVar("resilience_listener", default=None)
+
+
+def _publish(kind: str, label: str, model: str, detail: str, delay: float | None = None) -> None:
+    listener = EVENT_LISTENER.get()
+    if listener is None:
+        return
+    try:
+        listener(
+            {
+                "kind": kind,
+                "label": label,
+                "model": model,
+                "detail": detail[:240],
+                "delay_seconds": round(delay, 1) if delay is not None else None,
+            }
+        )
+    except Exception:  # never let telemetry break generation
+        logger.debug("resilience listener failed", exc_info=True)
 
 
 def classify_error(exc: Exception) -> str:
@@ -140,10 +164,11 @@ async def run_with_fallback[T](
             await LIMITER.acquire(model)
             try:
                 result = await call(model)
-                if idx > 0:
+                if idx > 0 or trail:
                     logger.warning(
                         "[Fallback] %s succeeded on %s after: %s", label, model, " | ".join(trail)
                     )
+                    _publish("recovered", label, model, f"succeeded after {len(trail)} failed attempt(s)")
                 return result, model
             except Exception as exc:
                 last_exc = exc
@@ -157,9 +182,11 @@ async def run_with_fallback[T](
                     # Same input is refused the same way on retry, but another model's content
                     # filter may accept it: move on without retrying this model.
                     logger.warning("[Fallback] %s: %s refused the content", label, model)
+                    _publish("refused", label, model, str(exc))
                     break
                 if kind in ("not_found", "config"):
                     logger.warning("[Fallback] %s: %s unavailable (%s)", label, model, str(exc)[:160])
+                    _publish("unavailable", label, model, str(exc))
                     break
                 if attempt >= retries:
                     break
@@ -178,9 +205,17 @@ async def run_with_fallback[T](
                     retries + 1,
                     delay,
                 )
+                _publish(
+                    "retry",
+                    label,
+                    model,
+                    f"{kind.replace('_', ' ')} (attempt {attempt + 1}/{retries + 1}): {str(exc)[:160]}",
+                    delay,
+                )
                 await asyncio.sleep(delay)
         if idx + 1 < len(models):
             logger.warning("[Fallback] %s: switching %s -> %s", label, model, models[idx + 1])
+            _publish("fallback", label, models[idx + 1], f"switched from {model} to {models[idx + 1]}")
     assert last_exc is not None
     if isinstance(last_exc, ProviderExecutionError):
         last_exc.details = {**(last_exc.details or {}), "attempts": trail}

@@ -10,6 +10,7 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
+import { PageHeader } from "@/components/StudioUI";
 import { ApiClientError, formatUsd, studioApi } from "@/lib/api";
 import type {
   GlobalCostSummary,
@@ -75,27 +76,25 @@ export function SettingsClient() {
   }, [fetchSettings]);
 
   return (
-    <div className="space-y-8">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Providers &amp; System Readiness</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Environment-configured AI routing and local media runtime status. API keys are
-            never exposed to the frontend.
-          </p>
-        </div>
+    <div className="space-y-8 animate-fade-in-up">
+      <PageHeader
+        eyebrow="System"
+        title="Settings"
+        description="AI model routing and local media tools. API keys stay on the server and are never sent to the browser."
+        actions={
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 text-sm text-slate-200 transition"
+          className="inline-flex items-center gap-2 rounded-lg border border-border bg-card/70 hover:bg-foreground/[0.08] px-3.5 py-2 text-sm text-foreground/85 transition"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           Refresh
         </button>
-      </header>
+        }
+      />
 
       {error ? (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 flex items-center gap-2.5 text-sm text-rose-200">
+        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 flex items-center gap-2.5 text-sm text-rose-500 dark:text-rose-200">
           <AlertTriangle className="h-5 w-5 text-rose-400 shrink-0" />
           {error}
         </div>
@@ -105,18 +104,18 @@ export function SettingsClient() {
         <>
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
                 <Cpu className="h-5 w-5 text-indigo-400" />
                 Task Provider Routing
               </h2>
-              <span className="text-xs text-slate-400">
-                Default provider: <strong className="text-slate-200">{status.default_provider}</strong>
+              <span className="text-xs text-muted-foreground">
+                Default provider: <strong className="text-foreground/85">{status.default_provider}</strong>
               </span>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0d121d]">
+            <div className="overflow-hidden rounded-xl border border-border bg-card/70">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-800 bg-slate-900/60 text-xs uppercase text-slate-400">
+                <thead className="border-b border-border bg-card/70/60 text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3">Task</th>
                     <th className="px-4 py-3">Provider</th>
@@ -125,14 +124,14 @@ export function SettingsClient() {
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80">
+                <tbody className="divide-y divide-border">
                   {status.tasks.map((task) => (
-                    <tr key={task.task_type} className="hover:bg-slate-800/25">
-                      <td className="px-4 py-3 font-medium capitalize text-white">
+                    <tr key={task.task_type} className="hover:bg-foreground/[0.08]/25">
+                      <td className="px-4 py-3 font-medium capitalize text-foreground">
                         {task.task_type}
                       </td>
-                      <td className="px-4 py-3 text-slate-200">{task.provider}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-300">
+                      <td className="px-4 py-3 text-foreground/85">{task.provider}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-foreground/85">
                         {task.model || "—"}
                       </td>
                       <td className="px-4 py-3">
@@ -148,7 +147,7 @@ export function SettingsClient() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-300">
+                      <td className="px-4 py-3 text-xs text-foreground/85">
                         <span
                           className={`inline-block rounded-full px-2 py-0.5 border ${
                             task.is_valid
@@ -158,7 +157,7 @@ export function SettingsClient() {
                         >
                           {task.status.replaceAll("_", " ")}
                         </span>
-                        <div className="mt-1 text-[11px] text-slate-400">{task.message}</div>
+                        <div className="mt-1 text-[11px] text-muted-foreground">{task.message}</div>
                       </td>
                     </tr>
                   ))}
@@ -168,7 +167,7 @@ export function SettingsClient() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
               <Wrench className="h-5 w-5 text-cyan-400" />
               Local Media Runtimes
             </h2>
@@ -176,12 +175,12 @@ export function SettingsClient() {
               {status.system_tools.map((tool) => (
                 <div
                   key={tool.name}
-                  className="rounded-xl border border-slate-800 bg-[#0d121d] p-5 flex items-start justify-between gap-4"
+                  className="rounded-xl border border-border bg-card/70 p-5 flex items-start justify-between gap-4"
                 >
                   <div>
-                    <div className="text-sm font-semibold text-white uppercase">{tool.name}</div>
-                    <div className="text-xs text-slate-400 mt-1">{tool.note}</div>
-                    <div className="text-[11px] text-slate-500 mt-2">
+                    <div className="text-sm font-semibold text-foreground uppercase">{tool.name}</div>
+                    <div className="text-xs text-muted-foreground mt-1">{tool.note}</div>
+                    <div className="text-[11px] text-muted-foreground mt-2">
                       Required from: {tool.required_from_phase}
                     </div>
                   </div>
@@ -189,7 +188,7 @@ export function SettingsClient() {
                     className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                       tool.installed
                         ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                        : "border-slate-700 bg-slate-800 text-slate-300"
+                        : "border-border bg-foreground/[0.06] text-foreground/85"
                     }`}
                   >
                     {tool.installed ? "Installed" : "Pending Install"}
@@ -203,31 +202,31 @@ export function SettingsClient() {
 
       {capabilities.length > 0 ? (
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-white">Supported Provider Catalog</h2>
+          <h2 className="text-lg font-semibold text-foreground">Supported Provider Catalog</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {capabilities.map((cap) => (
               <div
                 key={cap.provider}
-                className="rounded-xl border border-slate-800 bg-[#0d121d] p-5 space-y-2.5"
+                className="rounded-xl border border-border bg-card/70 p-5 space-y-2.5"
               >
                 <div className="flex items-center justify-between">
-                  <div className="text-sm font-semibold text-white">{cap.display_name}</div>
+                  <div className="text-sm font-semibold text-foreground">{cap.display_name}</div>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] border ${
                       cap.api_key_configured
                         ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                        : "border-slate-700 bg-slate-800 text-slate-400"
+                        : "border-border bg-foreground/[0.06] text-muted-foreground"
                     }`}
                   >
                     {cap.api_key_configured ? "Key Set" : "Key Missing"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">{cap.notes}</p>
+                <p className="text-xs text-muted-foreground">{cap.notes}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {cap.capabilities.map((c) => (
                     <span
                       key={c}
-                      className="rounded bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300"
+                      className="rounded bg-foreground/[0.06]/80 px-2 py-0.5 text-[11px] text-foreground/85"
                     >
                       {c.replaceAll("_", " ")}
                     </span>
@@ -241,26 +240,26 @@ export function SettingsClient() {
 
       {costs ? (
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+          <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
             <DollarSign className="h-5 w-5 text-emerald-400" />
             Monthly Cost &amp; Budget Analytics
           </h2>
-          <div className="rounded-xl border border-slate-800 bg-[#0d121d] p-5 space-y-4">
+          <div className="rounded-xl border border-border bg-card/70 p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
-                <div className="text-slate-400">Actual Monthly Spend</div>
-                <div className="text-lg font-semibold text-white mt-0.5">
+              <div className="rounded-lg border border-border bg-background/60 p-3">
+                <div className="text-muted-foreground">Actual Monthly Spend</div>
+                <div className="text-lg font-semibold text-foreground mt-0.5">
                   {formatUsd(costs.current_month_actual_usd)}
                 </div>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
-                <div className="text-slate-400">Monthly Budget Limit</div>
-                <div className="text-lg font-semibold text-white mt-0.5">
+              <div className="rounded-lg border border-border bg-background/60 p-3">
+                <div className="text-muted-foreground">Monthly Budget Limit</div>
+                <div className="text-lg font-semibold text-foreground mt-0.5">
                   {formatUsd(costs.monthly_budget_usd)}
                 </div>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3">
-                <div className="text-slate-400">Remaining Budget</div>
+              <div className="rounded-lg border border-border bg-background/60 p-3">
+                <div className="text-muted-foreground">Remaining Budget</div>
                 <div
                   className={`text-lg font-semibold mt-0.5 ${
                     costs.budget_exceeded ? "text-rose-400" : "text-emerald-400"
@@ -272,33 +271,33 @@ export function SettingsClient() {
             </div>
 
             {costs.budget_exceeded ? (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-500 dark:text-rose-200 flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 Monthly AI budget limit exceeded. Expensive generation requires explicit override.
               </div>
             ) : null}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3 space-y-2">
-                <div className="font-semibold text-slate-200">Spend by Provider</div>
+              <div className="rounded-lg border border-border bg-background/60 p-3 space-y-2">
+                <div className="font-semibold text-foreground/85">Spend by Provider</div>
                 {Object.keys(costs.by_provider).length === 0 ? (
-                  <div className="text-slate-500">No provider usage recorded yet.</div>
+                  <div className="text-muted-foreground">No provider usage recorded yet.</div>
                 ) : (
                   Object.entries(costs.by_provider).map(([prov, usd]) => (
-                    <div key={prov} className="flex justify-between text-slate-300">
+                    <div key={prov} className="flex justify-between text-foreground/85">
                       <span className="capitalize">{prov}</span>
                       <span>{formatUsd(usd)}</span>
                     </div>
                   ))
                 )}
               </div>
-              <div className="rounded-lg border border-slate-800 bg-[#07090f] p-3 space-y-2">
-                <div className="font-semibold text-slate-200">Spend by Model</div>
+              <div className="rounded-lg border border-border bg-background/60 p-3 space-y-2">
+                <div className="font-semibold text-foreground/85">Spend by Model</div>
                 {Object.keys(costs.by_model).length === 0 ? (
-                  <div className="text-slate-500">No model usage recorded yet.</div>
+                  <div className="text-muted-foreground">No model usage recorded yet.</div>
                 ) : (
                   Object.entries(costs.by_model).map(([model, usd]) => (
-                    <div key={model} className="flex justify-between text-slate-300">
+                    <div key={model} className="flex justify-between text-foreground/85">
                       <span className="font-mono text-[11px]">{model}</span>
                       <span>{formatUsd(usd)}</span>
                     </div>

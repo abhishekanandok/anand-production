@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { NewProjectForm } from "@/components/NewProjectForm";
+
+export const metadata: Metadata = { title: "New video" };
 
 async function NewProjectLoader({
   searchParams,
@@ -17,7 +20,7 @@ export default function NewProjectPage({
   searchParams: Promise<{ template?: string | string[] }>;
 }) {
   return (
-    <Suspense fallback={<div className="h-64 max-w-3xl rounded-2xl bg-[#0d121d] border border-slate-800 animate-pulse" />}>
+    <Suspense fallback={<div className="h-96 rounded-2xl border border-border bg-card/50 animate-pulse" />}>
       <NewProjectLoader searchParams={searchParams} />
     </Suspense>
   );

@@ -18,6 +18,7 @@ from app.providers.executor import ProviderExecutor
 from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
 from app.providers.registry import ProviderRegistry
 from app.providers.remotion.runner import SubprocessRemotionRunner
+from app.providers.resilience import EVENT_LISTENER
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.director_repo import DirectorRepository
@@ -37,7 +38,11 @@ from app.schemas.blender_3d import Render3DSceneRequest
 from app.schemas.character_dialogue import DialoguesFromScriptRequest, VoiceAlignRequest
 from app.schemas.common import ProductionMode, TaskType
 from app.schemas.director import QualityEvaluateRequest
-from app.schemas.metadata import MetadataGenerateRequest, MetadataUpdateRequest
+from app.schemas.metadata import (
+    MetadataGenerateRequest,
+    MetadataUpdateRequest,
+    ThumbnailGenerateRequest,
+)
 from app.schemas.pipeline import PipelineStageTransitionRequest, stages_for_mode
 from app.schemas.project import ProjectUpdate
 from app.schemas.remotion import RemotionRenderRequest
@@ -98,6 +103,7 @@ def _notify_subscribers(project_id: str, state: AutopilotStatusResponse) -> None
             except asyncio.QueueFull:
                 pass
 
+
 _REMOTION_VISUAL_TYPES = {
     "remotion_motion_graphics",
     "infographic",
@@ -106,7 +112,6 @@ _REMOTION_VISUAL_TYPES = {
     "data_visualization",
     "ui_demo",
 }
-
 
 
 _AI_VIDEO_SCENE_TYPES = frozenset({"ai_video", "character_animation"})
@@ -122,6 +127,7 @@ def _wants_ai_video(mode: str, visual_type: str, scene_number: int) -> bool:
     if visual_type in _AI_VIDEO_SCENE_TYPES:
         return True
     return mode == "hero_scenes" and scene_number == 1
+
 
 class AutopilotService:
     """Runs all production stages autonomously with zero manual approval interruptions."""
@@ -308,15 +314,9 @@ class AutopilotService:
             if resuming_failed and prev_status.current_step in AUTOPILOT_STEP_LABELS
             else "analyzing_youtube_trends"
         )
-        _, start_label = AUTOPILOT_STEP_LABELS.get(
-            start_step, (1, "Analyzing YouTube Trends")
-        )
-        preserved_steps = (
-            list(prev_status.completed_steps) if resuming_failed else []
-        )
-        preserved_logs = (
-            list(prev_status.recent_logs[-20:]) if resuming_failed else []
-        )
+        _, start_label = AUTOPILOT_STEP_LABELS.get(start_step, (1, "Analyzing YouTube Trends"))
+        preserved_steps = list(prev_status.completed_steps) if resuming_failed else []
+        preserved_logs = list(prev_status.recent_logs[-20:]) if resuming_failed else []
 
         state = AutopilotStatusResponse(
             project_id=project_id,
@@ -397,6 +397,32 @@ class AutopilotService:
         )
 
     async def _execute(self, project_id: str, payload: AutopilotRequest) -> None:
+        def _on_resilience_event(ev: dict[str, Any]) -> None:
+            st = _AUTOPILOT_STATE.get(project_id)
+            if st is None:
+                return
+            ev = {**ev, "at": _now_iso()}
+            st.events = [*st.events[-199:], ev]
+            verb = {
+                "retry": "Retrying",
+                "fallback": "Switched model for",
+                "pacing": "Pacing",
+                "refused": "Content refused for",
+                "unavailable": "Model unavailable for",
+                "recovered": "Recovered",
+            }.get(ev["kind"], ev["kind"])
+            wait = f" (wait {ev['delay_seconds']}s)" if ev.get("delay_seconds") else ""
+            self._emit(project_id, log_line=f"{verb} {ev['label']} on {ev['model']}{wait}")
+
+        token = EVENT_LISTENER.set(_on_resilience_event)
+        if _AUTOPILOT_STATE.get(project_id) is not None:
+            _AUTOPILOT_STATE[project_id].started_at = _now_iso()
+        try:
+            await self._execute_pipeline(project_id, payload)
+        finally:
+            EVENT_LISTENER.reset(token)
+
+    async def _execute_pipeline(self, project_id: str, payload: AutopilotRequest) -> None:
         pipeline = PipelineService(
             project_repo=self._project_repo,
             rs_repo=self._rs_repo,
@@ -737,7 +763,9 @@ class AutopilotService:
 
                     dlgs_after = await self._cd_repo.list_dialogues(project_id)
                     unaligned = [
-                        d for d in dlgs_after if d.get("audio_file_path") and not d.get("word_timings")
+                        d
+                        for d in dlgs_after
+                        if d.get("audio_file_path") and not d.get("word_timings")
                     ]
                     await _sync_pipeline("alignment", "running")
                     if unaligned:
@@ -821,9 +849,7 @@ class AutopilotService:
 
             # 5. Intelligent Visual Asset Synthesis per Scene (Remotion / 3D / AI Image + Ken Burns)
             vis_stage = (
-                "remotion_codegen"
-                if mode == ProductionMode.MOTION_GRAPHICS.value
-                else "visuals"
+                "remotion_codegen" if mode == ProductionMode.MOTION_GRAPHICS.value else "visuals"
             )
             await _sync_pipeline(vis_stage, "running")
             self._emit(
@@ -925,11 +951,27 @@ class AutopilotService:
                     ),
                 )
                 done_count = {"n": 0}
+                cover = {"set": bool(project.get("cover_url"))}
 
                 async def _scene_progress(scene_id: str, update: dict[str, Any]) -> None:
                     st2 = _AUTOPILOT_STATE[project_id]
+                    if not cover["set"] and update.get("image_url"):
+                        # First keyframe = provisional cover until the thumbnail exists.
+                        cover["set"] = True
+                        try:
+                            await self._project_repo.set_cover_url(
+                                project_id, str(update["image_url"])
+                            )
+                        except Exception:
+                            logger.debug("cover update failed", exc_info=True)
                     for item in st2.scenes:
                         if item["scene_id"] == scene_id:
+                            if update.get("stage") in {"keyframe", "animating"} and not item.get(
+                                "started_at"
+                            ):
+                                item["started_at"] = _now_iso()
+                            if update.get("stage") in {"ready", "failed"}:
+                                item["finished_at"] = _now_iso()
                             item.update(update)
                             if update.get("stage") in {"ready", "failed"}:
                                 done_count["n"] += 1
@@ -1001,10 +1043,15 @@ class AutopilotService:
                         await remotion_service.generate_scene_remotion(
                             sc.id, RemotionRenderRequest(preview_only=False)
                         )
-                        prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
+                        prev_continuity = (
+                            f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[
+                                :180
+                            ]
+                        )
                         continue
                     if has_blender and (
-                        vtype == "blender_3d" or (vtype == "character_animation" and prefer_3d_speaking)
+                        vtype == "blender_3d"
+                        or (vtype == "character_animation" and prefer_3d_speaking)
                     ):
                         tpl_override = (
                             "character_stage"
@@ -1021,7 +1068,9 @@ class AutopilotService:
                         await blender_service.render_scene_3d(
                             sc.id, Render3DSceneRequest(template_id=tpl_override)
                         )
-                        prev_continuity = f"{sc.title}: {sc.environment or sc.visual_description}"[:180]
+                        prev_continuity = f"{sc.title}: {sc.environment or sc.visual_description}"[
+                            :180
+                        ]
                         continue
 
                     self._emit(
@@ -1079,7 +1128,11 @@ class AutopilotService:
                             sc.id,
                             AnimateImageRequest(camera_movement=sc.camera_movement),
                         )
-                    prev_continuity = f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[:180]
+                    prev_continuity = (
+                        f"{sc.title}: {sc.environment or sc.lighting or sc.visual_description}"[
+                            :180
+                        ]
+                    )
             await _sync_pipeline(vis_stage, "completed")
             _complete_step("visual_assets")
             self._emit(
@@ -1142,6 +1195,25 @@ class AutopilotService:
                 await meta_service.generate_metadata(
                     project_id, MetadataGenerateRequest(override_budget=payload.override_budget)
                 )
+            meta_doc = await self._meta_repo.get_metadata(project_id)
+            if not meta_doc.get("thumbnail_url"):
+                self._emit(
+                    project_id,
+                    progress_pct=97,
+                    detail="Designing the thumbnail / cover image...",
+                    log_line="Generating thumbnail",
+                )
+                try:
+                    await meta_service.generate_thumbnail(
+                        project_id,
+                        ThumbnailGenerateRequest(override_budget=payload.override_budget),
+                    )
+                    self._emit(project_id, log_line="Thumbnail ready")
+                except Exception as exc:  # the video is done; a thumbnail can be retried later
+                    logger.warning("[Autopilot] Thumbnail failed for %s: %s", project_id, exc)
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        "Thumbnail could not be generated; use Regenerate in the Publish kit."
+                    )
             await meta_service.update_metadata(
                 project_id, MetadataUpdateRequest(approval_status="approved")
             )
@@ -1207,9 +1279,7 @@ class AutopilotService:
             )
         except Exception as exc:
             failed_step = _AUTOPILOT_STATE[project_id].current_step
-            logger.exception(
-                "[Autopilot] Project %s failed at step %s", project_id, failed_step
-            )
+            logger.exception("[Autopilot] Project %s failed at step %s", project_id, failed_step)
             _AUTOPILOT_STATE[project_id].error_message = str(exc)
             self._emit(
                 project_id,
@@ -1312,7 +1382,9 @@ class AutopilotService:
                     sc["id"], RemotionRenderRequest(preview_only=False, force_refresh=True)
                 )
             elif vtype == "blender_3d" and has_blender:
-                await blender_service.render_scene_3d(sc["id"], Render3DSceneRequest(force_refresh=True))
+                await blender_service.render_scene_3d(
+                    sc["id"], Render3DSceneRequest(force_refresh=True)
+                )
             else:
                 await asset_service.generate_scene_visual(
                     sc["id"],

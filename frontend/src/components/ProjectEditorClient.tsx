@@ -4,25 +4,33 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
-  Circle,
-  Clapperboard,
+  Clock,
   Download,
   Film,
+  Hourglass,
   Loader2,
-  Music2,
-  Pause,
-  Play,
   RefreshCw,
+  Scissors,
   Sparkles,
-  Users,
-  XCircle,
+  Wallet,
 } from "lucide-react";
-import { ApiClientError, resolveBackendUrl, studioApi } from "@/lib/api";
+import { ApiClientError, formatUsd, resolveBackendUrl, studioApi } from "@/lib/api";
 import { useAutopilotWorker } from "@/lib/useAutopilotWorker";
 import { CreativeFeedbackCard } from "@/components/CreativeFeedbackCard";
+import { ActivityPanel, StagesPanel } from "@/components/editor/EditorActivity";
+import { ProjectInspector, ShotInspector } from "@/components/editor/EditorInspector";
+import { DEFAULT_TRACKS, EditorTimeline, type TrackStates } from "@/components/editor/EditorTimeline";
+import { PublishKit } from "@/components/editor/PublishKit";
+import {
+  buildShots,
+  estimateRemaining,
+  eventsForShot,
+  humanDuration,
+  placeLines,
+  secondsBetween,
+  timecode,
+} from "@/components/editor/editorUtils";
 import type {
   AssetDetail,
   AutopilotSceneProgress,
@@ -30,71 +38,51 @@ import type {
   CharacterItem,
   DialogueItem,
   ExportItem,
+  ProjectCostSummary,
   ProjectDetail,
+  RenderJobItem,
   SceneItem,
-  ShotStage,
 } from "@/types/studio";
 
-const PIPELINE_STEPS: { id: string; label: string }[] = [
-  { id: "youtube_trend_strategy", label: "Hook & angle" },
-  { id: "research", label: "Research" },
-  { id: "script", label: "Script" },
-  { id: "voice_and_alignment", label: "Cast & voices" },
-  { id: "storyboard", label: "Shot plan" },
-  { id: "visual_assets", label: "Animate shots" },
-  { id: "rendering", label: "Final edit" },
-  { id: "metadata", label: "Title & SEO" },
-];
-
-const SPEAKER_COLORS = [
-  "bg-sky-500/80",
-  "bg-pink-500/80",
-  "bg-amber-500/80",
-  "bg-emerald-500/80",
-  "bg-violet-500/80",
-  "bg-orange-500/80",
-];
-
-const STAGE_LABEL: Record<ShotStage, string> = {
-  queued: "Queued",
-  keyframe: "Drawing frame",
-  animating: "Animating",
-  ready: "Ready",
-  failed: "Failed",
-};
-
-function fmtTime(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function Stat({ icon, label, value, accent = false }: { icon: React.ReactNode; label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="hidden lg:flex items-center gap-2 rounded-lg bg-white/[0.04] border border-white/[0.06] px-2.5 h-9">
+      <span className="text-slate-500">{icon}</span>
+      <span className="leading-none">
+        <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">{label}</span>
+        <span className={`block mt-0.5 text-xs font-semibold tabular-nums ${accent ? "text-[#fe6e58]" : "text-white"}`}>{value}</span>
+      </span>
+    </div>
+  );
 }
 
-/** Shot list: live autopilot progress first, otherwise rebuilt from storyboard + assets. */
-function buildShots(
-  status: AutopilotStatusResponse | null,
-  scenes: SceneItem[],
-  assets: AssetDetail[]
-): AutopilotSceneProgress[] {
-  if (status?.scenes && status.scenes.length > 0) return status.scenes;
-  let cursor = 0;
-  return scenes.map((sc, i) => {
-    const mine = assets.filter((a) => a.scene_id === sc.id);
-    const clip = mine.find((a) => a.mime_type.startsWith("video/"));
-    const img = mine.find((a) => a.mime_type.startsWith("image/"));
-    const start = sc.start_seconds ?? cursor;
-    cursor = start + sc.duration_seconds;
-    return {
-      scene_id: sc.id,
-      index: i + 1,
-      title: sc.title,
-      duration: sc.duration_seconds,
-      start,
-      spoken: (sc.spoken_lines ?? []).map((l) => l.text).join(" "),
-      stage: clip ? "ready" : img ? "animating" : "queued",
-      image_url: img?.file_url ?? null,
-      clip_url: clip?.file_url ?? null,
-      error: null,
-    };
-  });
+/** Shown in the monitor while nothing is playable yet: an "editor at work" animation. */
+function EditingOverlay({ label, detail }: { label: string; detail?: string }) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-[radial-gradient(circle_at_50%_40%,rgba(254,110,88,0.12),transparent_60%)]">
+      <div className="relative w-[min(78%,420px)] space-y-1.5" aria-hidden="true">
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex gap-1 h-5">
+            {[3, 5, 2, 4, 6, 3].map((w, i) => (
+              <span
+                key={i}
+                className={`rounded-sm ${row === 0 ? "bg-[#fe6e58]/35" : row === 1 ? "bg-sky-500/30" : "bg-indigo-500/30"} animate-pulse`}
+                style={{ flexGrow: ((w + row * 2 + i) % 6) + 1, animationDelay: `${(i + row) * 160}ms` }}
+              />
+            ))}
+          </div>
+        ))}
+        <span className="absolute -top-2 -bottom-2 w-px bg-[#fe6e58] shadow-[0_0_10px_rgba(254,110,88,0.9)] animate-[render-sweep_2.6s_ease-in-out_infinite_alternate] left-1/2" />
+      </div>
+      <div className="text-center px-6">
+        <p className="inline-flex items-center gap-2 text-sm font-semibold text-white">
+          <Loader2 className="h-4 w-4 animate-spin text-[#fe6e58]" />
+          {label}
+        </p>
+        {detail ? <p className="mt-1 text-xs text-slate-400 max-w-md line-clamp-2">{detail}</p> : null}
+      </div>
+    </div>
+  );
 }
 
 export function ProjectEditorClient({ projectId }: { projectId: string }) {
@@ -105,34 +93,34 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const [characters, setCharacters] = useState<CharacterItem[]>([]);
   const [assets, setAssets] = useState<AssetDetail[]>([]);
   const [exports, setExports] = useState<ExportItem[]>([]);
-  const [selectedShot, setSelectedShot] = useState<string | null>(null);
+  const [costs, setCosts] = useState<ProjectCostSummary | null>(null);
   const [templateName, setTemplateName] = useState<string | null>(null);
+  const [selectedShot, setSelectedShot] = useState<string | null>(null);
+  const [monitorTab, setMonitorTab] = useState<"program" | "source">("program");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const logRef = useRef<HTMLDivElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [pps, setPps] = useState(28);
+  const [tracks, setTracks] = useState<TrackStates>(DEFAULT_TRACKS);
   const [playingLine, setPlayingLine] = useState<string | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, Partial<AutopilotSceneProgress>>>({});
+  const [regenerating, setRegenerating] = useState<string | null>(null);
+  const [renderJob, setRenderJob] = useState<RenderJobItem | null>(null);
+  const [needsRender, setNeedsRender] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
 
-  const toggleLine = (d: DialogueItem) => {
-    if (!d.audio_url) return;
-    const current = audioRef.current;
-    if (current) {
-      current.pause();
-      audioRef.current = null;
-    }
-    if (playingLine === d.id) {
-      setPlayingLine(null);
-      return;
-    }
-    const audio = new Audio(resolveBackendUrl(d.audio_url));
-    audio.onended = () => setPlayingLine((cur) => (cur === d.id ? null : cur));
-    audioRef.current = audio;
-    setPlayingLine(d.id);
-    void audio.play().catch(() => setPlayingLine(null));
-  };
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastStep = useRef<string | null>(null);
+  const lastReady = useRef(0);
+  const timeRef = useRef(0);
+  useEffect(() => {
+    timeRef.current = time;
+  }, [time]);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
-
+  // ---------- data ----------
   const fetchMedia = useCallback(
     () =>
       Promise.allSettled([
@@ -141,21 +129,22 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         studioApi.listProjectCharacters(projectId),
         studioApi.listProjectAssets(projectId),
         studioApi.listProjectRenders(projectId),
+        studioApi.getProjectCosts(projectId),
       ]),
     [projectId]
   );
 
-  const applyMedia = useCallback(
-    (results: Awaited<ReturnType<typeof fetchMedia>>) => {
-      const [sb, dl, ch, as, rd] = results;
-      if (sb.status === "fulfilled") setScenes(sb.value.scenes);
-      if (dl.status === "fulfilled") setDialogues(dl.value.items);
-      if (ch.status === "fulfilled") setCharacters(ch.value.items);
-      if (as.status === "fulfilled") setAssets(as.value.items);
-      if (rd.status === "fulfilled") setExports(rd.value.exports);
-    },
-    []
-  );
+  const applyMedia = useCallback((results: Awaited<ReturnType<typeof fetchMedia>>) => {
+    const [sb, dl, ch, as, rd, co] = results;
+    if (sb.status === "fulfilled") setScenes(sb.value.scenes);
+    if (dl.status === "fulfilled") setDialogues(dl.value.items);
+    if (ch.status === "fulfilled") setCharacters(ch.value.items);
+    if (as.status === "fulfilled") setAssets(as.value.items);
+    if (rd.status === "fulfilled") setExports(rd.value.exports);
+    if (co.status === "fulfilled") setCosts(co.value);
+  }, []);
+
+  const refresh = useCallback(() => fetchMedia().then(applyMedia), [fetchMedia, applyMedia]);
 
   useEffect(() => {
     let active = true;
@@ -172,9 +161,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         }
       })
       .catch((err) => {
-        if (active) {
-          setError(err instanceof ApiClientError ? err.message : "Could not load this video.");
-        }
+        if (active) setError(err instanceof ApiClientError ? err.message : "Could not load this video.");
       });
     studioApi
       .getProjectAutopilotStatus(projectId)
@@ -189,52 +176,75 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   }, [projectId, fetchMedia, applyMedia]);
 
   const isRunning = status?.status === "running" || status?.status === "queued";
-  const lastStep = useRef<string | null>(null);
 
   const onStatus = useCallback(
     (next: AutopilotStatusResponse) => {
       setStatus(next);
-      // Pull fresh storyboard/voices/cast whenever the pipeline moves to a new stage.
-      if (next.current_step !== lastStep.current || next.status !== "running") {
+      const readyCount = (next.scenes ?? []).filter((s) => s.stage === "ready").length;
+      // Pull fresh storyboard/voices/cast/cost when the pipeline moves on or a shot lands.
+      if (
+        next.current_step !== lastStep.current ||
+        next.status !== "running" ||
+        readyCount !== lastReady.current
+      ) {
         lastStep.current = next.current_step;
-        void fetchMedia().then(applyMedia);
+        lastReady.current = readyCount;
+        void refresh();
       }
     },
-    [fetchMedia, applyMedia]
+    [refresh]
   );
   useAutopilotWorker({ projectId, enabled: isRunning, onStatus });
 
+  // Wall clock for elapsed / ETA / "working for".
   useEffect(() => {
-    const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [status?.recent_logs]);
+    if (!isRunning && !renderJob) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isRunning, renderJob]);
 
-  const startProduction = async () => {
-    setStarting(true);
-    setError(null);
-    try {
-      const s = await studioApi.startProjectAutopilot(projectId, {
-        youtube_trend_strategy: true,
-        override_budget: true,
-      });
-      setStatus(s);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Could not start production.");
-    } finally {
-      setStarting(false);
-    }
-  };
+  // Manual re-render: poll the job until it finishes.
+  useEffect(() => {
+    if (!renderJob || renderJob.status === "completed" || renderJob.status === "failed") return;
+    const id = window.setInterval(() => {
+      studioApi
+        .getRenderJob(renderJob.id)
+        .then((job) => {
+          setRenderJob(job);
+          if (job.status === "completed") {
+            setNeedsRender(false);
+            void refresh();
+          }
+          if (job.status === "failed") setError(job.error_message ?? "Render failed.");
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [renderJob, refresh]);
 
-  const shots = useMemo(() => buildShots(status, scenes, assets), [status, scenes, assets]);
-  const totalSeconds = useMemo(
-    () => Math.max(1, shots.reduce((sum, s) => sum + (s.duration || 0), 0)),
-    [shots]
+  // ---------- derived ----------
+  const shots = useMemo(
+    () =>
+      buildShots(status, scenes, assets).map((s) =>
+        overrides[s.scene_id] ? { ...s, ...overrides[s.scene_id] } : s
+      ),
+    [status, scenes, assets, overrides]
   );
-  const finalExport = exports.find((e) => !e.is_preview) ?? exports[0] ?? null;
-  const selected = shots.find((s) => s.scene_id === selectedShot) ?? null;
+  const totalSeconds = useMemo(() => {
+    const end = shots.reduce((m, s) => Math.max(m, s.start + s.duration), 0);
+    return Math.max(1, end || project?.target_duration_seconds || 30);
+  }, [shots, project?.target_duration_seconds]);
+  const lines = useMemo(() => placeLines(dialogues, scenes, shots), [dialogues, scenes, shots]);
+  const finalExport = useMemo(
+    () =>
+      [...exports]
+        .filter((e) => !e.is_preview)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null,
+    [exports]
+  );
   const vertical = (project?.output_format ?? "").includes("9:16");
-  const musicUrl =
-    status?.music_url ?? assets.find((a) => a.asset_type === "audio")?.file_url ?? null;
+  const square = (project?.output_format ?? "").includes("1:1");
+  const musicUrl = status?.music_url ?? assets.find((a) => a.asset_type === "audio" || a.asset_type === "music")?.file_url ?? null;
   const cast =
     status?.characters && status.characters.length > 0
       ? status.characters
@@ -246,376 +256,497 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
           on_camera: c.on_camera ?? true,
           image_url: c.visual_reference || null,
         }));
-  const speakerColor = useMemo(() => {
-    const map = new Map<string, string>();
-    dialogues.forEach((d) => {
-      if (!map.has(d.speaker_key)) {
-        map.set(d.speaker_key, SPEAKER_COLORS[map.size % SPEAKER_COLORS.length]);
-      }
-    });
-    return map;
-  }, [dialogues]);
-  const completed = new Set(status?.completed_steps ?? []);
+  const selected = shots.find((s) => s.scene_id === selectedShot) ?? null;
+  const selectedScene = scenes.find((s) => s.id === selectedShot);
+  const events = useMemo(() => status?.events ?? [], [status?.events]);
+  const shotAtTime = shots.find((s) => time >= s.start && time < s.start + s.duration) ?? shots[shots.length - 1] ?? null;
+  const elapsed = secondsBetween(status?.started_at, isRunning ? now : status?.updated_at ?? null);
+  const eta = estimateRemaining(status, shots, now);
+  const cost = costs ? Math.max(costs.actual_total_usd, costs.estimated_total_usd) : project?.estimated_cost_usd ?? 0;
+  const voiceSeconds = dialogues.reduce((a, d) => a + (d.duration_seconds ?? 0), 0);
+  const failedLines = dialogues.filter((d) => d.audio_status === "failed").length;
+  const rendering =
+    (isRunning && status?.current_step === "rendering") ||
+    (!!renderJob && renderJob.status !== "completed" && renderJob.status !== "failed");
+  const programIsFinal = !!finalExport && !isRunning && !rendering;
   const hasRun = !!status && status.status !== "idle";
+  const coverUrl = thumbUrl ?? project?.cover_url ?? null;
+  const progress = rendering && renderJob ? renderJob.progress : status?.progress_pct ?? 0;
+
+  // ---------- playback ----------
+  const stopLine = () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlayingLine(null);
+  };
+  useEffect(() => () => audioRef.current?.pause(), []);
+
+  const toggleLine = (d: DialogueItem) => {
+    if (!d.audio_url || tracks.a1.muted) return;
+    const wasPlaying = playingLine === d.id;
+    stopLine();
+    if (wasPlaying) return;
+    const audio = new Audio(resolveBackendUrl(d.audio_url));
+    audio.onended = () => setPlayingLine((cur) => (cur === d.id ? null : cur));
+    audioRef.current = audio;
+    setPlayingLine(d.id);
+    void audio.play().catch(() => setPlayingLine(null));
+  };
+
+  const seek = useCallback(
+    (t: number) => {
+      setTime(t);
+      if (programIsFinal && videoRef.current) videoRef.current.currentTime = t;
+    },
+    [programIsFinal]
+  );
+
+  const togglePlay = useCallback(() => {
+    if (programIsFinal && videoRef.current) {
+      const v = videoRef.current;
+      if (v.paused) void v.play().catch(() => {});
+      else v.pause();
+      return;
+    }
+    setPlaying((p) => !p);
+  }, [programIsFinal]);
+
+  // Preview playback (no final cut yet): advance the playhead through the shots.
+  useEffect(() => {
+    if (!playing || programIsFinal) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (ts: number) => {
+      const nt = timeRef.current + (ts - last) / 1000;
+      last = ts;
+      if (nt >= totalSeconds) {
+        timeRef.current = totalSeconds;
+        setTime(totalSeconds);
+        setPlaying(false);
+        return;
+      }
+      timeRef.current = nt;
+      setTime(nt);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, programIsFinal, totalSeconds]);
+
+  // Space = play/pause, arrows = step 1s (Shift: jump between shots).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        if (e.shiftKey && shots.length) {
+          const starts = shots.map((s) => s.start);
+          const target =
+            dir > 0 ? starts.find((s) => s > time + 0.05) ?? totalSeconds : [...starts].reverse().find((s) => s < time - 0.05) ?? 0;
+          seek(target);
+        } else {
+          seek(Math.min(totalSeconds, Math.max(0, time + dir)));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [togglePlay, seek, shots, time, totalSeconds]);
+
+  // ---------- actions ----------
+  const startProduction = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      const s = await studioApi.startProjectAutopilot(projectId, {
+        youtube_trend_strategy: true,
+        override_budget: true,
+      });
+      setStatus(s);
+      setOverrides({});
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not start production.");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const regenerateShot = async (shot: AutopilotSceneProgress) => {
+    const keyframe = [...assets]
+      .filter((a) => a.scene_id === shot.scene_id && a.mime_type.startsWith("image/"))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    setRegenerating(shot.scene_id);
+    setError(null);
+    setOverrides((o) => ({ ...o, [shot.scene_id]: { stage: "animating", error: null } }));
+    try {
+      const clip = await studioApi.generateSceneVideo(shot.scene_id, {
+        force_regenerate: true,
+        confirm_expensive: true,
+        reference_asset_id: keyframe?.id,
+      });
+      setOverrides((o) => ({
+        ...o,
+        [shot.scene_id]: {
+          stage: "ready",
+          clip_url: clip.file_url,
+          model: clip.model,
+          clip_seconds: clip.duration_seconds,
+          fallback: false,
+          error: null,
+        },
+      }));
+      setNeedsRender(true);
+      void refresh();
+    } catch (err) {
+      const message = err instanceof ApiClientError ? err.message : "Clip regeneration failed.";
+      setOverrides((o) => ({ ...o, [shot.scene_id]: { stage: shot.stage, error: message } }));
+      setError(message);
+    } finally {
+      setRegenerating(null);
+    }
+  };
+
+  const rerender = async () => {
+    setError(null);
+    try {
+      const job = await studioApi.startRender(projectId, {
+        quality: "high",
+        enable_transitions: true,
+        normalize_audio: true,
+        duck_background_music: true,
+      });
+      setRenderJob(job);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not start the render.");
+    }
+  };
+
+  const selectShot = (id: string) => {
+    setSelectedShot(id);
+    const s = shots.find((x) => x.scene_id === id);
+    if (s) seek(s.start);
+  };
+
+  // ---------- monitor ----------
+  const sourceShot = monitorTab === "source" ? selected : null;
+  const previewShot = sourceShot ?? shotAtTime;
+  const statusLabel = rendering
+    ? "Rendering final cut"
+    : isRunning
+      ? status?.stage_label ?? "Working"
+      : status?.status === "completed"
+        ? "Ready"
+        : status?.status === "failed"
+          ? "Stopped"
+          : "Not started";
 
   return (
-    <div className="space-y-4 animate-fade-in-up">
-      {/* Top bar */}
-      <header className="glass-surface px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+    <div data-fullbleed className="space-y-3 animate-fade-in-up">
+      {/* ---------- Header ---------- */}
+      <header className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0d11] text-slate-300">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3">
           <Link
             href="/projects"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            aria-label="Back to videos"
+            className="h-9 w-9 shrink-0 rounded-lg border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-white/25"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> My Videos
+            <ArrowLeft className="h-4 w-4" />
           </Link>
-          <h1 className="font-bricolage text-xl font-bold text-foreground truncate">
-            {project?.title ?? "Loading..."}
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            {project
-              ? `${templateName ? `${templateName} · ` : ""}${project.output_format} · ${project.language} · ${project.target_duration_seconds}s target`
-              : ""}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {status ? (
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                status.status === "completed"
-                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                  : status.status === "failed"
-                    ? "bg-rose-500/15 text-rose-500"
-                    : isRunning
-                      ? "bg-primary/15 text-primary"
-                      : "bg-black/5 dark:bg-white/10 text-muted-foreground"
-              }`}
-            >
-              {isRunning ? `${status.stage_label ?? "Working"} · ${status.progress_pct ?? 0}%` : status.status}
-            </span>
+          {coverUrl ? (
+            <img
+              src={resolveBackendUrl(coverUrl)}
+              alt=""
+              className="hidden sm:block h-10 w-16 shrink-0 rounded-md border border-white/10 object-cover animate-pop-in"
+            />
           ) : null}
-          {finalExport ? (
-            <a
-              href={resolveBackendUrl(finalExport.file_url)}
-              download
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/50 dark:border-white/15 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:bg-white/10"
-            >
-              <Download className="h-3.5 w-3.5" /> Download MP4
-            </a>
-          ) : null}
-          <button
-            type="button"
-            disabled={isRunning || starting}
-            onClick={() => void startProduction()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+          <div className="min-w-0 flex-1">
+            <h1 className="font-bricolage text-lg font-bold text-white truncate">{project?.title ?? "Loading…"}</h1>
+            <p className="text-[11px] text-slate-500 truncate">
+              {project
+                ? `${templateName ?? "AI-directed"} · ${project.output_format} · ${project.language} · ${humanDuration(project.target_duration_seconds)} target`
+                : ""}
+            </p>
+          </div>
+
+          <span
+            className={`inline-flex items-center gap-2 rounded-full border px-3 h-8 text-xs font-semibold ${
+              isRunning || rendering
+                ? "border-[#fe6e58]/40 bg-[#fe6e58]/12 text-[#fe8a75]"
+                : status?.status === "completed"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                  : status?.status === "failed"
+                    ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                    : "border-white/10 text-slate-400"
+            }`}
           >
-            {isRunning || starting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : hasRun ? (
-              <RefreshCw className="h-3.5 w-3.5" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            {isRunning ? "Producing..." : hasRun ? "Produce again" : "Produce video"}
-          </button>
+            {isRunning || rendering ? (
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inset-0 rounded-full bg-[#fe6e58] animate-live-ping" />
+                <span className="relative h-2 w-2 rounded-full bg-[#fe6e58]" />
+              </span>
+            ) : null}
+            {statusLabel}
+            {isRunning || rendering ? <span className="tabular-nums">· {progress}%</span> : null}
+          </span>
+
+          <Stat icon={<Clock className="h-3.5 w-3.5" />} label="Elapsed" value={elapsed !== null ? humanDuration(elapsed) : "—"} />
+          <Stat icon={<Hourglass className="h-3.5 w-3.5" />} label="Remaining" value={eta !== null ? `~${humanDuration(eta)}` : isRunning ? "Estimating" : "—"} accent={isRunning} />
+          <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Cost" value={formatUsd(cost)} />
+
+          <div className="flex items-center gap-2">
+            {finalExport && !isRunning ? (
+              <button
+                type="button"
+                onClick={() => void rerender()}
+                disabled={rendering}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 h-9 text-xs font-semibold transition disabled:opacity-50 ${
+                  needsRender ? "border-[#fe6e58] bg-[#fe6e58]/15 text-white" : "border-white/15 text-slate-200 hover:border-white/30"
+                }`}
+              >
+                {rendering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+                {needsRender ? "Re-render with changes" : "Re-render"}
+              </button>
+            ) : null}
+            {finalExport ? (
+              <a
+                href={resolveBackendUrl(finalExport.file_url)}
+                download
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 h-9 text-xs font-semibold text-slate-200 hover:border-white/30"
+              >
+                <Download className="h-3.5 w-3.5" /> Download MP4
+              </a>
+            ) : null}
+            <button
+              type="button"
+              disabled={isRunning || starting || rendering}
+              onClick={() => void startProduction()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ff8a5b] to-[#fe6e58] px-4 h-9 text-xs font-semibold text-white shadow-[0_8px_20px_-10px_rgba(254,110,88,0.9)] hover:brightness-110 disabled:opacity-50"
+            >
+              {isRunning || starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : hasRun ? (
+                <RefreshCw className="h-3.5 w-3.5" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {isRunning ? "Producing…" : status?.status === "failed" ? "Resume production" : hasRun ? "Produce again" : "Produce video"}
+            </button>
+          </div>
+        </div>
+        {/* overall progress */}
+        <div className="h-[3px] w-full bg-white/[0.05]">
+          <div
+            className="relative h-full overflow-hidden bg-gradient-to-r from-[#ff8a5b] to-[#e0426a] transition-all duration-700"
+            style={{ width: `${isRunning || rendering ? progress : status?.status === "completed" ? 100 : 0}%` }}
+          >
+            {isRunning || rendering ? <span className="absolute inset-0 animate-shimmer" /> : null}
+          </div>
         </div>
       </header>
 
       {error || status?.error_message ? (
-        <div
-          role="alert"
-          className="glass-surface border-rose-500/45 bg-rose-500/10 p-3 text-sm text-rose-500 dark:text-rose-200"
-        >
+        <div role="alert" className="rounded-xl border border-rose-500/45 bg-rose-500/10 p-3 text-sm text-rose-300">
           {error ?? status?.error_message}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* Preview */}
-        <section className="xl:col-span-7 rounded-2xl bg-[#0b0d12] border border-black/20 p-3 flex flex-col">
-          <div className="flex items-center justify-between px-1 pb-2 text-[11px] text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <Clapperboard className="h-3.5 w-3.5" />
-              {selected
-                ? `Shot ${selected.index} · ${selected.title}`
-                : finalExport
-                  ? "Final cut"
+      {/* ---------- Panels + monitor ---------- */}
+      <div className="grid grid-cols-1 xl:grid-cols-[260px_minmax(0,1fr)_320px] gap-3 xl:h-[min(60vh,640px)]">
+        {/* Left: pipeline + activity */}
+        <aside className="order-2 xl:order-1 rounded-2xl border border-white/[0.08] bg-[#0c0d11] p-3 flex flex-col gap-3 min-h-0 max-h-[640px] xl:max-h-none">
+          <StagesPanel status={status} shots={shots} />
+          <div className="border-t border-white/[0.06] pt-3 flex-1 min-h-[180px]">
+            <ActivityPanel status={status} />
+          </div>
+        </aside>
+
+        {/* Center: monitor */}
+        <section aria-label="Monitor" className="order-1 xl:order-2 rounded-2xl border border-white/[0.08] bg-[#08090c] p-3 flex flex-col min-h-[360px]">
+          <div className="flex items-center justify-between pb-2">
+            <div className="flex items-center gap-1" role="tablist" aria-label="Monitor">
+              {(["program", "source"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={monitorTab === tab}
+                  disabled={tab === "source" && !selected}
+                  onClick={() => setMonitorTab(tab)}
+                  className={`h-7 rounded-md px-2.5 text-[11px] capitalize transition disabled:opacity-35 ${
+                    monitorTab === tab ? "bg-white/10 text-white font-semibold" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {tab === "program" ? "Program" : selected ? `Source · Shot ${selected.index}` : "Source"}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-slate-500">
+              {programIsFinal && monitorTab === "program"
+                ? `Final cut${finalExport ? ` · ${finalExport.resolution}` : ""}`
+                : previewShot
+                  ? `Shot ${previewShot.index} · ${previewShot.title}`
                   : "Preview"}
             </span>
-            {selected ? (
-              <button
-                type="button"
-                onClick={() => setSelectedShot(null)}
-                className="hover:text-white"
-              >
-                {finalExport ? "Back to final cut" : "Clear"}
-              </button>
-            ) : null}
           </div>
-          <div className="flex-1 flex items-center justify-center min-h-[320px]">
+
+          <div className="flex-1 min-h-0 flex items-center justify-center">
             <div
-              className={`relative overflow-hidden rounded-xl bg-black ${
-                vertical ? "aspect-[9/16] h-[min(62vh,620px)]" : "aspect-video w-full"
+              className={`relative overflow-hidden rounded-xl bg-black shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)] max-h-full ${
+                vertical ? "aspect-[9/16] h-full max-h-[560px]" : square ? "aspect-square h-full max-h-[560px]" : "aspect-video w-full max-w-full"
               }`}
             >
-              {selected?.clip_url ? (
+              {programIsFinal && monitorTab === "program" ? (
                 <video
-                  key={selected.clip_url}
-                  src={resolveBackendUrl(selected.clip_url)}
+                  ref={videoRef}
+                  key={finalExport?.file_url}
+                  src={resolveBackendUrl(finalExport!.file_url)}
+                  poster={resolveBackendUrl(coverUrl)}
+                  playsInline
+                  muted={tracks.a1.muted && tracks.a2.muted}
+                  onClick={togglePlay}
+                  onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                  className="h-full w-full object-contain cursor-pointer"
+                />
+              ) : previewShot?.clip_url && previewShot.stage === "ready" && !(previewShot.engine === "motion_graphics" ? tracks.v2.hidden : tracks.v1.hidden) ? (
+                <video
+                  key={previewShot.clip_url}
+                  src={resolveBackendUrl(previewShot.clip_url)}
                   autoPlay
                   loop
                   muted
                   playsInline
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover animate-pop-in"
                 />
-              ) : selected?.image_url ? (
+              ) : previewShot?.image_url ? (
                 <img
-                  src={resolveBackendUrl(selected.image_url)}
-                  alt={selected.title}
-                  className="h-full w-full object-cover"
+                  key={previewShot.image_url}
+                  src={resolveBackendUrl(previewShot.image_url)}
+                  alt={previewShot.title}
+                  className={`h-full w-full object-cover animate-pop-in ${previewShot.stage === "ready" ? "" : "opacity-60"}`}
                 />
-              ) : !selected && finalExport && !isRunning ? (
-                <video
-                  key={finalExport.file_url}
-                  src={resolveBackendUrl(finalExport.file_url)}
-                  controls
-                  className="h-full w-full object-contain"
-                />
-              ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
-                  {isRunning ? (
-                    <>
-                      <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
-                      <span>{status?.detail || "Working..."}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Film className="h-6 w-6" />
-                      <span>Press “Produce video” to create everything automatically.</span>
-                    </>
-                  )}
+              ) : null}
+
+              {/* overlays */}
+              {isRunning && !previewShot?.image_url ? (
+                <EditingOverlay label={status?.stage_label ?? "Working"} detail={status?.detail} />
+              ) : null}
+              {previewShot && (previewShot.stage === "keyframe" || previewShot.stage === "animating") && !programIsFinal ? (
+                <>
+                  <span className="absolute inset-0 animate-shimmer pointer-events-none" />
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white">
+                    <Loader2 className="h-3 w-3 animate-spin text-[#fe6e58]" />
+                    {previewShot.stage === "keyframe" ? "Drawing keyframe" : "Animating with Omni"}
+                  </span>
+                </>
+              ) : null}
+              {rendering ? (
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-3">
+                  <Film className="h-7 w-7 text-[#fe6e58]" />
+                  <p className="text-sm font-semibold text-white">Rendering the final cut… {progress}%</p>
+                  <div className="relative h-1.5 w-56 overflow-hidden rounded-full bg-white/15">
+                    <span className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-[#fe6e58] to-transparent animate-render-sweep" />
+                  </div>
+                  <p className="text-[11px] text-slate-400">Cutting shots, mixing voices and music, encoding</p>
                 </div>
-              )}
-              {selected && selected.stage !== "ready" ? (
-                <span className="absolute top-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] text-white">
-                  {STAGE_LABEL[selected.stage]}
+              ) : null}
+              {!isRunning && !previewShot && !programIsFinal ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs text-center px-6">
+                  <Film className="h-7 w-7" />
+                  <span>Press “Produce video” and watch the film being made here.</span>
+                </div>
+              ) : null}
+              {isRunning ? (
+                <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded bg-[#e0426a] px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE
                 </span>
               ) : null}
+              <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
+                {timecode(time)}
+              </span>
             </div>
           </div>
-          {selected?.spoken ? (
-            <p className="px-1 pt-2 text-xs text-slate-300 italic">&ldquo;{selected.spoken}&rdquo;</p>
+          {previewShot?.spoken && !(programIsFinal && monitorTab === "program") ? (
+            <p className="pt-2 text-xs text-slate-300 italic line-clamp-2 text-center">&ldquo;{previewShot.spoken}&rdquo;</p>
           ) : null}
         </section>
 
-        {/* Live production panel */}
-        <aside className="xl:col-span-5 space-y-3">
-          <div className="glass-surface p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-foreground">Production</span>
-              <span className="text-primary font-semibold">{status?.progress_pct ?? 0}%</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-primary to-amber-400 transition-all"
-                style={{ width: `${status?.progress_pct ?? 0}%` }}
-              />
-            </div>
-            <ol className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]" aria-label="Pipeline stages">
-              {PIPELINE_STEPS.map((step) => {
-                const done = completed.has(step.id);
-                const current = isRunning && status?.current_step === step.id;
-                return (
-                  <li key={step.id} className="flex items-center gap-1.5">
-                    {done ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : current ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    ) : (
-                      <Circle className="h-3.5 w-3.5 text-muted-foreground/50" />
-                    )}
-                    <span className={current ? "text-foreground font-semibold" : "text-muted-foreground"}>
-                      {step.label}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-            {status?.detail ? <p className="text-[11px] text-muted-foreground">{status.detail}</p> : null}
-          </div>
-
-          <div className="glass-surface p-4 space-y-2">
-            <h2 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <Users className="h-3.5 w-3.5 text-primary" /> Cast ({cast.length})
-            </h2>
-            {cast.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground">Characters are invented for each video.</p>
-            ) : (
-              <ul className="grid grid-cols-2 gap-2">
-                {cast.map((c) => (
-                  <li key={c.id} className="flex items-center gap-2 rounded-xl bg-black/5 dark:bg-white/5 p-2">
-                    {c.image_url ? (
-                      <img
-                        src={resolveBackendUrl(c.image_url)}
-                        alt={c.name}
-                        className="h-9 w-9 rounded-lg object-cover"
-                      />
-                    ) : (
-                      <span className="h-9 w-9 rounded-lg bg-primary/15 text-primary flex items-center justify-center text-xs font-bold">
-                        {c.name.slice(0, 1)}
-                      </span>
-                    )}
-                    <div className="min-w-0 text-[11px]">
-                      <div className="font-semibold text-foreground truncate">{c.name}</div>
-                      <div className="text-muted-foreground truncate">
-                        {c.on_camera ? c.role : `${c.role} (voice only)`} · {c.voice_id ?? "—"}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {musicUrl ? (
-              <div className="pt-1">
-                <div className="text-[11px] font-semibold text-foreground flex items-center gap-1.5 mb-1">
-                  <Music2 className="h-3.5 w-3.5 text-primary" /> Score
-                </div>
-                <audio controls src={resolveBackendUrl(musicUrl)} className="w-full h-8" />
-              </div>
-            ) : null}
-          </div>
-
-          <div className="glass-surface p-4">
-            <h2 className="text-xs font-semibold text-foreground mb-2">Live activity</h2>
-            <div
-              ref={logRef}
-              className="max-h-44 overflow-y-auto space-y-1 font-mono text-[10.5px] text-muted-foreground"
-              aria-live="polite"
-            >
-              {(status?.recent_logs ?? []).length === 0 ? (
-                <p>Nothing yet.</p>
-              ) : (
-                status?.recent_logs?.map((l, i) => <p key={`${i}-${l}`}>{l}</p>)
-              )}
-            </div>
-            {(status?.warnings ?? []).length > 0 ? (
-              <ul className="mt-2 space-y-1 text-[11px] text-amber-600 dark:text-amber-300">
-                {status?.warnings.map((w) => (
-                  <li key={w} className="flex gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    {w}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
+        {/* Right: inspector */}
+        <aside aria-label="Inspector" className="order-3 rounded-2xl border border-white/[0.08] bg-[#0c0d11] p-4 overflow-y-auto scrollbar-thin min-h-0 max-h-[640px] xl:max-h-none">
+          {selected ? (
+            <ShotInspector
+              key={selected.scene_id}
+              shot={selected}
+              scene={selectedScene}
+              events={eventsForShot(events, selected.title)}
+              now={now}
+              busy={isRunning || rendering}
+              regenerating={regenerating === selected.scene_id}
+              onRegenerate={() => void regenerateShot(selected)}
+              onClose={() => {
+                setSelectedShot(null);
+                setMonitorTab("program");
+              }}
+            />
+          ) : (
+            <ProjectInspector
+              project={project}
+              templateName={templateName}
+              shots={shots}
+              voiceSeconds={voiceSeconds}
+              lineCount={dialogues.length}
+              failedLines={failedLines}
+              costs={costs}
+              cast={cast}
+              musicUrl={musicUrl}
+              elapsed={elapsed}
+              eta={eta}
+              finalDuration={finalExport?.duration_seconds ?? null}
+            />
+          )}
         </aside>
       </div>
 
-      {/* Timeline */}
-      <section className="rounded-2xl bg-[#0b0d12] border border-black/20 p-3 space-y-2" aria-label="Timeline">
-        <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
-          <span>Timeline · {shots.length} shots</span>
-          <span>{fmtTime(totalSeconds)}</span>
-        </div>
-        {shots.length === 0 ? (
-          <p className="px-1 py-6 text-center text-xs text-slate-500">
-            Shots appear here as soon as the shot plan is ready.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <div className="min-w-[720px] space-y-1.5">
-              {/* Video track */}
-              <div className="flex gap-0.5 h-20">
-                {shots.map((s) => (
-                  <button
-                    key={s.scene_id}
-                    type="button"
-                    title={`${s.index}. ${s.title} (${s.duration.toFixed(1)}s)${s.error ? ` — ${s.error}` : ""}`}
-                    onClick={() => setSelectedShot(s.scene_id)}
-                    style={{ flexGrow: Math.max(0.5, s.duration), flexBasis: 0 }}
-                    className={`relative overflow-hidden rounded-md border text-left ${
-                      selectedShot === s.scene_id ? "border-primary ring-2 ring-primary/60" : "border-white/10"
-                    } bg-slate-800`}
-                  >
-                    {s.image_url ? (
-                      <img
-                        src={resolveBackendUrl(s.image_url)}
-                        alt=""
-                        className={`absolute inset-0 h-full w-full object-cover ${
-                          s.stage === "ready" ? "" : "opacity-50"
-                        }`}
-                      />
-                    ) : null}
-                    {s.engine === "motion_graphics" ? (
-                      <span className="absolute top-1 left-1 rounded bg-violet-500/90 px-1 text-[8px] font-semibold text-white">
-                        MG
-                      </span>
-                    ) : null}
-                    <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 to-transparent px-1 pt-3 pb-0.5 text-[9px] text-white truncate">
-                      {s.index}. {s.title}
-                    </span>
-                    <span className="absolute top-1 right-1">
-                      {s.stage === "ready" && s.fallback ? (
-                        <span className="rounded bg-amber-500/90 px-1 text-[8px] font-semibold text-black">
-                          still
-                        </span>
-                      ) : s.stage === "ready" ? (
-                        <Play className="h-3 w-3 text-emerald-400 fill-emerald-400" />
-                      ) : s.stage === "failed" ? (
-                        <XCircle className="h-3 w-3 text-rose-400" />
-                      ) : s.stage === "queued" ? null : (
-                        <Loader2 className="h-3 w-3 animate-spin text-white" />
-                      )}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {/* Voice track */}
-              <div className="flex gap-0.5 h-6" aria-label="Voice track">
-                {dialogues.length === 0 ? (
-                  <div className="flex-1 rounded bg-white/5 text-[9px] text-slate-500 px-1 flex items-center">Voices</div>
-                ) : (
-                  dialogues.map((d) => {
-                    const failed = d.audio_status === "failed" || (!d.audio_url && !isRunning);
-                    const playing = playingLine === d.id;
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        aria-label={`Play line: ${d.speaker_name}`}
-                        disabled={!d.audio_url}
-                        title={`${d.speaker_name}: ${d.text}${d.last_error ? ` (${d.last_error})` : ""}`}
-                        onClick={() => toggleLine(d)}
-                        style={{
-                          flexGrow: Math.max(0.3, (d.duration_seconds ?? 1) + d.pause_after_ms / 1000),
-                          flexBasis: 0,
-                        }}
-                        className={`rounded px-1 text-[9px] text-white truncate flex items-center gap-0.5 ${
-                          failed ? "bg-rose-600/80" : (speakerColor.get(d.speaker_key) ?? "bg-slate-600")
-                        } ${playing ? "ring-2 ring-white" : ""} disabled:cursor-not-allowed`}
-                      >
-                        {d.audio_url ? (
-                          playing ? <Pause className="h-2.5 w-2.5 shrink-0" /> : <Play className="h-2.5 w-2.5 shrink-0" />
-                        ) : null}
-                        {d.speaker_name}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-              {/* Music track */}
-              <div
-                className={`h-4 rounded text-[9px] px-1 flex items-center ${
-                  musicUrl ? "bg-indigo-500/60 text-white" : "bg-white/5 text-slate-500"
-                }`}
-              >
-                {musicUrl ? "Music · Lyria score (ducked under voices)" : "Music"}
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
+      {/* ---------- Timeline ---------- */}
+      <EditorTimeline
+        shots={shots}
+        lines={lines}
+        totalSeconds={totalSeconds}
+        time={time}
+        playing={playing}
+        pps={pps}
+        onZoom={setPps}
+        onSeek={seek}
+        onTogglePlay={togglePlay}
+        selectedShot={selectedShot}
+        onSelectShot={selectShot}
+        playingLine={playingLine}
+        onToggleLine={toggleLine}
+        musicUrl={musicUrl}
+        musicWorking={isRunning && status?.current_step === "visual_assets"}
+        voicesWorking={isRunning && status?.current_step === "voice_and_alignment"}
+        tracks={tracks}
+        onTracks={setTracks}
+      />
+
+      <PublishKit
+        projectId={projectId}
+        format={project?.output_format ?? ""}
+        refreshKey={status?.status ?? "idle"}
+        busy={isRunning}
+        onThumbnail={setThumbUrl}
+      />
+
+      <p className="text-[10.5px] text-slate-500 px-1">
+        Space: play/pause · ←/→: step 1s · Shift+←/→: previous/next shot · click a clip to inspect it
+      </p>
 
       {status?.status === "completed" ? <CreativeFeedbackCard projectId={projectId} /> : null}
     </div>

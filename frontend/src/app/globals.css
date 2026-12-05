@@ -29,25 +29,26 @@
 
 html.dark,
 .dark {
-  --background: 237 22% 20%;
-  --foreground: 60 9.1% 97.8%;
-  --card: 240 19% 16%;
-  --card-foreground: 300 0% 100%;
-  --popover: 20 14.3% 4.1%;
-  --popover-foreground: 60 9.1% 97.8%;
+  /* Neutral "cinema black" with a faint cool tint. */
+  --background: 228 14% 6%;
+  --foreground: 220 14% 96%;
+  --card: 228 12% 9%;
+  --card-foreground: 220 14% 96%;
+  --popover: 228 12% 9%;
+  --popover-foreground: 220 14% 96%;
   --primary: 8 99% 67%;
-  --primary-foreground: 300 0% 100%;
-  --secondary: 240 19% 16%;
-  --secondary-foreground: 300 0% 100%;
-  --tertiary: 237 22% 20%;
-  --muted: 12 6.5% 15.1%;
-  --muted-foreground: 237 13% 63%;
-  --accent: 240 19% 16%;
-  --accent-foreground: 300 0% 100%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 228 10% 14%;
+  --secondary-foreground: 0 0% 100%;
+  --tertiary: 228 12% 8%;
+  --muted: 228 10% 13%;
+  --muted-foreground: 223 9% 62%;
+  --accent: 228 10% 14%;
+  --accent-foreground: 0 0% 100%;
   --destructive: 0 72.2% 50.6%;
   --destructive-foreground: 60 9.1% 97.8%;
-  --border: 237 22% 23%;
-  --input: 237 22% 23%;
+  --border: 228 9% 17%;
+  --input: 228 9% 17%;
   --ring: 8 99% 67%;
   color-scheme: dark;
 }
@@ -145,8 +146,8 @@ html.dark .glass-surface,
   border-color: rgba(255, 255, 255, 0.1);
   background: linear-gradient(
     145deg,
-    hsl(var(--card) / 0.82) 0%,
-    rgba(24, 25, 42, 0.74) 100%
+    hsl(var(--card) / 0.86) 0%,
+    hsl(var(--tertiary) / 0.8) 100%
   );
   box-shadow:
     0 18px 46px -12px rgba(0, 0, 0, 0.5),
@@ -163,8 +164,8 @@ html.dark .glass-surface,
 
 html.dark .glass-subtle,
 .dark .glass-subtle {
-  border-color: rgba(255, 255, 255, 0.09);
-  background: rgba(24, 26, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.08);
+  background: hsl(var(--card) / 0.7);
 }
 
 .badge {
@@ -213,4 +214,90 @@ html.dark .badge,
 
 .dark .bg-grid-small-white\/\[0\.02\] {
   background-image: url("data:image/svg+xml,%3csvg width='20' height='20' xmlns='http://www.w3.org/2000/svg'%3e%3cdefs%3e%3cpattern id='grid' width='20' height='20' patternUnits='userSpaceOnUse'%3e%3cpath d='M 20 0 L 0 0 0 20' fill='none' stroke='%23ffffff' stroke-width='0.5' opacity='0.03'/%3e%3c/pattern%3e%3c/defs%3e%3crect width='100%25' height='100%25' fill='url(%23grid)' /%3e%3c/svg%3e");
+}
+
+/* ---------- Editor / production animations ---------- */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.animate-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.16) 45%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s linear infinite;
+}
+
+@keyframes stripes {
+  0% { background-position: 0 0; }
+  100% { background-position: 28px 0; }
+}
+.bg-working-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(254, 110, 88, 0.2) 0 7px,
+    rgba(254, 110, 88, 0.05) 7px 14px
+  );
+  background-size: 28px 28px;
+  animation: stripes 0.9s linear infinite;
+}
+
+@keyframes render-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.animate-render-sweep {
+  animation: render-sweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.animate-pop-in {
+  animation: pop-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes slide-in-right {
+  0% { opacity: 0; transform: translateX(10px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+.animate-slide-in {
+  animation: slide-in-right 0.3s ease-out both;
+}
+
+@keyframes wave {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.animate-wave {
+  animation: wave 1s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes live-ping {
+  0% { transform: scale(1); opacity: 0.7; }
+  80%, 100% { transform: scale(2.4); opacity: 0; }
+}
+.animate-live-ping {
+  animation: live-ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shimmer,
+  .bg-working-stripes,
+  .animate-render-sweep,
+  .animate-wave,
+  .animate-live-ping {
+    animation: none;
+  }
 }

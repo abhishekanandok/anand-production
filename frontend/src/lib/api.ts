@@ -62,6 +62,11 @@ export function resolveBackendUrl(path: string | null): string | undefined {
   return `${BACKEND_ORIGIN}${path}`;
 }
 
+/** URL that downloads an asset as a file (Content-Disposition: attachment). */
+export function assetDownloadUrl(assetId: string): string {
+  return `${API_BASE_URL}/assets/${encodeURIComponent(assetId)}/download`;
+}
+
 export class ApiClientError extends Error {
   code: string;
   statusCode: number;

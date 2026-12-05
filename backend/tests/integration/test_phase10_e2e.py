@@ -452,3 +452,59 @@ async def test_e2e_scenario_5_per_task_model_routing_and_cost_tracking(tmp_path:
         assert "gemini-2.5-flash" in cdata["by_model"]
         assert "gemini-3.5-flash" in cdata["by_model"]
         assert "gemini-nano-banana-2.1" in cdata["by_model"]
+
+
+async def test_thumbnail_matches_format_uses_cast_and_becomes_the_cover(tmp_path: Path) -> None:
+    """A Shorts video gets a vertical cover drawn with its cast; cards show it as the cover."""
+    db = InMemoryMongoBackend(available=True)
+    app = create_app(settings=_e2e_settings(tmp_path), db_backend=db)
+
+    calls: list[dict] = []
+
+    class _RecordingImageAdapter(MockImageAdapter):
+        async def generate_image(self, **kwargs):  # type: ignore[override]
+            calls.append(kwargs)
+            return await super().generate_image(**kwargs)
+
+    app.state.image_adapter_factory = lambda _provider: _RecordingImageAdapter()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        proj = await ac.post(
+            "/api/v1/projects",
+            json={"topic": "Why cats land on their feet", "output_format": "Shorts 9:16"},
+        )
+        pid = proj.json()["id"]
+        await ac.post(f"/api/v1/projects/{pid}/research", json={})
+        await ac.post(f"/api/v1/projects/{pid}/research/approve")
+        await ac.post(f"/api/v1/projects/{pid}/script", json={})
+        assert (await ac.post(f"/api/v1/projects/{pid}/metadata", json={})).status_code == 200
+
+        # A character sheet from production
+        sheet = tmp_path / "storage" / "projects" / pid / "assets" / "kittu_sheet.png"
+        sheet.parent.mkdir(parents=True, exist_ok=True)
+        sheet.write_bytes(b"sheet-bytes")
+        await db.collection("assets").insert_one(
+            {
+                "id": "char-1",
+                "project_id": pid,
+                "scene_id": None,
+                "asset_type": "character_reference",
+                "output_path": str(sheet),
+                "mime_type": "image/png",
+                "created_at": "2026-12-05T10:00:00Z",
+            }
+        )
+
+        thumb = await ac.post(f"/api/v1/projects/{pid}/metadata/thumbnail", json={})
+        assert thumb.status_code == 200
+        assert calls[-1]["aspect_ratio"] == "9:16"
+        assert calls[-1]["reference_images"] == [b"sheet-bytes"]
+        assert "thumbnail/cover" in calls[-1]["prompt"]
+
+        listed = (await ac.get("/api/v1/projects")).json()["items"]
+        assert listed[0]["cover_url"] == thumb.json()["thumbnail_url"]
+
+        # The thumbnail asset downloads as an attachment.
+        dl = await ac.get(f"/api/v1/assets/{thumb.json()['thumbnail_asset_id']}/download")
+        assert dl.status_code == 200
+        assert "attachment" in dl.headers.get("content-disposition", "")

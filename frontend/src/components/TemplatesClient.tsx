@@ -6,6 +6,7 @@ import { BookOpen, Wand2 } from "lucide-react";
 import { ApiClientError, formatDuration, studioApi } from "@/lib/api";
 import { ENGINE_LABEL } from "@/components/TemplatePicker";
 import { StudioMemoryPanel } from "@/components/StudioMemoryPanel";
+import { PageHeader } from "@/components/StudioUI";
 import type { VideoTemplate } from "@/types/studio";
 
 /** Template gallery: pick the recipe for a new video. */
@@ -39,13 +40,12 @@ export function TemplatesClient() {
 
   return (
     <div className="space-y-8 animate-fade-in-up">
-      <header className="glass-surface p-6 space-y-3">
-        <h1 className="font-bricolage text-3xl font-bold text-foreground">Templates</h1>
-        <p className="text-sm text-muted-foreground max-w-3xl">
-          Each template is a complete production recipe: a visual style, how every shot is made
-          (AI animation, code-animated motion graphics, or both) and professional motion-design
-          craft skills that guide the script, shot plan and animation.
-        </p>
+      <div className="space-y-4">
+        <PageHeader
+          eyebrow="Recipes"
+          title="Templates"
+          description="Each template is a complete production recipe: a visual style, how every shot is made (AI animation, code-animated motion graphics, or both) and motion-design craft that guides the script, shot plan and animation."
+        />
         <div className="flex flex-wrap gap-2">
           {categories.map((c) => (
             <button
@@ -62,7 +62,7 @@ export function TemplatesClient() {
             </button>
           ))}
         </div>
-      </header>
+      </div>
 
       {error ? (
         <div role="alert" className="glass-surface border-rose-500/45 bg-rose-500/10 p-4 text-sm text-rose-500">

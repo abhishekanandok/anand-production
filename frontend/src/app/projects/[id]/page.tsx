@@ -16,7 +16,7 @@ export default function ProjectDetailPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="h-64 rounded-2xl bg-[#0d121d] border border-slate-800 animate-pulse" />}>
+    <Suspense fallback={<div className="h-[80vh] rounded-2xl border border-border bg-card/50 animate-pulse" />}>
       <ProjectWorkspaceLoader params={params} />
     </Suspense>
   );

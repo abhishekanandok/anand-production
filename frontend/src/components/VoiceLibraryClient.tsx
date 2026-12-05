@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Mic, Play } from "lucide-react";
+import { AlertTriangle, Play } from "lucide-react";
+import { PageHeader } from "@/components/StudioUI";
 import { ApiClientError, studioApi } from "@/lib/api";
 import type { VoiceProfile } from "@/types/studio";
 
@@ -50,23 +51,18 @@ export function VoiceLibraryClient() {
   };
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Mic className="h-6 w-6 text-indigo-400" />
-          Voice Library
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Browse and test authorized multilingual narrator and character voices across
-          providers.
-        </p>
-      </header>
+    <div className="space-y-6 animate-fade-in-up">
+      <PageHeader
+        eyebrow="Casting"
+        title="Voices"
+        description="Every Gemini voice the studio can cast. Characters are matched to a voice automatically; preview any of them here."
+      />
 
-      <div className="rounded-xl border border-slate-800 bg-[#0d121d] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="rounded-xl border border-border bg-card/70 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
         <select
           value={provider}
           onChange={(e) => setProvider(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white"
+          className="rounded-lg border border-border bg-background/60 px-3 py-2 text-xs text-foreground"
         >
           <option value="gemini">Google Gemini TTS</option>
           <option value="google_tts">Google Cloud TTS</option>
@@ -74,7 +70,7 @@ export function VoiceLibraryClient() {
         <select
           value={languageFilter}
           onChange={(e) => setLanguageFilter(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white"
+          className="rounded-lg border border-border bg-background/60 px-3 py-2 text-xs text-foreground"
         >
           <option value="">All Languages</option>
           <option value="Hinglish">Hinglish</option>
@@ -99,11 +95,11 @@ export function VoiceLibraryClient() {
         value={sampleText}
         onChange={(e) => setSampleText(e.target.value)}
         placeholder="Preview sentence..."
-        className="w-full rounded-lg border border-slate-700 bg-[#0d121d] px-3.5 py-2.5 text-sm text-white"
+        className="w-full rounded-lg border border-border bg-card/70 px-3.5 py-2.5 text-sm text-foreground"
       />
 
       {error ? (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200 flex items-center gap-2">
+        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-500 dark:text-rose-200 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
           {error}
         </div>
@@ -119,21 +115,21 @@ export function VoiceLibraryClient() {
         {voices.map((v) => (
           <div
             key={v.voice_id}
-            className="rounded-xl border border-slate-800 bg-[#0d121d] p-4 flex items-center justify-between gap-4"
+            className="rounded-xl border border-border bg-card/70 p-4 flex items-center justify-between gap-4"
           >
             <div>
-              <div className="text-sm font-semibold text-white">{v.name}</div>
-              <div className="text-xs text-slate-400 mt-0.5">
+              <div className="text-sm font-semibold text-foreground">{v.name}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">
                 {v.gender} · {v.languages.join(", ")}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">
+              <div className="text-[11px] text-muted-foreground mt-1">
                 {v.sample_description}
               </div>
             </div>
             <button
               type="button"
               onClick={() => void handlePreview(v.voice_id)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-white shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.12] px-3 py-1.5 text-xs font-medium text-foreground shrink-0"
             >
               <Play className="h-3.5 w-3.5" />
               Test

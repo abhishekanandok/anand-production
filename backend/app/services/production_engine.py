@@ -290,6 +290,7 @@ class ProductionEngine:
                     {
                         "stage": "ready",
                         "engine": "motion_graphics",
+                        "model": "remotion",
                         "clip_url": asset_url(sc["project_id"], doc["output_path"]),
                     },
                 )
@@ -340,7 +341,13 @@ class ProductionEngine:
                             )
                         await progress(
                             sid,
-                            {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url},
+                            {
+                                "stage": "ready",
+                                "image_url": image.file_url,
+                                "clip_url": clip.file_url,
+                                "model": getattr(clip, "model", None),
+                                "clip_seconds": getattr(clip, "duration_seconds", None),
+                            },
                         )
                         return
                     except Exception as exc:
@@ -366,6 +373,7 @@ class ProductionEngine:
                     {
                         "stage": "ready",
                         "fallback": True,
+                        "model": "camera motion",
                         "image_url": image.file_url,
                         "error": f"{reason}; camera motion used",
                     },

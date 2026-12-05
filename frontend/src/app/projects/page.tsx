@@ -1,5 +1,8 @@
-import { DashboardClient } from "@/components/DashboardClient";
+import type { Metadata } from "next";
+import { VideoLibraryClient } from "@/components/VideoLibraryClient";
+
+export const metadata: Metadata = { title: "Videos" };
 
 export default function ProjectsPage() {
-  return <DashboardClient />;
+  return <VideoLibraryClient />;
 }

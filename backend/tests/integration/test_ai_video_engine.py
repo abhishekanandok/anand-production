@@ -347,3 +347,24 @@ async def test_motion_graphics_mode_scripts_without_research(tmp_path: Path) -> 
         ).json()["id"]
         res = await ac.post(f"/api/v1/projects/{pid}/script", json={})
         assert res.status_code == 200, res.text
+
+
+async def test_resilience_publishes_retry_and_fallback_events_to_the_production() -> None:
+    from app.core.exceptions import ProviderExecutionError
+    from app.providers.resilience import EVENT_LISTENER, run_with_fallback
+
+    events: list[dict] = []
+    token = EVENT_LISTENER.set(events.append)
+    try:
+
+        async def _call(model: str) -> str:
+            if model == "gemini-a":
+                raise ProviderExecutionError("busy", code="X", status_code=503, retryable=True)
+            return "ok"
+
+        await run_with_fallback(["gemini-a", "gemini-b"], _call, label="voice line 3", retries=1)
+    finally:
+        EVENT_LISTENER.reset(token)
+    kinds = [e["kind"] for e in events]
+    assert kinds == ["retry", "fallback", "recovered"]
+    assert events[0]["label"] == "voice line 3" and events[1]["model"] == "gemini-b"

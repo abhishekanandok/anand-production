@@ -130,8 +130,11 @@ export interface ProjectSummary {
   autonomous_mode?: boolean;
   target_audience?: string;
   tone?: string;
+  additional_instructions?: string;
   style_skill_ids?: string[];
   template_id?: string | null;
+  /** Poster image: the generated thumbnail, else the first keyframe. */
+  cover_url?: string | null;
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -249,6 +252,27 @@ export interface AutopilotStatusResponse {
   scenes?: AutopilotSceneProgress[];
   characters?: AutopilotCastMember[];
   music_url?: string | null;
+  /** Live resilience telemetry: retries, model fallbacks, pacing waits, refusals. */
+  events?: ProductionEvent[];
+  started_at?: string | null;
+}
+
+export type ProductionEventKind =
+  | "retry"
+  | "fallback"
+  | "pacing"
+  | "refused"
+  | "unavailable"
+  | "recovered";
+
+export interface ProductionEvent {
+  kind: ProductionEventKind | string;
+  /** What was being generated, e.g. "video clip 'Jump'" or "voice line 3". */
+  label: string;
+  model: string;
+  detail: string;
+  delay_seconds: number | null;
+  at: string;
 }
 
 export type ShotStage = "queued" | "keyframe" | "animating" | "ready" | "failed";
@@ -266,6 +290,10 @@ export interface AutopilotSceneProgress {
   error: string | null;
   fallback?: boolean;
   engine?: "ai_video" | "motion_graphics";
+  model?: string | null;
+  clip_seconds?: number | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 }
 
 export interface AutopilotCastMember {

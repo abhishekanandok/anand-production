@@ -1,492 +1,422 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { AlertCircle, ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { ApiClientError, studioApi } from "@/lib/api";
-import { TemplatePicker } from "@/components/TemplatePicker";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
-  CATEGORIES,
-  CONTENT_STYLES,
-  DURATION_PRESETS,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Clock,
+  Film,
+  Globe2,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
+import { ApiClientError, formatDuration, studioApi } from "@/lib/api";
+import { ENGINE_LABEL, TemplatePicker } from "@/components/TemplatePicker";
+import { FormatIcon, primaryButton, secondaryButton } from "@/components/StudioUI";
+import {
   LANGUAGES,
-  NARRATION_PREFERENCES,
   OUTPUT_FORMATS,
-  PRODUCTION_MODES,
-  type ContentStyle,
-  type NarrationPreference,
   type OutputFormat,
-  type ProductionMode,
-  type ProjectCategory,
   type ProjectLanguage,
   type VideoTemplate,
 } from "@/types/studio";
 
+const STEPS = [
+  { id: 0, label: "Details", hint: "Title and description" },
+  { id: 1, label: "Template", hint: "Look and pacing" },
+  { id: 2, label: "Configuration", hint: "Format, length, language" },
+] as const;
+
+const LENGTHS = [30, 45, 60, 90, 120, 180, 300];
+
+const FORMAT_HINT: Record<OutputFormat, string> = {
+  "YouTube 16:9": "Landscape · 1920×1080",
+  "Shorts 9:16": "Vertical · YouTube Shorts",
+  "Reels 9:16": "Vertical · Instagram Reels",
+  "Square 1:1": "Square · feeds",
+};
+
+/** Rough production plan for the summary panel (~4 s per shot, shots run in parallel). */
+function estimate(seconds: number) {
+  const shots = Math.max(3, Math.round(seconds / 4));
+  const minutes = Math.round(4 + shots * 0.35 + seconds / 30);
+  return { shots, minutes };
+}
+
 export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: string } = {}) {
   const router = useRouter();
-  const [topic, setTopic] = useState("");
+  const [step, setStep] = useState(0);
   const [title, setTitle] = useState("");
-  const [productionMode, setProductionMode] = useState<ProductionMode>("documentary");
-  const [category, setCategory] = useState<ProjectCategory>("Science");
-  const [language, setLanguage] = useState<ProjectLanguage>("Hinglish");
-  const [durationPreset, setDurationPreset] = useState<string>("60");
-  const [customSeconds, setCustomSeconds] = useState<string>("420");
-  const [contentStyle, setContentStyle] = useState<ContentStyle>("Documentary");
-  const [visualStyle, setVisualStyle] = useState("3D animation + cinematic AI video");
-  const [narrationPreference, setNarrationPreference] =
-    useState<NarrationPreference>("Multiple speakers");
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>("Shorts 9:16");
-  const [humorLevel, setHumorLevel] = useState("Moderate");
-  const [memeUsageEnabled, setMemeUsageEnabled] = useState(true);
-  const [autonomousMode, setAutonomousMode] = useState(true);
-  const [additionalInstructions, setAdditionalInstructions] = useState("");
-  const [targetAudience, setTargetAudience] = useState(
-    "General Indian & global YouTube audience"
-  );
-  const [tone, setTone] = useState("Engaging & informative");
-  const [maxBudgetUsd, setMaxBudgetUsd] = useState("");
+  const [description, setDescription] = useState("");
+  const [template, setTemplate] = useState<VideoTemplate | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(initialTemplateId ?? null);
-
-  const applyTemplate = (t: VideoTemplate | null) => {
-    setTemplateId(t?.id ?? null);
-    if (!t) return;
-    setOutputFormat(t.default_format);
-    const preset = DURATION_PRESETS.find((d) => d.seconds === t.default_seconds);
-    if (preset) {
-      setDurationPreset(String(preset.seconds));
-    } else {
-      setDurationPreset("custom");
-      setCustomSeconds(String(t.default_seconds));
-    }
-  };
-
+  const [format, setFormat] = useState<OutputFormat>("Shorts 9:16");
+  const [seconds, setSeconds] = useState(60);
+  const [language, setLanguage] = useState<ProjectLanguage>("Hinglish");
+  const [autoStart, setAutoStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const resolvedDuration =
-    durationPreset === "custom" ? Number(customSeconds) : Number(durationPreset);
+  const applyTemplate = (t: VideoTemplate | null) => {
+    setTemplate(t);
+    setTemplateId(t?.id ?? null);
+    if (!t) return;
+    setFormat(t.default_format);
+    setSeconds(t.default_seconds);
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // A template chosen elsewhere (?template=…) applies its defaults immediately.
+  useEffect(() => {
+    if (!initialTemplateId) return;
+    let active = true;
+    studioApi
+      .getVideoTemplate(initialTemplateId)
+      .then((t) => {
+        if (!active) return;
+        setTemplate(t);
+        setFormat(t.default_format);
+        setSeconds(t.default_seconds);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialTemplateId]);
+
+  const validateDetails = (): boolean => {
+    if (title.trim().length < 2) {
+      setError("Give the video a title (at least 2 characters).");
+      setStep(0);
+      return false;
+    }
+    return true;
+  };
+
+  const next = () => {
     setError(null);
+    if (step === 0 && !validateDetails()) return;
+    setStep((s) => Math.min(2, s + 1));
+  };
 
-    if (topic.trim().length < 2) {
-      setError("Please enter a video topic (at least 2 characters).");
-      return;
-    }
-    if (!Number.isFinite(resolvedDuration) || resolvedDuration < 15 || resolvedDuration > 7200) {
-      setError("Target duration must be between 15 seconds and 7200 seconds (2 hours).");
-      return;
-    }
-
+  const submit = async () => {
+    setError(null);
+    if (!validateDetails()) return;
     setSubmitting(true);
     try {
-      const parsedBudget = maxBudgetUsd.trim() ? Number(maxBudgetUsd) : undefined;
       const created = await studioApi.createProject({
-        topic: topic.trim(),
-        title: title.trim() || undefined,
-        production_mode: productionMode,
-        category,
-        language,
-        target_duration_seconds: Math.round(resolvedDuration),
-        content_style: contentStyle,
-        visual_style: visualStyle.trim() || "3D animation + cinematic AI video",
-        narration_preference: narrationPreference,
-        output_format: outputFormat,
-        humor_level: humorLevel,
-        meme_usage_enabled: memeUsageEnabled,
-        autonomous_mode: autonomousMode,
-        target_audience: targetAudience.trim() || undefined,
-        tone: tone.trim() || undefined,
-        additional_instructions: additionalInstructions.trim() || undefined,
+        title: title.trim(),
+        topic: title.trim(),
+        additional_instructions: description.trim() || undefined,
         template_id: templateId ?? undefined,
-        max_budget_usd:
-          parsedBudget !== undefined && Number.isFinite(parsedBudget) ? parsedBudget : undefined,
+        output_format: format,
+        target_duration_seconds: seconds,
+        language,
+        autonomous_mode: true,
       });
+      if (autoStart) {
+        await studioApi
+          .startProjectAutopilot(created.id, { youtube_trend_strategy: true, override_budget: true })
+          .catch(() => undefined); // the editor offers "Produce video" if this fails
+      }
       router.push(`/projects/${created.id}`);
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError(err.message);
-      } else {
-        setError("Failed to create project.");
-      }
+      setError(err instanceof ApiClientError ? err.message : "Could not create the video.");
       setSubmitting(false);
     }
   };
 
+  const plan = estimate(seconds);
+  const lengths = LENGTHS.includes(seconds) ? LENGTHS : [...LENGTHS, seconds].sort((a, b) => a - b);
+
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6 animate-fade-in-up">
       <div>
         <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200"
+          href="/projects"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Dashboard
+          <ArrowLeft className="h-3.5 w-3.5" /> Videos
         </Link>
-        <h1 className="text-2xl font-bold text-white mt-2">Create New Video Project</h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Define your topic, language, storytelling format, and visual direction.
+        <h1 className="mt-2 font-bricolage text-3xl font-bold tracking-tight text-foreground">New video</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Three quick steps. Everything else (research, script, cast, voices, shots, music and the
+          edit) is produced automatically.
         </p>
       </div>
+
+      {/* Stepper */}
+      <ol className="grid grid-cols-3 gap-2" aria-label="Steps">
+        {STEPS.map((s) => {
+          const done = step > s.id;
+          const current = step === s.id;
+          return (
+            <li key={s.id}>
+              <button
+                type="button"
+                onClick={() => (s.id < step || (s.id > step && validateDetails()) ? setStep(s.id) : undefined)}
+                aria-current={current ? "step" : undefined}
+                className={`w-full text-left rounded-xl border px-3 py-2.5 transition ${
+                  current
+                    ? "border-[#fe6e58] bg-[#fe6e58]/10"
+                    : done
+                      ? "border-border bg-card/70 hover:border-[#fe6e58]/40"
+                      : "border-border bg-card/40 hover:border-[#fe6e58]/30"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-6 w-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold transition ${
+                      done
+                        ? "bg-emerald-500 text-white"
+                        : current
+                          ? "bg-[#fe6e58] text-white"
+                          : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {done ? <Check className="h-3.5 w-3.5" /> : s.id + 1}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">{s.label}</span>
+                    <span className="hidden sm:block text-[11px] text-muted-foreground truncate">{s.hint}</span>
+                  </span>
+                </div>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
       {error ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 flex items-center gap-2.5 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex items-center gap-2.5 text-sm text-rose-500 dark:text-rose-200"
         >
-          <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
+          <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </div>
       ) : null}
 
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-2xl border border-slate-800 bg-[#0d121d] p-6 space-y-6"
-      >
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="topic" className="block text-sm font-medium text-slate-200">
-              Topic or Paste Full Prompt <span className="text-rose-400">*</span>
-            </label>
-            <input
-              id="topic"
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder='e.g. "The Mystery of Black Holes" or paste your full film brief'
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="additionalInstructions"
-              className="block text-sm font-medium text-slate-200"
-            >
-              Master Creative Prompt / Full Script &amp; Brand Brief{" "}
-              <span className="text-xs text-slate-500">(optional, up to 30,000 chars)</span>
-            </label>
-            <textarea
-              id="additionalInstructions"
-              rows={4}
-              value={additionalInstructions}
-              onChange={(e) => setAdditionalInstructions(e.target.value)}
-              placeholder="Paste scene-by-scene storyboard, brand colors, character voices, sound design, or strict guidelines here..."
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <span className="block text-sm font-medium text-slate-200 mb-1.5">
-              Template{" "}
-              <span className="text-xs text-slate-500">
-                (style, how shots are made, and the motion-design craft to follow)
-              </span>
-            </span>
-            <TemplatePicker
-              value={templateId}
-              onChange={applyTemplate}
-              onLoaded={(items) => {
-                const pre = items.find((t) => t.id === initialTemplateId);
-                if (pre) applyTemplate(pre);
-              }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="title" className="block text-sm font-medium text-slate-200">
-              Project Title <span className="text-xs text-slate-500">(optional)</span>
-            </label>
-            <input
-              id="title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Defaults to your topic if left blank"
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <span className="block text-sm font-medium text-slate-200 mb-1.5">
-              Production Mode
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {PRODUCTION_MODES.map((m) => {
-                const selected = productionMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setProductionMode(m.id)}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      selected
-                        ? "border-indigo-500 bg-indigo-500/15 text-white"
-                        : "border-slate-800 bg-[#07090f] text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    <div className="text-xs font-semibold">{m.label}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{m.description}</div>
-                  </button>
-                );
-              })}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+        <section className="rounded-2xl border border-border bg-card/70 p-5 sm:p-6 min-h-[360px]">
+          {step === 0 ? (
+            <div key="details" className="space-y-5 animate-slide-in">
+              <div>
+                <label htmlFor="video-title" className="block text-sm font-semibold text-foreground">
+                  Video title
+                </label>
+                <input
+                  id="video-title"
+                  type="text"
+                  autoFocus
+                  value={title}
+                  maxLength={140}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      next();
+                    }
+                  }}
+                  placeholder="e.g. Why do cats always land on their feet?"
+                  className="mt-2 w-full h-12 rounded-xl border border-border bg-background/60 px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-[#fe6e58] focus:outline-none focus:ring-2 focus:ring-[#fe6e58]/20"
+                />
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  The title is also the topic the studio researches.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="video-description" className="block text-sm font-semibold text-foreground">
+                  Description <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <textarea
+                  id="video-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={6}
+                  placeholder="What should the video cover? Key points, the story, who it is for, tone, a call to action…"
+                  className="mt-2 w-full rounded-xl border border-border bg-background/60 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#fe6e58] focus:outline-none focus:ring-2 focus:ring-[#fe6e58]/20 resize-y"
+                />
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  The more specific you are, the closer the script follows your idea.
+                </p>
+              </div>
             </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="category" className="block text-sm font-medium text-slate-200">
-              Category
-            </label>
-            <select
-              id="category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as ProjectCategory)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="language" className="block text-sm font-medium text-slate-200">
-              Language
-            </label>
-            <select
-              id="language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value as ProjectLanguage)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="duration" className="block text-sm font-medium text-slate-200">
-              Target Duration
-            </label>
-            <select
-              id="duration"
-              value={durationPreset}
-              onChange={(e) => setDurationPreset(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {DURATION_PRESETS.map((d) => (
-                <option key={d.seconds} value={String(d.seconds)}>
-                  {d.label}
-                </option>
-              ))}
-              <option value="custom">Custom (seconds)</option>
-            </select>
-            {durationPreset === "custom" ? (
-              <input
-                aria-label="Custom duration seconds"
-                type="number"
-                min={15}
-                max={7200}
-                value={customSeconds}
-                onChange={(e) => setCustomSeconds(e.target.value)}
-                className="mt-2 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          ) : step === 1 ? (
+            <div key="template" className="space-y-4 animate-slide-in">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Choose a template</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  A template sets the visual style, the shot mix and sensible format defaults.
+                </p>
+              </div>
+              <TemplatePicker
+                value={templateId}
+                onChange={applyTemplate}
+                onLoaded={(items) => {
+                  const pre = items.find((t) => t.id === initialTemplateId);
+                  if (pre) applyTemplate(pre);
+                }}
               />
-            ) : null}
-          </div>
-
-          <div>
-            <label htmlFor="outputFormat" className="block text-sm font-medium text-slate-200">
-              Output Format
-            </label>
-            <select
-              id="outputFormat"
-              value={outputFormat}
-              onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {OUTPUT_FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="contentStyle" className="block text-sm font-medium text-slate-200">
-              Content Style
-            </label>
-            <select
-              id="contentStyle"
-              value={contentStyle}
-              onChange={(e) => setContentStyle(e.target.value as ContentStyle)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {CONTENT_STYLES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="narration" className="block text-sm font-medium text-slate-200">
-              Narration Preference
-            </label>
-            <select
-              id="narration"
-              value={narrationPreference}
-              onChange={(e) =>
-                setNarrationPreference(e.target.value as NarrationPreference)
-              }
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            >
-              {NARRATION_PREFERENCES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="visualStyle" className="block text-sm font-medium text-slate-200">
-              Visual Style
-            </label>
-            <input
-              id="visualStyle"
-              type="text"
-              value={visualStyle}
-              onChange={(e) => setVisualStyle(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="humorLevel" className="block text-sm font-medium text-slate-200">
-              Humor &amp; Memes
-            </label>
-            <div className="mt-1.5 flex items-center gap-3">
-              <select
-                id="humorLevel"
-                value={humorLevel}
-                onChange={(e) => setHumorLevel(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="None">None</option>
-                <option value="Subtle">Subtle</option>
-                <option value="Moderate">Moderate</option>
-                <option value="High">High</option>
-              </select>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            </div>
+          ) : (
+            <div key="config" className="space-y-6 animate-slide-in">
+              <fieldset>
+                <legend className="text-sm font-semibold text-foreground">Format</legend>
+                <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Format">
+                  {OUTPUT_FORMATS.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      role="radio"
+                      aria-checked={format === f}
+                      onClick={() => setFormat(f)}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        format === f
+                          ? "border-[#fe6e58] bg-[#fe6e58]/10"
+                          : "border-border hover:border-[#fe6e58]/40"
+                      }`}
+                    >
+                      <FormatIcon format={f} className={`h-5 w-5 ${format === f ? "text-[#fe6e58]" : "text-muted-foreground"}`} />
+                      <div className="mt-2 text-xs font-semibold text-foreground">{f}</div>
+                      <div className="text-[10.5px] text-muted-foreground">{FORMAT_HINT[f]}</div>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="text-sm font-semibold text-foreground">Length</legend>
+                <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Length">
+                  {lengths.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      role="radio"
+                      aria-checked={seconds === sec}
+                      onClick={() => setSeconds(sec)}
+                      className={`h-9 rounded-full border px-4 text-xs transition ${
+                        seconds === sec
+                          ? "border-[#fe6e58] bg-[#fe6e58]/12 text-foreground font-semibold"
+                          : "border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {formatDuration(sec)}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="text-sm font-semibold text-foreground">Language</legend>
+                <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Language">
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      role="radio"
+                      aria-checked={language === l}
+                      onClick={() => setLanguage(l)}
+                      className={`h-9 rounded-full border px-4 text-xs transition ${
+                        language === l
+                          ? "border-[#fe6e58] bg-[#fe6e58]/12 text-foreground font-semibold"
+                          : "border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={memeUsageEnabled}
-                  onChange={(e) => setMemeUsageEnabled(e.target.checked)}
-                  className="rounded border-slate-600 bg-slate-900 text-indigo-500"
+                  checked={autoStart}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#fe6e58]"
                 />
-                Memes enabled
+                <span>
+                  <span className="block text-sm font-medium text-foreground">Start production right away</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Opens the editor and starts producing. Turn off to review first and press Produce later.
+                  </span>
+                </span>
               </label>
             </div>
-          </div>
-        </div>
+          )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label htmlFor="targetAudience" className="block text-sm font-medium text-slate-200">
-              Target Audience
-            </label>
-            <input
-              id="targetAudience"
-              type="text"
-              value={targetAudience}
-              onChange={(e) => setTargetAudience(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-            />
+          <div className="mt-6 pt-5 border-t border-border flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStep((s) => Math.max(0, s - 1));
+              }}
+              disabled={step === 0 || submitting}
+              className={secondaryButton}
+            >
+              <ArrowLeft className="h-4 w-4" /> Back
+            </button>
+            {step < 2 ? (
+              <button type="button" onClick={next} className={primaryButton}>
+                Continue <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button type="button" onClick={() => void submit()} disabled={submitting} className={primaryButton}>
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {submitting ? "Creating…" : autoStart ? "Create & produce" : "Create video"}
+              </button>
+            )}
           </div>
-          <div>
-            <label htmlFor="tone" className="block text-sm font-medium text-slate-200">
-              Tone
-            </label>
-            <input
-              id="tone"
-              type="text"
-              value={tone}
-              onChange={(e) => setTone(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="maxBudget" className="block text-sm font-medium text-slate-200">
-              Max Budget (USD)
-            </label>
-            <input
-              id="maxBudget"
-              type="number"
-              min={0}
-              step="0.5"
-              placeholder="Optional (e.g. 5.00)"
-              value={maxBudgetUsd}
-              onChange={(e) => setMaxBudgetUsd(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-[#07090f] px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-        </div>
+        </section>
 
-        <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-4 flex items-start justify-between gap-4">
-          <label className="flex items-start gap-3 text-xs text-slate-200 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={autonomousMode}
-              onChange={(e) => setAutonomousMode(e.target.checked)}
-              className="mt-0.5 rounded border-slate-600 bg-slate-900 text-indigo-500"
-            />
-            <span>
-              <span className="block font-semibold text-white">
-                YouTube-Trending Autonomous Autopilot (Recommended)
-              </span>
-              <span className="text-slate-400">
-                No manual stage-by-stage approvals. AI automatically picks trending hooks,
-                pacing, motion graphics/3D/Ken Burns visuals, subtitles, transitions, and
-                renders your finished video end-to-end.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-800">
-          <Link
-            href="/"
-            className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 transition"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 px-5 py-2 text-sm font-medium text-white transition"
-          >
-            <Sparkles className="h-4 w-4" />
-            {submitting
-              ? "Creating..."
-              : autonomousMode
-                ? "Create Project (Auto-Produce)"
-                : "Create Project"}
-          </button>
-        </div>
-      </form>
+        {/* Summary */}
+        <aside className="rounded-2xl border border-border bg-card/70 p-5 space-y-4 lg:sticky lg:top-6" aria-label="Summary">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Summary</p>
+            <p className="mt-2 font-bricolage text-lg font-semibold text-foreground leading-snug">
+              {title.trim() || "Untitled video"}
+            </p>
+            {description.trim() ? (
+              <p className="mt-1 text-xs text-muted-foreground line-clamp-3">{description.trim()}</p>
+            ) : null}
+          </div>
+          <dl className="space-y-2 text-xs">
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Film className="h-3.5 w-3.5" /> Template</dt>
+              <dd className="text-foreground font-medium text-right">
+                {template ? `${template.name}` : templateId ? templateId : "AI decides"}
+              </dd>
+            </div>
+            {template ? (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground pl-5">Engine</dt>
+                <dd className="text-foreground text-right">{ENGINE_LABEL[template.engine]}</dd>
+              </div>
+            ) : null}
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><FormatIcon format={format} /> Format</dt>
+              <dd className="text-foreground font-medium">{format}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Length</dt>
+              <dd className="text-foreground font-medium">{formatDuration(seconds)}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5" /> Language</dt>
+              <dd className="text-foreground font-medium">{language}</dd>
+            </div>
+          </dl>
+          <div className="rounded-xl bg-foreground/[0.04] border border-border p-3 text-xs space-y-1">
+            <div className="flex justify-between"><span className="text-muted-foreground">Shots (approx.)</span><span className="text-foreground font-semibold tabular-nums">~{plan.shots}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Production time</span><span className="text-foreground font-semibold tabular-nums">~{plan.minutes} min</span></div>
+            <p className="pt-1 text-[10.5px] text-muted-foreground">
+              Shots are animated in parallel; the editor shows live progress, cost and ETA.
+            </p>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
