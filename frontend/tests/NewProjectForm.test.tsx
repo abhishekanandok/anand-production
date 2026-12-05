@@ -64,56 +64,44 @@ describe("NewProjectForm", () => {
     spy.mockRestore();
   });
 
-  it("applies a style chosen in Style Studio to the new project", async () => {
-    vi.spyOn(studioApi, "listSkills").mockResolvedValueOnce([
+  it("applies a template chosen from the gallery, including its defaults", async () => {
+    vi.spyOn(studioApi, "listVideoTemplates").mockResolvedValueOnce([
       {
-        id: "style-1",
-        skill_id: "style-1",
-        version: 3,
-        name: "Cinematic Object Documentary",
-        description: "Warm photoreal object storytelling",
-        visual_style: "",
-        camera_language: "",
-        composition_rules: [],
-        lighting_rules: [],
-        animation_techniques: [],
-        motion_graphics_techniques: [],
-        transition_rules: [],
-        editing_rhythm: "",
-        audio_design_principles: [],
-        reusable_prompts: [],
-        example_scenes: [],
-        remotion_templates: [],
-        blender_templates: [],
-        observed_characteristics: [],
-        inferred_techniques: [],
-        verified_methods: [],
-        skill_kind: "master_style",
-        learned_lessons: ["Hook in the first second"],
-        confidence: 0.9,
-        validation_status: "approved",
-        source_references: [],
-        feedback_notes: [],
-        created_at: "2026-12-02T09:00:00Z",
-        updated_at: "2026-12-02T09:00:00Z",
+        id: "data-story",
+        name: "Data Story",
+        tagline: "Animated charts",
+        description: "",
+        category: "Data",
+        engine: "hybrid",
+        default_format: "YouTube 16:9",
+        default_seconds: 90,
+        style_skill_id: "builtin-style-data-story",
+        shot_mix: "",
+        motion_graphics_kinds: [],
+        craft_skills: [],
+        example_topics: [],
+        accent: "#0ea5e9",
       },
     ]);
     const spy = vi
       .spyOn(studioApi, "createProject")
       .mockResolvedValueOnce({ id: "proj-9" } as Awaited<ReturnType<typeof studioApi.createProject>>);
 
-    render(<NewProjectForm initialStyleSkillId="style-1" />);
-    const styleBtn = await screen.findByRole("button", { name: /Cinematic Object Documentary/i });
-    expect(styleBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/1 lessons learned/i)).toBeInTheDocument();
+    render(<NewProjectForm initialTemplateId="data-story" />);
+    const card = await screen.findByRole("radio", { name: "Data Story" });
+    expect(card).toHaveAttribute("aria-checked", "true");
 
     fireEvent.change(screen.getByLabelText(/topic/i), {
-      target: { value: "The woman who invented the compiler" },
+      target: { value: "How UPI took over payments" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create project/i }));
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
-        expect.objectContaining({ style_skill_ids: ["style-1"] })
+        expect.objectContaining({
+          template_id: "data-story",
+          output_format: "YouTube 16:9",
+          target_duration_seconds: 90,
+        })
       )
     );
     spy.mockRestore();

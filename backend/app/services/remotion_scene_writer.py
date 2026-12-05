@@ -66,6 +66,9 @@ REMOTION SCENE RULES (must follow exactly):
    and hold still so the cut lands on a clean frame.
 9. Use the style palette given. Numbers count up with Math.round on interpolated values.
 10. TypeScript must compile under strict mode: type every prop and array explicitly.
+11. NO dashboard/HUD chrome: no status pills, "LIVE"/"PHASE"/"PROTOCOL" labels, fake IDs,
+    corner brackets, scanlines or decorative micro-text. Every element on screen must carry
+    the message. A chart or phone UI is fine when the shot is about data or a chat.
 """
 
 
@@ -217,7 +220,12 @@ class RemotionSceneWriter:
         return int(data.get("score") or 0), [str(p) for p in data.get("problems") or []]
 
     async def produce(
-        self, scene: dict[str, Any], style: ProjectStyle, *, project_id: str
+        self,
+        scene: dict[str, Any],
+        style: ProjectStyle,
+        *,
+        project_id: str,
+        beat_frames: list[int] | None = None,
     ) -> dict[str, Any]:
         """Write, check, render and store one motion-graphics shot. Returns the asset doc."""
         if not self.available():
@@ -231,7 +239,12 @@ class RemotionSceneWriter:
         seconds = float(scene.get("duration_seconds") or 4.0) + 0.6
         frames = max(30, math.ceil(seconds * FPS))
         system, user = self._prompt(scene, style, width, height, frames)
-        cache_key = hashlib.sha256(f"remotion-scene:v3:{system}:{user}".encode()).hexdigest()
+        if beat_frames:
+            user = (
+                f"{user}\n\nMUSIC BEATS in this shot (frame numbers): {beat_frames[:24]}. "
+                "Land key entrances, pops and emphasis on these frames (beat-sync)."
+            )
+        cache_key = hashlib.sha256(f"remotion-scene:v4:{system}:{user}".encode()).hexdigest()
         cached = await self._asset_repo.find_cached_asset(project_id=project_id, cache_key=cache_key)
         if cached and (self._storage.root.parent / cached["output_path"]).exists():
             return cached

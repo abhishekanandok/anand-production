@@ -5,7 +5,7 @@ import { useState } from "react";
 import { AlertCircle, ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { ApiClientError, studioApi } from "@/lib/api";
-import { StyleSkillPicker } from "@/components/StyleSkillPicker";
+import { TemplatePicker } from "@/components/TemplatePicker";
 import {
   CATEGORIES,
   CONTENT_STYLES,
@@ -20,9 +20,10 @@ import {
   type ProductionMode,
   type ProjectCategory,
   type ProjectLanguage,
+  type VideoTemplate,
 } from "@/types/studio";
 
-export function NewProjectForm({ initialStyleSkillId }: { initialStyleSkillId?: string } = {}) {
+export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: string } = {}) {
   const router = useRouter();
   const [topic, setTopic] = useState("");
   const [title, setTitle] = useState("");
@@ -45,9 +46,20 @@ export function NewProjectForm({ initialStyleSkillId }: { initialStyleSkillId?: 
   );
   const [tone, setTone] = useState("Engaging & informative");
   const [maxBudgetUsd, setMaxBudgetUsd] = useState("");
-  const [styleSkillIds, setStyleSkillIds] = useState<string[]>(
-    initialStyleSkillId ? [initialStyleSkillId] : []
-  );
+  const [templateId, setTemplateId] = useState<string | null>(initialTemplateId ?? null);
+
+  const applyTemplate = (t: VideoTemplate | null) => {
+    setTemplateId(t?.id ?? null);
+    if (!t) return;
+    setOutputFormat(t.default_format);
+    const preset = DURATION_PRESETS.find((d) => d.seconds === t.default_seconds);
+    if (preset) {
+      setDurationPreset(String(preset.seconds));
+    } else {
+      setDurationPreset("custom");
+      setCustomSeconds(String(t.default_seconds));
+    }
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +100,7 @@ export function NewProjectForm({ initialStyleSkillId }: { initialStyleSkillId?: 
         target_audience: targetAudience.trim() || undefined,
         tone: tone.trim() || undefined,
         additional_instructions: additionalInstructions.trim() || undefined,
-        style_skill_ids: styleSkillIds.length > 0 ? styleSkillIds : undefined,
+        template_id: templateId ?? undefined,
         max_budget_usd:
           parsedBudget !== undefined && Number.isFinite(parsedBudget) ? parsedBudget : undefined,
       });
@@ -166,7 +178,22 @@ export function NewProjectForm({ initialStyleSkillId }: { initialStyleSkillId?: 
             />
           </div>
 
-          <StyleSkillPicker value={styleSkillIds} onChange={setStyleSkillIds} />
+          <div>
+            <span className="block text-sm font-medium text-slate-200 mb-1.5">
+              Template{" "}
+              <span className="text-xs text-slate-500">
+                (style, how shots are made, and the motion-design craft to follow)
+              </span>
+            </span>
+            <TemplatePicker
+              value={templateId}
+              onChange={applyTemplate}
+              onLoaded={(items) => {
+                const pre = items.find((t) => t.id === initialTemplateId);
+                if (pre) applyTemplate(pre);
+              }}
+            />
+          </div>
 
           <div>
             <label htmlFor="title" className="block text-sm font-medium text-slate-200">

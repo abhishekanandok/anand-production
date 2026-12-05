@@ -29,6 +29,7 @@ from app.services.motion_prompt import (
     build_safe_keyframe_prompt,
     build_safe_motion_prompt,
 )
+from app.services.music_analysis import BeatGrid, analyze_beats, choose_offset
 from app.services.style_context import ProjectStyle
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,8 @@ class ProductionEngine:
         motion_graphics_writer: Any = None,
     ) -> None:
         self._mg_writer = motion_graphics_writer
+        self.beat_grid: BeatGrid | None = None
+        self.music_ready = asyncio.Event()
         self._settings = settings
         self._storage = storage
         self._assets = asset_service
@@ -223,6 +226,7 @@ class ProductionEngine:
         }
         sem = asyncio.Semaphore(max(1, concurrency))
         mg_sem = asyncio.Semaphore(2)  # Remotion renders are CPU-heavy
+        total_seconds = sum(float(x.get("duration_seconds") or 0.0) for x in scenes)
         failed: list[str] = []
         # Circuit breaker: once the video model's quota is confirmed exhausted, stop calling
         # it and give the remaining shots camera motion on their keyframes instead.
@@ -236,7 +240,21 @@ class ProductionEngine:
                 return False
             try:
                 await progress(sc["id"], {"stage": "animating", "engine": "motion_graphics"})
-                doc = await writer.produce(sc, style, project_id=sc["project_id"])
+                beats: list[int] = []
+                try:  # let motion hit the music: wait (briefly) for the beat grid
+                    await asyncio.wait_for(self.music_ready.wait(), timeout=150)
+                except TimeoutError:
+                    pass
+                if self.beat_grid is not None:
+                    beats = self.beat_grid.shot_beat_frames(
+                        float(sc.get("start_seconds") or 0.0),
+                        float(sc.get("duration_seconds") or 4.0),
+                        30,
+                        total_seconds,
+                    )
+                doc = await writer.produce(
+                    sc, style, project_id=sc["project_id"], beat_frames=beats
+                )
                 await progress(
                     sc["id"],
                     {
@@ -338,8 +356,24 @@ class ProductionEngine:
     async def generate_music(
         self, project: dict[str, Any], style: ProjectStyle, scenes: list[dict[str, Any]]
     ) -> str | None:
-        prompt = music_prompt_for(project, style, scenes)
-        asset = await self._assets.generate_project_music(
-            project["id"], prompt, music_adapter_factory=self._music_factory
-        )
-        return asset.file_url
+        try:
+            prompt = music_prompt_for(project, style, scenes)
+            asset = await self._assets.generate_project_music(
+                project["id"], prompt, music_adapter_factory=self._music_factory
+            )
+            path = self._storage.root.parent / asset.output_path
+            grid = await asyncio.to_thread(analyze_beats, path)
+            if grid is not None:
+                cuts = [float(sc.get("start_seconds") or 0.0) for sc in scenes]
+                grid = choose_offset(grid, cuts)
+                self.beat_grid = grid
+                await self._asset_repo.update_asset(asset.id, {"beat_grid": grid.to_dict()})
+                logger.info(
+                    "[Engine] Score %.0f BPM; music offset %.2fs puts %d%% of cuts on a beat",
+                    grid.tempo_bpm,
+                    grid.offset,
+                    round(grid.alignment * 100),
+                )
+            return asset.file_url
+        finally:
+            self.music_ready.set()

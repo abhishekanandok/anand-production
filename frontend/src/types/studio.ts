@@ -131,6 +131,7 @@ export interface ProjectSummary {
   target_audience?: string;
   tone?: string;
   style_skill_ids?: string[];
+  template_id?: string | null;
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -215,6 +216,7 @@ export interface ProjectCreatePayload {
   tone?: string;
   additional_instructions?: string;
   style_skill_ids?: string[];
+  template_id?: string;
   max_budget_usd?: number | null;
   idempotency_key?: string;
 }
@@ -263,6 +265,7 @@ export interface AutopilotSceneProgress {
   clip_url: string | null;
   error: string | null;
   fallback?: boolean;
+  engine?: "ai_video" | "motion_graphics";
 }
 
 export interface AutopilotCastMember {
@@ -1075,104 +1078,11 @@ export interface RemotionRenderResponse {
 
 // Reference Video Learning Studio, Skill Library, AI Director & Quality Evaluation
 
-export interface ReferenceCollection {
-  id: string;
-  name: string;
-  description: string;
-  reference_count: number;
-  created_at: string;
-  updated_at: string;
-}
 
-export interface ReferenceTechnicalMetadata {
-  duration_seconds: number;
-  width: number;
-  height: number;
-  fps: number;
-  video_codec: string;
-  audio_codec: string;
-  has_audio: boolean;
-  bitrate_kbps: number;
-  file_size_bytes: number;
-}
 
-export interface ReferenceScene {
-  id: string;
-  reference_id: string;
-  scene_index: number;
-  start_seconds: number;
-  end_seconds: number;
-  duration_seconds: number;
-  motion_score: number;
-  needs_temporal_analysis: boolean;
-  keyframe_path: string | null;
-  keyframe_url: string | null;
-  sampled_frame_paths: string[];
-  sampled_frame_urls: string[];
-  clip_path: string | null;
-  clip_url: string | null;
-  transcript_excerpt: string;
-  analysis: Record<string, unknown> | null;
-}
 
-export interface ReferenceVideo {
-  id: string;
-  name: string;
-  description: string;
-  collection_id: string | null;
-  source_type: "upload" | "url"; // "url" only on legacy imports; new references are local files
-  source_url: string | null;
-  source_filename: string;
-  status: "pending" | "processing" | "ingested" | "analyzing" | "analyzed" | "failed";
-  progress_pct: number;
-  current_step: string;
-  detail: string;
-  technical_metadata: ReferenceTechnicalMetadata;
-  transcript_text: string;
-  scene_count: number;
-  keyframe_count: number;
-  analyzed_scene_count?: number;
-  analysis_artifact_path: string | null;
-  style_profile?: ReferenceStyleProfile | null;
-  pacing?: ReferencePacingStats | null;
-  error_message: string | null;
-  recent_logs: string[];
-  created_at: string;
-  updated_at: string;
-}
 
-export interface ReferenceStyleProfile {
-  style_name: string;
-  one_line_summary: string;
-  genre_format: string;
-  hook_formula: string;
-  narrative_structure: string[];
-  narration_style: string;
-  visual_look: string;
-  image_prompt_style: string;
-  color_grade: string;
-  grade_preset: string;
-  lighting: string;
-  camera_language: string;
-  typography_and_text: string;
-  pacing: string;
-  music_and_sound: string;
-  signature_moves: string[];
-  do_rules: string[];
-  dont_rules: string[];
-  normalized_transitions?: string[];
-}
 
-export interface ReferencePacingStats {
-  scene_count: number;
-  total_seconds: number;
-  avg_shot_seconds: number;
-  median_shot_seconds: number;
-  min_shot_seconds: number;
-  max_shot_seconds: number;
-  cuts_per_minute: number;
-  pct_shots_under_2s: number;
-}
 
 export interface StudioLearning {
   id: string;
@@ -1247,11 +1157,6 @@ export interface CreativeSkillVersion {
   created_at: string;
 }
 
-export interface SkillComparison {
-  skills: CreativeSkill[];
-  shared_techniques: string[];
-  complementary_combinations: string[];
-}
 
 export interface DirectorSceneSpec {
   order_index: number;
@@ -1330,4 +1235,23 @@ export interface QualityEvaluation {
     new_version: number;
   }[];
   created_at: string;
+}
+
+export type TemplateEngine = "ai_video" | "hybrid" | "motion_graphics";
+
+export interface VideoTemplate {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: string;
+  engine: TemplateEngine;
+  default_format: OutputFormat;
+  default_seconds: number;
+  style_skill_id: string | null;
+  shot_mix: string;
+  motion_graphics_kinds: string[];
+  craft_skills: { id: string; name: string; description: string }[];
+  example_topics: string[];
+  accent: string;
 }

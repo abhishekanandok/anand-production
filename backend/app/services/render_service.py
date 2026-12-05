@@ -553,6 +553,19 @@ class RenderService:
                         if first_bgm:
                             bgm_path = first_bgm
 
+            music_offset = 0.0
+            if bgm_path is not None:
+                bgm_doc = next(
+                    (
+                        a
+                        for a in assets
+                        if a.get("beat_grid") and self._resolve_disk_path(a["output_path"]) == bgm_path
+                    ),
+                    None,
+                )
+                if bgm_doc:
+                    music_offset = float(bgm_doc["beat_grid"].get("offset") or 0.0)
+
             sfx_tracks: list[tuple[Path, float]] = []
             sfx_dir = self._storage.resolve_within_root(
                 "projects", sanitize_filename(project_id), "assets", "sfx"
@@ -587,6 +600,7 @@ class RenderService:
                 "scene_transitions": scene_transitions,
                 "scene_durations": render_durations,
                 "transition_overlaps": overlaps,
+                "music_offset": music_offset,
                 "background_music_path": bgm_path,
                 "duck_background_music": bool(opts.get("duck_background_music", True)),
                 "sfx_tracks": sfx_tracks,

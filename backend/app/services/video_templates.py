@@ -244,7 +244,7 @@ TEMPLATES: tuple[VideoTemplate, ...] = (
         ),
         category="Shorts",
         engine="motion_graphics",
-        style_skill_id=None,
+        style_skill_id="builtin-style-bold-kinetic-type",
         craft_skill_ids=(
             "kinetic-typography-skills/kinetic-typography",
             "motion-design-skills/beat-sync-editing",

@@ -9,17 +9,18 @@ import { useAutopilotWorker } from "@/lib/useAutopilotWorker";
 import {
   LANGUAGES,
   type AutopilotStatusResponse,
-  type CreativeSkill,
   type GlobalCostSummary,
   type OutputFormat,
   type ProjectLanguage,
   type ProjectSummary,
+  type VideoTemplate,
 } from "@/types/studio";
 
 type DashboardFilter = "all" | "running" | "completed";
 
 const LENGTHS: { seconds: number; label: string }[] = [
   { seconds: 30, label: "30s" },
+  { seconds: 45, label: "45s" },
   { seconds: 60, label: "1 min" },
   { seconds: 90, label: "90s" },
   { seconds: 180, label: "3 min" },
@@ -49,7 +50,7 @@ export function DashboardClient() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [costs, setCosts] = useState<GlobalCostSummary | null>(null);
-  const [styles, setStyles] = useState<CreativeSkill[]>([]);
+  const [templates, setTemplates] = useState<VideoTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; hint?: string | null } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export function DashboardClient() {
   const [query, setQuery] = useState("");
 
   const [topic, setTopic] = useState("");
-  const [styleId, setStyleId] = useState("");
+  const [templateId, setTemplateId] = useState("");
   const [language, setLanguage] = useState<ProjectLanguage>("Hinglish");
   const [format, setFormat] = useState<OutputFormat>("Shorts 9:16");
   const [seconds, setSeconds] = useState(60);
@@ -69,7 +70,7 @@ export function DashboardClient() {
       Promise.all([
         studioApi.listProjects(),
         studioApi.getCostSummary(),
-        studioApi.listSkills().catch(() => [] as CreativeSkill[]),
+        studioApi.listVideoTemplates().catch(() => [] as VideoTemplate[]),
       ]),
     []
   );
@@ -77,15 +78,11 @@ export function DashboardClient() {
   useEffect(() => {
     let active = true;
     fetchAll()
-      .then(([projRes, costRes, skills]) => {
+      .then(([projRes, costRes, tpls]) => {
         if (!active) return;
         setProjects(projRes.items);
         setCosts(costRes);
-        setStyles(
-          skills.filter(
-            (s) => s.skill_kind === "master_style" && s.validation_status !== "rejected"
-          )
-        );
+        setTemplates(tpls);
         setError(null);
       })
       .catch((err) => {
@@ -135,7 +132,7 @@ export function DashboardClient() {
         output_format: format,
         target_duration_seconds: seconds,
         autonomous_mode: true,
-        style_skill_ids: styleId ? [styleId] : undefined,
+        template_id: templateId || undefined,
       });
       await studioApi.startProjectAutopilot(created.id, {
         youtube_trend_strategy: true,
@@ -210,15 +207,22 @@ export function DashboardClient() {
 
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Style"
-              value={styleId}
-              onChange={(e) => setStyleId(e.target.value)}
+              aria-label="Template"
+              value={templateId}
+              onChange={(e) => {
+                setTemplateId(e.target.value);
+                const t = templates.find((x) => x.id === e.target.value);
+                if (t) {
+                  setFormat(t.default_format);
+                  setSeconds(t.default_seconds);
+                }
+              }}
               className="rounded-full border border-border bg-card/75 px-3 py-1 text-xs text-foreground"
             >
-              <option value="">Style: let the AI decide</option>
-              {styles.map((s) => (
-                <option key={s.id} value={s.id}>
-                  Style: {s.name}
+              <option value="">Template: let the AI decide</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Template: {t.name}
                 </option>
               ))}
             </select>

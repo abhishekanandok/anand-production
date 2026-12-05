@@ -49,6 +49,39 @@ def _style(**fields: Any) -> dict[str, Any]:
 
 BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
     _style(
+        id="builtin-style-bold-kinetic-type",
+        name="Bold Kinetic Type",
+        description=(
+            "Words are the visuals: huge, heavy type in a few saturated colour fields, "
+            "slamming and sliding on the beat."
+        ),
+        animation_medium="Kinetic typography motion graphics",
+        visual_style=(
+            "Bold editorial typography on flat saturated colour fields (cream, tomato red, "
+            "electric blue, sunflower yellow); one or two colours per shot; no UI chrome."
+        ),
+        camera_language="Locked frame; scale punches and whip slides between phrases.",
+        composition_rules=[
+            "One phrase per shot, set as large as the safe area allows.",
+            "The key word is the biggest, boldest or a different colour.",
+        ],
+        lighting_rules=["Flat colour fields with strong contrast between type and background."],
+        animation_techniques=["Word-by-word slams", "Mask reveals", "Scale punches on the beat"],
+        motion_graphics_techniques=["Kinetic headline", "Colour-field wipes between phrases"],
+        transition_rules=["Hard cuts and colour wipes on the beat."],
+        editing_rhythm="A new phrase every 1.5-3 s, cut on the beat.",
+        grade_preset="none",
+        preferred_transitions=["cut", "wipe", "zoom_in", "flash_white"],
+        preferred_visual_types=["text_animation", "remotion_motion_graphics"],
+        target_shot_seconds=2.5,
+        narration_style="Short, punchy declarative lines with a strong rhythm.",
+        hook_formula="A contrarian one-liner in the first second.",
+        script_structure=["Contrarian hook", "Three punchy beats", "Payoff line"],
+        signature_moves=["Key word slams in larger and in the accent colour"],
+        do_rules=["Huge type, few words, saturated colour"],
+        dont_rules=["No dark dashboard screens", "No decorative micro-text"],
+    ),
+    _style(
         id="builtin-style-flat-2d-explainer",
         name="Flat 2D Animated Explainer",
         description=(

@@ -1,28 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, Box, CheckCircle2, Layers } from "lucide-react";
-import { ApiClientError, studioApi } from "@/lib/api";
-import type { TemplateCatalogResponse } from "@/types/studio";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Wand2 } from "lucide-react";
+import { ApiClientError, formatDuration, studioApi } from "@/lib/api";
+import { ENGINE_LABEL } from "@/components/TemplatePicker";
+import { StudioMemoryPanel } from "@/components/StudioMemoryPanel";
+import type { VideoTemplate } from "@/types/studio";
 
+/** Template gallery: pick the recipe for a new video. */
 export function TemplatesClient() {
-  const [catalog, setCatalog] = useState<TemplateCatalogResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<VideoTemplate[]>([]);
+  const [category, setCategory] = useState("All");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     studioApi
-      .list3DTemplates()
-      .then((res) => {
-        if (!active) return;
-        setCatalog(res);
-      })
+      .listVideoTemplates()
+      .then((items) => active && setTemplates(items))
       .catch((err) => {
-        if (!active) return;
-        setError(
-          err instanceof ApiClientError ? err.message : "Failed to load 3D templates."
-        );
+        if (active) setError(err instanceof ApiClientError ? err.message : "Could not load templates.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -32,98 +31,117 @@ export function TemplatesClient() {
     };
   }, []);
 
-  if (loading) {
-    return (
-      <div className="h-48 rounded-xl border border-slate-800 bg-[#0d121d] animate-pulse" />
-    );
-  }
+  const categories = useMemo(
+    () => ["All", ...Array.from(new Set(templates.map((t) => t.category)))],
+    [templates]
+  );
+  const shown = category === "All" ? templates : templates.filter((t) => t.category === category);
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Layers className="h-6 w-6 text-indigo-400" />
-            Blender 3D Scene Templates
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Controllable, reusable 3D environments and character stages rendered via
-            Blender CLI.
-          </p>
+    <div className="space-y-8 animate-fade-in-up">
+      <header className="glass-surface p-6 space-y-3">
+        <h1 className="font-bricolage text-3xl font-bold text-foreground">Templates</h1>
+        <p className="text-sm text-muted-foreground max-w-3xl">
+          Each template is a complete production recipe: a visual style, how every shot is made
+          (AI animation, code-animated motion graphics, or both) and professional motion-design
+          craft skills that guide the script, shot plan and animation.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCategory(c)}
+              className={`rounded-full border px-3 py-1 text-xs transition ${
+                category === c
+                  ? "border-primary bg-primary/15 text-foreground font-semibold"
+                  : "border-border text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {c}
+            </button>
+          ))}
         </div>
-
-        {catalog ? (
-          <div
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium ${
-              catalog.blender_installed
-                ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                : "border-amber-500/30 bg-amber-500/15 text-amber-300"
-            }`}
-          >
-            {catalog.blender_installed ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                Blender Ready ({catalog.blender_executable})
-              </>
-            ) : (
-              <>
-                <AlertTriangle className="h-4 w-4" />
-                Blender Not Installed Yet
-              </>
-            )}
-          </div>
-        ) : null}
       </header>
 
       {error ? (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-sm text-rose-200">
+        <div role="alert" className="glass-surface border-rose-500/45 bg-rose-500/10 p-4 text-sm text-rose-500">
           {error}
         </div>
       ) : null}
 
-      {catalog ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {catalog.templates.map((tpl) => (
-            <div
-              key={tpl.template_id}
-              className="rounded-xl border border-slate-800 bg-[#0d121d] p-5 space-y-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm font-semibold text-white flex items-center gap-2">
-                    <Box className="h-4 w-4 text-indigo-400" />
-                    {tpl.name}
-                  </div>
-                  <div className="text-[11px] text-cyan-300 mt-0.5">{tpl.category}</div>
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-56 glass-surface animate-pulse" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {shown.map((t) => (
+            <article key={t.id} className="glass-surface p-5 flex flex-col gap-3">
+              <div className="h-1.5 rounded-full" style={{ backgroundColor: t.accent }} />
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="font-bricolage text-base font-bold text-foreground">{t.name}</h2>
+                  <span className="shrink-0 rounded-full bg-muted/70 px-2 py-0.5 text-[10px] text-muted-foreground">
+                    {t.category}
+                  </span>
                 </div>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-mono text-slate-300">
-                  {tpl.template_id}
-                </span>
+                <p className="text-xs text-muted-foreground mt-1">{t.description}</p>
               </div>
-
-              <p className="text-xs text-slate-300">{tpl.description}</p>
-
-              <div className="flex flex-wrap gap-1.5">
-                {tpl.supported_aspect_ratios.map((ar) => (
+              <dl className="space-y-1.5 text-[11px]">
+                <div>
+                  <dt className="inline font-semibold text-foreground">Engine: </dt>
+                  <dd className="inline text-muted-foreground">{ENGINE_LABEL[t.engine]}</dd>
+                </div>
+                <div>
+                  <dt className="inline font-semibold text-foreground">Shots: </dt>
+                  <dd className="inline text-muted-foreground">{t.shot_mix}</dd>
+                </div>
+                {t.motion_graphics_kinds.length > 0 ? (
+                  <div>
+                    <dt className="inline font-semibold text-foreground">Motion graphics: </dt>
+                    <dd className="inline text-muted-foreground">{t.motion_graphics_kinds.join(", ")}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt className="inline font-semibold text-foreground">Defaults: </dt>
+                  <dd className="inline text-muted-foreground">
+                    {t.default_format} · {formatDuration(t.default_seconds)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="flex flex-wrap gap-1">
+                {t.craft_skills.map((sk) => (
                   <span
-                    key={ar}
-                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300"
+                    key={sk.id}
+                    title={sk.description}
+                    className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground"
                   >
-                    {ar}
+                    <BookOpen className="h-2.5 w-2.5" />
+                    {sk.name}
                   </span>
                 ))}
               </div>
-
-              <div className="rounded-lg bg-[#07090f] p-2.5 text-[11px] font-mono text-slate-400">
-                Defaults:{" "}
-                {Object.entries(tpl.default_parameters)
-                  .map(([k, v]) => `${k}=${String(v)}`)
-                  .join(", ")}
-              </div>
-            </div>
+              {t.example_topics.length > 0 ? (
+                <p className="text-[11px] text-muted-foreground italic">
+                  e.g. &ldquo;{t.example_topics[0]}&rdquo;
+                </p>
+              ) : null}
+              <Link
+                href={`/projects/new?template=${encodeURIComponent(t.id)}`}
+                className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                Use this template
+              </Link>
+            </article>
           ))}
         </div>
-      ) : null}
+      )}
+
+      <StudioMemoryPanel />
     </div>
   );
 }

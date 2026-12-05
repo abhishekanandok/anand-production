@@ -34,3 +34,6 @@ storage/
 Thumbs.db
 .vscode/
 .idea/
+
+# AI-written Remotion scenes (runtime output)
+remotion/generated-scenes/

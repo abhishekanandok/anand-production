@@ -105,6 +105,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const [assets, setAssets] = useState<AssetDetail[]>([]);
   const [exports, setExports] = useState<ExportItem[]>([]);
   const [selectedShot, setSelectedShot] = useState<string | null>(null);
+  const [templateName, setTemplateName] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -137,7 +138,16 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
     let active = true;
     studioApi
       .getProject(projectId)
-      .then((p) => active && setProject(p))
+      .then((p) => {
+        if (!active) return;
+        setProject(p);
+        if (p.template_id) {
+          studioApi
+            .getVideoTemplate(p.template_id)
+            .then((t) => active && setTemplateName(t.name))
+            .catch(() => {});
+        }
+      })
       .catch((err) => {
         if (active) {
           setError(err instanceof ApiClientError ? err.message : "Could not load this video.");
@@ -241,7 +251,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
           </h1>
           <p className="text-xs text-muted-foreground">
             {project
-              ? `${project.output_format} · ${project.language} · ${project.target_duration_seconds}s target`
+              ? `${templateName ? `${templateName} · ` : ""}${project.output_format} · ${project.language} · ${project.target_duration_seconds}s target`
               : ""}
           </p>
         </div>
@@ -513,6 +523,11 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
                           s.stage === "ready" ? "" : "opacity-50"
                         }`}
                       />
+                    ) : null}
+                    {s.engine === "motion_graphics" ? (
+                      <span className="absolute top-1 left-1 rounded bg-violet-500/90 px-1 text-[8px] font-semibold text-white">
+                        MG
+                      </span>
                     ) : null}
                     <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 to-transparent px-1 pt-3 pb-0.5 text-[9px] text-white truncate">
                       {s.index}. {s.title}

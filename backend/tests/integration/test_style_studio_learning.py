@@ -140,3 +140,32 @@ def test_ai_video_scene_selection_modes() -> None:
     assert _wants_ai_video("hero_scenes", "ai_image", 2) is False
     assert _wants_ai_video("all_image_scenes", "ai_image", 7) is True
     assert _wants_ai_video("all_image_scenes", "meme_reaction", 2) is False
+
+
+def test_music_offset_puts_cuts_on_beats() -> None:
+    from app.services.music_analysis import BeatGrid, choose_offset
+
+    beats = [0.3 + 0.6 * i for i in range(60)]  # 100 BPM, first beat at 0.3 s
+    grid = BeatGrid(tempo_bpm=100, beats=beats, downbeats=beats[::4], duration=36.0)
+    cuts = [0.0, 2.4, 4.8, 7.2]  # every 4 beats
+    grid = choose_offset(grid, cuts)
+    # Starting the score 0.3 s in moves a beat onto every cut.
+    assert abs(grid.offset - 0.3) < 0.02 or abs((grid.offset - 0.3) % 0.6) < 0.02
+    assert grid.alignment == 1.0
+    frames = grid.shot_beat_frames(2.4, 2.4, 30, 20.0)
+    assert frames[0] == 0 and frames[1] == 18  # beats every 0.6 s = 18 frames
+
+
+def test_generated_scene_validator_blocks_unsafe_code() -> None:
+    from app.services.remotion_scene_writer import validate_scene_source
+
+    good = (
+        'import React from "react";\n'
+        'import { AbsoluteFill, useCurrentFrame } from "remotion";\n'
+        "export const GeneratedScene: React.FC = () => { useCurrentFrame(); return <AbsoluteFill />; };"
+    )
+    assert validate_scene_source(good) is None
+    assert "Only imports" in validate_scene_source(good.replace('"react"', '"fs"'))
+    assert "Forbidden" in validate_scene_source(good + "\nconst x = Math.random();")
+    assert "Forbidden" in validate_scene_source(good + "\nfetch('http://x');")
+    assert "export" in validate_scene_source(good.replace("GeneratedScene", "Other"))

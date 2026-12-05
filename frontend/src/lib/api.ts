@@ -29,9 +29,6 @@ import type {
   ProvidersStatusResponse,
   PublishingMetadataItem,
   QualityEvaluation,
-  ReferenceCollection,
-  ReferenceScene,
-  ReferenceVideo,
   RemotionRenderRequest,
   RemotionRenderResponse,
   RenderJobItem,
@@ -44,11 +41,11 @@ import type {
   SectionTransformAction,
   ShortClipItem,
   ShortPlatformPreset,
-  SkillComparison,
   StudioLearning,
   SourceItem,
   StoryboardDocument,
   TemplateCatalogResponse,
+  VideoTemplate,
   VoiceListResponse,
   VoiceManifestResponse,
   VoicePreviewResponse,
@@ -798,75 +795,17 @@ export const studioApi = {
       ? `${API_BASE_URL}/projects/${projectId}/autopilot/stream`
       : `${API_BASE_URL}/autopilot/stream`,
 
-  // Reference Video Learning Studio & Creative Skill Library
-  listReferenceCollections: () =>
-    request<ReferenceCollection[]>("/references/collections"),
+  // Video templates (the recipe each new video is produced with)
+  listVideoTemplates: () => request<VideoTemplate[]>("/video-templates"),
 
-  createReferenceCollection: (payload: { name: string; description?: string }) =>
-    request<ReferenceCollection>("/references/collections", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  getVideoTemplate: (templateId: string) =>
+    request<VideoTemplate>(`/video-templates/${encodeURIComponent(templateId)}`),
 
-  listReferences: (params?: { collection_id?: string; q?: string }) => {
-    const sp = new URLSearchParams();
-    if (params?.collection_id) sp.set("collection_id", params.collection_id);
-    if (params?.q) sp.set("q", params.q);
-    const qs = sp.toString();
-    return request<{ items: ReferenceVideo[]; total: number }>(
-      `/references${qs ? `?${qs}` : ""}`
-    );
-  },
-
-  uploadReferenceVideo: (formData: FormData) =>
-    request<ReferenceVideo>("/references/upload", {
-      method: "POST",
-      body: formData,
-    }),
-
-  getReference: (refId: string) =>
-    request<ReferenceVideo>(`/references/${refId}`),
-
-  deleteReference: (refId: string) =>
-    request<void>(`/references/${refId}`, { method: "DELETE" }),
-
-  getReferenceStreamUrl: (refId: string) =>
-    `${API_BASE_URL}/references/${refId}/stream`,
-
-  listReferenceScenes: (refId: string) =>
-    request<{ reference_id: string; items: ReferenceScene[]; total: number }>(
-      `/references/${refId}/scenes`
-    ),
-
-  analyzeReference: (refId: string, payload: { override_budget?: boolean } = {}) =>
-    request<Record<string, unknown>>(`/references/${refId}/analyze`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  startReferenceAnalysis: (
-    refId: string,
-    payload: { override_budget?: boolean; force_reanalyze?: boolean } = {}
-  ) =>
-    request<ReferenceVideo>(`/references/${refId}/analyze/start`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  extractSkillsFromReference: (
-    refId: string,
-    payload: { focus_notes?: string; override_budget?: boolean } = {}
-  ) =>
-    request<CreativeSkill[]>(`/references/${refId}/extract-skills`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  listSkills: (params?: { status?: string; q?: string; reference_id?: string }) => {
+  // Style skill library
+  listSkills: (params?: { status?: string; q?: string }) => {
     const sp = new URLSearchParams();
     if (params?.status) sp.set("status", params.status);
     if (params?.q) sp.set("q", params.q);
-    if (params?.reference_id) sp.set("reference_id", params.reference_id);
     const qs = sp.toString();
     return request<CreativeSkill[]>(`/skills${qs ? `?${qs}` : ""}`);
   },
@@ -918,13 +857,6 @@ export const studioApi = {
       body: JSON.stringify(payload),
     }),
 
-  compareSkills: (skillIds: string[]) =>
-    request<SkillComparison>("/skills/compare", {
-      method: "POST",
-      body: JSON.stringify({ skill_ids: skillIds }),
-    }),
-
-  // Autonomous AI Director & Quality Evaluation
   generateDirectorPlan: (payload: {
     topic: string;
     target_audience?: string;

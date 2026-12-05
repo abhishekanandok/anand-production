@@ -417,6 +417,7 @@ class SubprocessFFmpegEngine:
         sfx_tracks: list[tuple[Path, float]] | None = None,
         transition_duration: float = 0.45,
         transition_overlaps: list[float] | None = None,
+        music_offset: float = 0.0,
     ) -> Path:
         ffmpeg_exe, _ = self.check_installed()
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -540,7 +541,7 @@ class SubprocessFFmpegEngine:
             if has_music and background_music_path is not None:
                 audio_inputs.extend(["-stream_loop", "-1", "-i", str(background_music_path)])
                 filter_parts.append(
-                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total_dur:.3f},volume=0.22,afade=t=out:st={max(0.0, total_dur - 2.5):.3f}:d=2.5[bgm_base]"
+                    f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,atrim={max(0.0, music_offset):.3f}:{max(0.0, music_offset) + total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.22,afade=t=out:st={max(0.0, total_dur - 2.5):.3f}:d=2.5[bgm_base]"
                 )
                 in_idx += 1
                 if existing_audio and duck_background_music:
