@@ -343,8 +343,6 @@ class MockTextAdapter:
                 "scene_mix_guidance": "Use Remotion motion graphics for UI/data beats and cinema AI/3D for hero shots.",
             }
 
-
-
         elif "DirectorPlanPayload" in schema_name:
             payload = {
                 "creative_direction": (

@@ -43,9 +43,7 @@ _PIPELINE_TO_PROJECT_STAGE: dict[str, str] = {
 }
 
 
-def _map_project_stage_and_status(
-    *, current_stage: str, overall_status: str
-) -> tuple[str, str]:
+def _map_project_stage_and_status(*, current_stage: str, overall_status: str) -> tuple[str, str]:
     if overall_status == "completed":
         return ProductionStage.COMPLETED.value, GenerationStatus.COMPLETED.value
     proj_stage = _PIPELINE_TO_PROJECT_STAGE.get(current_stage, ProductionStage.RESEARCH.value)

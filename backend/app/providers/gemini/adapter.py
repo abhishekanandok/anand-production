@@ -53,7 +53,6 @@ def _extract_usage_tokens(response: Any) -> tuple[int, int]:
     return in_tokens, out_tokens
 
 
-
 _VIDEO_MIME_TYPES: dict[str, str] = {
     ".mp4": "video/mp4",
     ".m4v": "video/mp4",
@@ -61,6 +60,7 @@ _VIDEO_MIME_TYPES: dict[str, str] = {
     ".webm": "video/webm",
     ".mkv": "video/x-matroska",
 }
+
 
 class GeminiAdapter:
     """Adapter for Google Gemini via google-genai SDK."""

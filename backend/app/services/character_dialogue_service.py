@@ -290,6 +290,8 @@ class CharacterDialogueService:
             style_lines.append(f"Character design language: {style.character_design}")
         if style.characters_speak_on_camera:
             style_lines.append("Characters speak on camera with lip-sync.")
+        if style.casting_brief:
+            style_lines.append(style.casting_brief)
         sections = "\n\n".join(
             f"[{s_['section_id']}] {s_['title']}\n{s_['narration_text']}"
             for s_ in script["sections"]
@@ -326,7 +328,9 @@ class CharacterDialogueService:
         used_keys: set[str] = set()
         created: list[dict[str, Any]] = []
         for member in plan[:6]:
-            key = re.sub(r"[^a-z0-9_]+", "_", str(member.get("speaker_key") or "").lower()).strip("_")
+            key = re.sub(r"[^a-z0-9_]+", "_", str(member.get("speaker_key") or "").lower()).strip(
+                "_"
+            )
             key = key or f"character_{len(created) + 1}"
             while key in used_keys:
                 key = f"{key}_2"
@@ -475,6 +479,9 @@ class CharacterDialogueService:
             "sentences (under ~8 seconds spoken) so every line can be its own shot. "
             f"HARD LIMIT: at most {word_budget} words in total across all lines."
         )
+        style = await load_project_style(self._project_repo._db, project)
+        if style.dialogue_brief:
+            system_prompt = f"{system_prompt} {style.dialogue_brief}"
         user_prompt = (
             f"Language: {project['language']}\n"
             f"Available Characters:\n{roster_desc}\n\n"
@@ -488,9 +495,7 @@ class CharacterDialogueService:
             response_schema=AIDialogueConversionOutput,
         )
         parsed = result.parsed_json or {}
-        produced = sum(
-            len(str(d.get("text") or "").split()) for d in parsed.get("dialogues") or []
-        )
+        produced = sum(len(str(d.get("text") or "").split()) for d in parsed.get("dialogues") or [])
         if produced > word_budget * 1.25:
             # The converter padded the script (run 2: 54 -> 100 words, 30 s -> 39 s). Ask once
             # more, showing it the overshoot.
@@ -528,7 +533,7 @@ class CharacterDialogueService:
                     "speaker_key": speaker_char["speaker_key"],
                     "text": text,
                     "emotion": item.get("emotion") or "neutral",
-                    "pause_after_ms": int(item.get("pause_after_ms") or 350),
+                    "pause_after_ms": max(0, min(5000, int(item.get("pause_after_ms") or 350))),
                     "delivery_notes": "",
                     "voice_id": speaker_char.get("voice_id"),
                     "voice_provider": speaker_char.get("voice_provider"),
@@ -1067,7 +1072,9 @@ class CharacterDialogueService:
         todo = [
             d
             for d in dialogues
-            if not (only_pending and d.get("audio_status") == "completed" and d.get("audio_file_path"))
+            if not (
+                only_pending and d.get("audio_status") == "completed" and d.get("audio_file_path")
+            )
         ]
         # All lines at once: per-model pacing keeps each TTS model under its per-minute limit
         # and the fallback chain spreads the load across TTS models.

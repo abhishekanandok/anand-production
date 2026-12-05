@@ -559,7 +559,8 @@ class RenderService:
                     (
                         a
                         for a in assets
-                        if a.get("beat_grid") and self._resolve_disk_path(a["output_path"]) == bgm_path
+                        if a.get("beat_grid")
+                        and self._resolve_disk_path(a["output_path"]) == bgm_path
                     ),
                     None,
                 )
@@ -580,7 +581,6 @@ class RenderService:
                                 sfx_tracks.append((cand, cursor_t))
                                 break
                     cursor_t += float(sc.get("duration_seconds") or 6)
-
 
             compose_kwargs: dict[str, Any] = {
                 "scene_segments": segment_paths,

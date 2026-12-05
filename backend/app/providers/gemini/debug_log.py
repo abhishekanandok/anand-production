@@ -98,9 +98,7 @@ def log_gemini_response(*, operation: str, model: str, start_time: float, delive
     )
 
 
-def log_gemini_error(
-    *, operation: str, model: str, start_time: float, error: Exception
-) -> None:
+def log_gemini_error(*, operation: str, model: str, start_time: float, error: Exception) -> None:
     """Log failed Gemini call timing and error reason."""
     elapsed = time.monotonic() - start_time
     logger.warning(

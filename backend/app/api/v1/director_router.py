@@ -130,9 +130,7 @@ async def create_director_plan(
 
 
 @director_router.get("/director/plans/{plan_id}", response_model=DirectorPlanResponse)
-async def get_director_plan(
-    plan_id: str, service: DirectorServiceDep
-) -> DirectorPlanResponse:
+async def get_director_plan(plan_id: str, service: DirectorServiceDep) -> DirectorPlanResponse:
     return await service.get_plan(plan_id)
 
 

@@ -169,3 +169,70 @@ def test_generated_scene_validator_blocks_unsafe_code() -> None:
     assert "Forbidden" in validate_scene_source(good + "\nconst x = Math.random();")
     assert "Forbidden" in validate_scene_source(good + "\nfetch('http://x');")
     assert "export" in validate_scene_source(good.replace("GeneratedScene", "Other"))
+
+
+async def test_slapstick_chase_template_drives_story_casting_dialogue_and_score(
+    tmp_path: Path,
+) -> None:
+    """Cat-and-mouse style slapstick: studio craft skills, sparse words, gag pauses, lively score."""
+    from app.providers.executor import ProviderExecutor
+    from app.services.production_engine import music_prompt_for
+    from app.services.video_templates import find_template
+
+    tpl = find_template("slapstick-chase-cartoon")
+    assert tpl is not None and tpl.style_skill_id == "builtin-style-slapstick-chase"
+    craft = tpl.craft(budget_chars=13000)
+    # Both studio-authored skills fit whole in the script budget (fair-share allocation).
+    assert "Rule of three" in craft and "Family-safe comedy" in craft
+    assert "three-stage gag beat" in craft
+    assert "Craft skill: slapstick-chase-story" in craft
+
+    db = InMemoryMongoBackend(available=True)
+    await seed_builtin_skills(db)
+    app = create_app(settings=_autopilot_settings(tmp_path), db_backend=db)
+
+    prompts: list[tuple[str, str]] = []
+
+    class _Recording(ProviderExecutor):
+        async def execute_structured(self, **kw):  # type: ignore[override]
+            prompts.append((kw["system_prompt"], kw["user_prompt"]))
+            return await super().execute_structured(**kw)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        app.state.provider_executor = _Recording(app.state.settings, app.state.provider_registry)
+        listed = {t["id"]: t for t in (await ac.get("/api/v1/video-templates")).json()}
+        assert {s["name"] for s in listed["slapstick-chase-cartoon"]["craft_skills"]} == {
+            "slapstick-chase-story",
+            "cartoon-comic-timing",
+        }
+
+        pid = (
+            await ac.post(
+                "/api/v1/projects",
+                json={
+                    "topic": "Why is ice slippery?",
+                    "template_id": "slapstick-chase-cartoon",
+                    "target_duration_seconds": 60,
+                    "language": "English",
+                },
+            )
+        ).json()["id"]
+        await ac.post(f"/api/v1/projects/{pid}/research", json={})
+        await ac.post(f"/api/v1/projects/{pid}/research/approve")
+        assert (await ac.post(f"/api/v1/projects/{pid}/script", json={})).status_code == 200
+        script_user = next(u for s, u in prompts if "scriptwriter" in s)
+        # 60 s narrated would be ~140 words; slapstick keeps ~30% for gags to breathe.
+        assert "about 42 spoken words" in script_user
+        assert "VIDEO TEMPLATE: Slapstick Chase Cartoon" in script_user
+
+        await ac.post(f"/api/v1/projects/{pid}/dialogues/from-script", json={})
+        casting = [u for s, u in prompts if "casting director" in s]
+        dialogue = [s for s, _u in prompts if "Split the script" in s]
+        assert casting and "HUNTER" in casting[-1] and "TRICKSTER" in casting[-1]
+        assert dialogue and "SLAPSTICK TIMING" in dialogue[-1]
+
+        doc = await db.collection("projects").find_one({"id": pid})
+        style = await load_project_style(db, doc)
+        assert style.speech_density == 0.3
+        music = music_prompt_for(doc, style, [])
+        assert "The music leads" in music and "steady tempo" not in music

@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 SCENES_DIRNAME = "generated-scenes"
 FPS = 30
 _ALLOWED_IMPORT = re.compile(r'^\s*import\s[^;]*?from\s+["\'](react|remotion)["\'];?\s*$', re.M)
-_ANY_IMPORT = re.compile(r'^\s*import\s', re.M)
+_ANY_IMPORT = re.compile(r"^\s*import\s", re.M)
 _FORBIDDEN = re.compile(
     r"\b(eval|Function\(|require\(|process\.|fetch\(|XMLHttpRequest|localStorage|document\.|"
     r"window\.|Math\.random|Date\.now|new Date|setTimeout|setInterval|staticFile|<Img|<img|"
@@ -165,7 +165,12 @@ class RemotionSceneWriter:
         )
         user = json.dumps(
             {
-                "canvas": {"width": width, "height": height, "fps": FPS, "durationInFrames": frames},
+                "canvas": {
+                    "width": width,
+                    "height": height,
+                    "fps": FPS,
+                    "durationInFrames": frames,
+                },
                 "shot_title": scene.get("title"),
                 "what_the_shot_shows": scene.get("visual_description"),
                 "on_screen_text_idea": scene.get("on_screen_text") or "",
@@ -245,7 +250,9 @@ class RemotionSceneWriter:
                 "Land key entrances, pops and emphasis on these frames (beat-sync)."
             )
         cache_key = hashlib.sha256(f"remotion-scene:v4:{system}:{user}".encode()).hexdigest()
-        cached = await self._asset_repo.find_cached_asset(project_id=project_id, cache_key=cache_key)
+        cached = await self._asset_repo.find_cached_asset(
+            project_id=project_id, cache_key=cache_key
+        )
         if cached and (self._storage.root.parent / cached["output_path"]).exists():
             return cached
 
@@ -278,9 +285,13 @@ class RemotionSceneWriter:
         result = None
         last_good_tsx: str | None = None  # compiled module, kept if a visual rewrite fails
         for attempt in range(attempts):
-            prompt = user if not feedback else (
-                f"{user}\n\nYOUR PREVIOUS MODULE NEEDS CHANGES. Return the full corrected module.\n"
-                f"Problems:\n{feedback}"
+            prompt = (
+                user
+                if not feedback
+                else (
+                    f"{user}\n\nYOUR PREVIOUS MODULE NEEDS CHANGES. Return the full corrected module.\n"
+                    f"Problems:\n{feedback}"
+                )
             )
             result = await self._executor.execute_structured(
                 task_type=TaskType.STRUCTURE,
@@ -330,7 +341,9 @@ class RemotionSceneWriter:
         out_path = self._storage.resolve_within_root(
             "projects", sanitize_filename(project_id), "assets", fname
         )
-        await self._runner.render_entry(entry, composition_id="GeneratedScene", output_path=out_path)
+        await self._runner.render_entry(
+            entry, composition_id="GeneratedScene", output_path=out_path
+        )
         doc = await self._asset_repo.create_asset(
             {
                 "project_id": project_id,

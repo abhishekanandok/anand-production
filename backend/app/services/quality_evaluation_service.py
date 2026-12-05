@@ -46,6 +46,7 @@ _BLACKDETECT_RE = re.compile(
 
 _EVAL_FRAMES = 8
 
+
 class QualityEvaluationService:
     """Evaluates rendered videos against Director Plans and manages bounded correction loops."""
 
@@ -145,15 +146,11 @@ class QualityEvaluationService:
         assets = await self._asset_repo.list_project_assets(project_id)
         scenes_with_assets = {a.get("scene_id") for a in assets if a.get("scene_id")}
         missing_scene_assets = [
-            idx + 1
-            for idx, s in enumerate(scenes)
-            if s["id"] not in scenes_with_assets
+            idx + 1 for idx, s in enumerate(scenes) if s["id"] not in scenes_with_assets
         ]
 
         black_segments = (
-            await self.detect_black_frames(mp4_path)
-            if mp4_path and mp4_path.exists()
-            else []
+            await self.detect_black_frames(mp4_path) if mp4_path and mp4_path.exists() else []
         )
         subs_ok = True
         for sub_key in ("subtitle_ass_path", "subtitle_srt_path"):
@@ -183,7 +180,9 @@ class QualityEvaluationService:
             {
                 "name": "subtitle_integrity",
                 "passed": subs_ok,
-                "detail": "Subtitles verified cleanly." if subs_ok else "Subtitle file missing or empty.",
+                "detail": "Subtitles verified cleanly."
+                if subs_ok
+                else "Subtitle file missing or empty.",
             },
             {
                 "name": "render_qa_gate",
@@ -300,8 +299,12 @@ class QualityEvaluationService:
                 "export_id": latest_export["id"],
                 "director_plan_id": plan["id"] if plan else None,
                 "overall_score": overall_score,
-                "visual_consistency_score": float(parsed.get("visual_consistency_score") or overall_score),
-                "character_consistency_score": float(parsed.get("character_consistency_score") or overall_score),
+                "visual_consistency_score": float(
+                    parsed.get("visual_consistency_score") or overall_score
+                ),
+                "character_consistency_score": float(
+                    parsed.get("character_consistency_score") or overall_score
+                ),
                 "continuity_score": float(parsed.get("continuity_score") or overall_score),
                 "narration_sync_score": float(parsed.get("narration_sync_score") or overall_score),
                 "pacing_score": float(parsed.get("pacing_score") or overall_score),
@@ -338,7 +341,11 @@ class QualityEvaluationService:
             )
 
         summary = await self._cost_service.get_global_summary()
-        if summary.cost_tracking_enabled and summary.budget_exceeded and not payload.override_budget:
+        if (
+            summary.cost_tracking_enabled
+            and summary.budget_exceeded
+            and not payload.override_budget
+        ):
             raise StudioError(
                 "Monthly budget exceeded; cannot regenerate flagged scenes.",
                 code="BUDGET_EXCEEDED",
@@ -431,8 +438,7 @@ class QualityEvaluationService:
                 if issue.get("issue_type") in {"missing_asset", "black_frames"}:
                     continue  # pipeline faults, not creative lessons
                 lessons.append(
-                    f"Avoid {issue.get('issue_type', 'weak scenes')}: "
-                    f"{issue['recommended_action']}"
+                    f"Avoid {issue.get('issue_type', 'weak scenes')}: {issue['recommended_action']}"
                 )
 
         style = await load_project_style(self._project_repo._db, project)
@@ -469,4 +475,3 @@ class QualityEvaluationService:
         if ev.get("director_plan_id"):
             await self.apply_skill_feedback(evaluation_id)
         return new_count
-

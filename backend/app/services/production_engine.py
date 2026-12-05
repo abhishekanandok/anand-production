@@ -38,12 +38,13 @@ logger = logging.getLogger(__name__)
 SceneProgressCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
-
 def asset_url(project_id: str, output_path: str) -> str:
     return f"/api/v1/assets/files/{project_id}/{Path(output_path).name}"
 
 
-def music_prompt_for(project: dict[str, Any], style: ProjectStyle, scenes: list[dict[str, Any]]) -> str:
+def music_prompt_for(
+    project: dict[str, Any], style: ProjectStyle, scenes: list[dict[str, Any]]
+) -> str:
     mood = next((s.get("background_music") for s in scenes if s.get("background_music")), "")
     style_audio = "; ".join(
         x for s in style.skills for x in (s.get("audio_design_principles") or [])[:2]
@@ -54,8 +55,15 @@ def music_prompt_for(project: dict[str, Any], style: ProjectStyle, scenes: list[
         f"Mood: {mood}." if mood else "",
         f"Style reference: {style_audio}." if style_audio else "",
         f"Visual medium: {style.animation_medium}." if style.animation_medium else "",
-        "No vocals, no lyrics. Leaves room for dialogue (mid-low energy, clear of 1-4 kHz). "
-        "Loopable, steady tempo.",
+        (
+            # Action-led formats (slapstick): the score is the lead voice and follows the gags.
+            "No vocals, no lyrics. The music leads: energetic and playful with frequent "
+            "dynamic changes (sneaky passages, fast chase runs, comic stings, sudden stops), "
+            "and only brief, sparse dialogue to leave room for."
+            if style.speech_density < 1.0
+            else "No vocals, no lyrics. Leaves room for dialogue (mid-low energy, clear of "
+            "1-4 kHz). Loopable, steady tempo."
+        ),
     ]
     return " ".join(p for p in parts if p)[:900]
 
@@ -122,7 +130,9 @@ class ProductionEngine:
                 label="character sheet",
             )
             self._storage.ensure_project_dir(project["id"])
-            fname = sanitize_filename(f"charref_{ch['id']}_{uuid.uuid4().hex[:8]}.{res.file_extension}")
+            fname = sanitize_filename(
+                f"charref_{ch['id']}_{uuid.uuid4().hex[:8]}.{res.file_extension}"
+            )
             out = self._storage.resolve_within_root(
                 "projects", sanitize_filename(project["id"]), "assets", fname
             )
@@ -229,8 +239,15 @@ class ProductionEngine:
         clip = await self.make_clip(
             scene, style, characters, image, override_budget=override_budget, safe_mode=safe_mode
         )
-        await progress(sid, {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url})
-        return {"scene_id": sid, "image": image.id, "clip": clip.id, "project_id": scene["project_id"]}
+        await progress(
+            sid, {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url}
+        )
+        return {
+            "scene_id": sid,
+            "image": image.id,
+            "clip": clip.id,
+            "project_id": scene["project_id"],
+        }
 
     async def produce_all(
         self,
@@ -253,7 +270,8 @@ class ProductionEngine:
             return []
         project_id = scenes[0]["project_id"]
         characters = {
-            str(c["speaker_key"]): c for c in await self._cd_repo.list_project_characters(project_id)
+            str(c["speaker_key"]): c
+            for c in await self._cd_repo.list_project_characters(project_id)
         }
         mg_sem = asyncio.Semaphore(3)  # Remotion renders are CPU-heavy
         image_sem = asyncio.Semaphore(12)
@@ -297,7 +315,9 @@ class ProductionEngine:
                 return True
             except Exception as exc:
                 logger.warning(
-                    "[Engine] Motion-graphics shot %s failed, using AI video: %s", sc.get("title"), exc
+                    "[Engine] Motion-graphics shot %s failed, using AI video: %s",
+                    sc.get("title"),
+                    exc,
                 )
                 return False
 
@@ -353,7 +373,9 @@ class ProductionEngine:
                     except Exception as exc:
                         last_exc = exc
                         kind = classify_error(exc)
-                        logger.warning("[Engine] Clip for %s failed (%s): %s", sc.get("title"), kind, exc)
+                        logger.warning(
+                            "[Engine] Clip for %s failed (%s): %s", sc.get("title"), kind, exc
+                        )
                         if kind == "rate_limit":
                             # Every video model in the chain is out of quota: stop asking.
                             self.quota_exhausted = True
@@ -400,7 +422,9 @@ class ProductionEngine:
             )
             return True
         except Exception as exc:
-            logger.warning("[Engine] Camera-motion fallback failed for %s: %s", scene.get("title"), exc)
+            logger.warning(
+                "[Engine] Camera-motion fallback failed for %s: %s", scene.get("title"), exc
+            )
             return False
 
     # --- music -----------------------------------------------------------------------

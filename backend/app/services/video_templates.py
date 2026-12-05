@@ -38,6 +38,12 @@ class VideoTemplate:
     default_seconds: int = 60
     example_topics: tuple[str, ...] = field(default_factory=tuple)
     accent: str = "#fe6e58"
+    # Fraction of the normal spoken-word budget (1.0 = narrated video; slapstick is ~0.3, so
+    # most of the runtime is silent action carried by the score).
+    speech_density: float = 1.0
+    # Extra direction for AI casting and for splitting the script into dialogue lines.
+    casting_brief: str = ""
+    dialogue_brief: str = ""
 
     def craft(self, *, budget_chars: int = 14000) -> str:
         return craft_brief(list(self.craft_skill_ids), budget_chars=budget_chars)
@@ -59,7 +65,9 @@ class VideoTemplate:
         for sid in self.craft_skill_ids:
             sk = get_skill(sid)
             if sk:
-                refs.append(TemplateSkillRef(id=sid, name=sk.name, description=sk.description[:240]))
+                refs.append(
+                    TemplateSkillRef(id=sid, name=sk.name, description=sk.description[:240])
+                )
         return VideoTemplateResponse(
             id=self.id,
             name=self.name,
@@ -118,6 +126,54 @@ TEMPLATES: tuple[VideoTemplate, ...] = (
         accent="#f59e0b",
     ),
     _T(
+        id="slapstick-chase-cartoon",
+        name="Slapstick Chase Cartoon",
+        tagline="A cat-and-mouse style rivalry: original duo, escalating gags, almost no words.",
+        description=(
+            "Classic 2D theatrical slapstick. A proud hunter keeps trying to catch a clever "
+            "little trickster in a world built from your topic; every plan backfires, the gags "
+            "escalate, and the topic itself powers the comedy. Mostly silent action with "
+            "exclamations, held reactions and a score that follows every move. Original "
+            "characters every time."
+        ),
+        category="Story",
+        engine="ai_video",
+        style_skill_id="builtin-style-slapstick-chase",
+        craft_skill_ids=(
+            "cartoon-comedy-skills/slapstick-chase-story",
+            "cartoon-comedy-skills/cartoon-comic-timing",
+        ),
+        shot_mix=(
+            "Every shot is an animated clip of ONE gag beat (anticipation, action, held "
+            "reaction): locked wides for gags and contraptions, close-ups for takes, side-on "
+            "tracking for chases."
+        ),
+        default_seconds=45,
+        example_topics=(
+            "Why is ice slippery?",
+            "How do magnets work?",
+            "Why do we sneeze?",
+            "Monsoon in Mumbai",
+        ),
+        accent="#22c55e",
+        speech_density=0.3,
+        casting_brief=(
+            "This is a slapstick chase cartoon. Cast an ORIGINAL rival duo: a bigger, proud, "
+            "scheming HUNTER and a small, quick, cheeky TRICKSTER (animals or topic objects in a "
+            "fresh species pairing that fits the topic; never a grey-blue cat with a brown "
+            "mouse, never existing cartoon characters). Optionally ONE more: a sleepy enforcer "
+            "or an innocent wildcard, or an off-camera narrator only if the topic needs facts "
+            "explained. Give each a signature accessory and bright distinct colours."
+        ),
+        dialogue_brief=(
+            "SLAPSTICK TIMING: lines are short exclamations, gasps, one-word reactions or a "
+            "smug one-liner (1-6 words). After a line that is followed by physical action (a "
+            "lunge, a fall, a chase, a contraption firing) set pause_after_ms between 1500 and "
+            "4500: the gag plays silently in that pause. Use 300-600 only between quick "
+            "back-and-forth lines."
+        ),
+    ),
+    _T(
         id="viral-shorts-explainer",
         name="Viral Shorts Explainer",
         tagline="Hook in 1 second, a new visual every 2 seconds, punchy type.",
@@ -160,7 +216,10 @@ TEMPLATES: tuple[VideoTemplate, ...] = (
         shot_mix="Every shot is a cinematic AI clip; no on-camera dialogue, a narrator tells the story.",
         default_format="YouTube 16:9",
         default_seconds=90,
-        example_topics=("The woman IBM fired who changed every chip", "The forgotten inventor of the TV"),
+        example_topics=(
+            "The woman IBM fired who changed every chip",
+            "The forgotten inventor of the TV",
+        ),
         accent="#b45309",
     ),
     _T(
@@ -205,7 +264,12 @@ TEMPLATES: tuple[VideoTemplate, ...] = (
             "kinetic-typography-skills/kinetic-typography",
         ),
         shot_mix="About 70% code-animated charts, counters and comparison cards; about 30% AI clips that show what the numbers mean.",
-        motion_graphics_kinds=("bar chart race", "line chart", "big number counter", "comparison split"),
+        motion_graphics_kinds=(
+            "bar chart race",
+            "line chart",
+            "big number counter",
+            "comparison split",
+        ),
         default_format="YouTube 16:9",
         default_seconds=60,
         example_topics=("How India's UPI took over payments", "The real cost of a cup of coffee"),
@@ -281,7 +345,7 @@ TEMPLATES: tuple[VideoTemplate, ...] = (
         example_topics=("Launch of a smart water bottle", "Our new budgeting app"),
         accent="#111827",
     ),
-_T(
+    _T(
         id="text-message-story",
         name="Text-Message Story",
         tagline="A story told through an animated chat conversation.",
@@ -299,7 +363,10 @@ _T(
         shot_mix="Every shot is a code-animated phone chat screen; each shot adds one or two messages.",
         motion_graphics_kinds=("chat conversation", "typing indicator", "reaction pop"),
         default_seconds=45,
-        example_topics=("My landlord texted me at 3 AM", "The wrong-number text that changed my life"),
+        example_topics=(
+            "My landlord texted me at 3 AM",
+            "The wrong-number text that changed my life",
+        ),
         accent="#10b981",
     ),
     _T(
@@ -321,7 +388,10 @@ _T(
         shot_mix="Every shot is a dark cinematic AI clip; a narrator tells the story.",
         default_format="YouTube 16:9",
         default_seconds=90,
-        example_topics=("The ship that vanished with everyone aboard", "The signal from space nobody explained"),
+        example_topics=(
+            "The ship that vanished with everyone aboard",
+            "The signal from space nobody explained",
+        ),
         accent="#334155",
     ),
     _T(

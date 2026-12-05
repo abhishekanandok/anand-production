@@ -149,7 +149,13 @@ def normalize_style_fields(data: dict[str, Any]) -> dict[str, Any]:
     """Clamp LLM-produced style fields to values the engine can actually execute."""
     out = dict(data)
     if "grade_preset" in out:
-        gp = str(out.get("grade_preset") or "none").strip().lower().replace(" ", "_").replace("-", "_")
+        gp = (
+            str(out.get("grade_preset") or "none")
+            .strip()
+            .lower()
+            .replace(" ", "_")
+            .replace("-", "_")
+        )
         out["grade_preset"] = gp if gp in GRADE_PRESETS else "none"
     if "preferred_transitions" in out:
         trans: list[str] = []
@@ -246,6 +252,20 @@ class ProjectStyle:
                 + craft
             )
         return "\n".join(lines)
+
+    @property
+    def speech_density(self) -> float:
+        """Share of the normal spoken-word budget (template-defined; 1.0 = narrated)."""
+        val = getattr(self.template, "speech_density", 1.0) if self.template else 1.0
+        return min(1.0, max(0.15, float(val or 1.0)))
+
+    @property
+    def casting_brief(self) -> str:
+        return str(getattr(self.template, "casting_brief", "") or "") if self.template else ""
+
+    @property
+    def dialogue_brief(self) -> str:
+        return str(getattr(self.template, "dialogue_brief", "") or "") if self.template else ""
 
     @property
     def skill_ids(self) -> list[str]:
@@ -346,7 +366,7 @@ class ProjectStyle:
     def script_brief(self) -> str:
         """Narrative-level directives for research focus and script writing."""
         lines: list[str] = []
-        tb = self.template_brief(budget_chars=7000)
+        tb = self.template_brief(budget_chars=13000)
         if tb:
             lines.append(tb)
         if self.skills:
@@ -385,7 +405,7 @@ class ProjectStyle:
     def storyboard_brief(self) -> str:
         """Shot-level directives for the storyboard director."""
         lines: list[str] = []
-        tb = self.template_brief(budget_chars=12000)
+        tb = self.template_brief(budget_chars=14000)
         if tb:
             lines.append(tb)
             mg = ", ".join(sorted(MOTION_GRAPHICS_VISUAL_TYPES))

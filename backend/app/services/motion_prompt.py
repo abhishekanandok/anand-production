@@ -58,7 +58,9 @@ def build_motion_prompt(
     if scene.get("facial_expressions"):
         lines.append(f"Expressions: {_clean(scene['facial_expressions'], 200)}")
     camera = " ".join(
-        x for x in (_clean(scene.get("camera_angle"), 80), _clean(scene.get("camera_movement"), 80)) if x
+        x
+        for x in (_clean(scene.get("camera_angle"), 80), _clean(scene.get("camera_movement"), 80))
+        if x
     )
     if camera:
         lines.append(f"Camera: {camera}, smooth and motivated.")
@@ -73,7 +75,7 @@ def build_motion_prompt(
     if on_cam:
         for s in on_cam:
             lines.append(
-                f'{s.get("speaker_name") or "The character"} speaks on camera with accurate '
+                f"{s.get('speaker_name') or 'The character'} speaks on camera with accurate "
                 f'lip sync and natural gestures, saying: "{_clean(s["text"], 300)}"'
             )
         others = {s.get("speaker_name") for s in on_cam}

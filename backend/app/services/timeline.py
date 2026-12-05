@@ -165,7 +165,9 @@ def build_shot_timeline(
                 shot = dict(base)
                 shot["duration_seconds"] = round(seg, 3)
                 shot["start_seconds"] = round(win_start, 3)
-                shot["dialogue_ids"] = [d["id"] for d in group_lines] if shot_idx == anchor_idx else []
+                shot["dialogue_ids"] = (
+                    [d["id"] for d in group_lines] if shot_idx == anchor_idx else []
+                )
                 shot["spoken_lines"] = spoken
                 if parts_per_shot > 1:
                     shot["title"] = f"{base.get('title', 'Shot')} ({part + 1}/{parts_per_shot})"

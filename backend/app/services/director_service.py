@@ -104,7 +104,11 @@ class AIDirectorService:
 
     async def generate_plan(self, payload: DirectorPlanRequest) -> DirectorPlanResponse:
         summary = await self._cost_service.get_global_summary()
-        if summary.cost_tracking_enabled and summary.budget_exceeded and not payload.override_budget:
+        if (
+            summary.cost_tracking_enabled
+            and summary.budget_exceeded
+            and not payload.override_budget
+        ):
             raise StudioError(
                 "Monthly AI budget limit exceeded; cannot generate Director plan.",
                 code="BUDGET_EXCEEDED",
@@ -182,7 +186,9 @@ class AIDirectorService:
                     for sk in skills
                 ],
                 "creative_direction": parsed.get("creative_direction", ""),
-                "target_audience_profile": parsed.get("target_audience_profile", payload.target_audience),
+                "target_audience_profile": parsed.get(
+                    "target_audience_profile", payload.target_audience
+                ),
                 "hook_strategy": parsed.get("hook_strategy", ""),
                 "visual_language": parsed.get("visual_language", ""),
                 "audio_and_music_direction": parsed.get("audio_and_music_direction", ""),
@@ -302,14 +308,19 @@ class AIDirectorService:
                     "characters": [],
                     "visual_type": vtype.value,
                     "visual_description": f"{sc.get('visual_prompt', '')} ({sc.get('style_notes', '')})".strip(),
-                    "visual_prompt": sc.get("visual_prompt") or sc.get("title") or "Cinematic visual",
+                    "visual_prompt": sc.get("visual_prompt")
+                    or sc.get("title")
+                    or "Cinematic visual",
                     "character_reference": "",
                     "camera_movement": sc.get("camera_movement") or "push_in",
                     "camera_angle": "Eye-level",
-                    "animation_type": "Motion graphics" if vtype == SceneVisualType.REMOTION_MOTION_GRAPHICS else "Camera motion",
+                    "animation_type": "Motion graphics"
+                    if vtype == SceneVisualType.REMOTION_MOTION_GRAPHICS
+                    else "Camera motion",
                     "lighting": sc.get("style_notes") or "Cinematic balanced studio key light",
                     "environment": plan.get("visual_language") or "Studio visual environment",
-                    "background_music": plan.get("audio_and_music_direction") or "Modern underscore",
+                    "background_music": plan.get("audio_and_music_direction")
+                    or "Modern underscore",
                     "sound_effects": ["whoosh"],
                     "transition": sc.get("transition_to_next") or "crossfade",
                     "aspect_ratio": aspect,

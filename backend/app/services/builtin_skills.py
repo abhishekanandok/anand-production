@@ -68,7 +68,9 @@ BUILTIN_CREATIVE_SKILLS_BASE: tuple[dict[str, Any], ...] = (
         "source_references": [
             {"reference_id": "builtin", "reference_name": "Built-in Studio Documentary Engine"}
         ],
-        "feedback_notes": ["Seeded default documentary skill backed by verified FFmpeg/Remotion primitives."],
+        "feedback_notes": [
+            "Seeded default documentary skill backed by verified FFmpeg/Remotion primitives."
+        ],
     },
     {
         "id": "builtin-skill-motion-graphics-explainer",
@@ -235,7 +237,10 @@ BUILTIN_CREATIVE_SKILLS_BASE: tuple[dict[str, Any], ...] = (
         "confidence": 0.91,
         "validation_status": SkillValidationStatus.APPROVED.value,
         "source_references": [
-            {"reference_id": "builtin", "reference_name": "Built-in Gemini Audio & Alignment Engine"}
+            {
+                "reference_id": "builtin",
+                "reference_name": "Built-in Gemini Audio & Alignment Engine",
+            }
         ],
         "feedback_notes": ["Seeded voice & subtitle timing skill."],
     },

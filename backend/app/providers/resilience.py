@@ -128,9 +128,16 @@ def classify_error(exc: Exception) -> str:
         return "not_found"
     if any(k in text for k in ("prohibited", "safety", "blocked", "responsible ai")):
         return "safety"
-    if any(k in text for k in ("invalid_request", "invalid argument", "unsupported_aspect")) or status == 422:
+    if (
+        any(k in text for k in ("invalid_request", "invalid argument", "unsupported_aspect"))
+        or status == 422
+    ):
         return "invalid"
-    if isinstance(exc, ProviderExecutionError) and not exc.retryable and status not in (502, 503, 504):
+    if (
+        isinstance(exc, ProviderExecutionError)
+        and not exc.retryable
+        and status not in (502, 503, 504)
+    ):
         return "invalid"
     return "transient"
 
@@ -168,7 +175,9 @@ async def run_with_fallback[T](
                     logger.warning(
                         "[Fallback] %s succeeded on %s after: %s", label, model, " | ".join(trail)
                     )
-                    _publish("recovered", label, model, f"succeeded after {len(trail)} failed attempt(s)")
+                    _publish(
+                        "recovered", label, model, f"succeeded after {len(trail)} failed attempt(s)"
+                    )
                 return result, model
             except Exception as exc:
                 last_exc = exc
@@ -185,7 +194,9 @@ async def run_with_fallback[T](
                     _publish("refused", label, model, str(exc))
                     break
                 if kind in ("not_found", "config"):
-                    logger.warning("[Fallback] %s: %s unavailable (%s)", label, model, str(exc)[:160])
+                    logger.warning(
+                        "[Fallback] %s: %s unavailable (%s)", label, model, str(exc)[:160]
+                    )
                     _publish("unavailable", label, model, str(exc))
                     break
                 if attempt >= retries:
@@ -215,7 +226,9 @@ async def run_with_fallback[T](
                 await asyncio.sleep(delay)
         if idx + 1 < len(models):
             logger.warning("[Fallback] %s: switching %s -> %s", label, model, models[idx + 1])
-            _publish("fallback", label, models[idx + 1], f"switched from {model} to {models[idx + 1]}")
+            _publish(
+                "fallback", label, models[idx + 1], f"switched from {model} to {models[idx + 1]}"
+            )
     assert last_exc is not None
     if isinstance(last_exc, ProviderExecutionError):
         last_exc.details = {**(last_exc.details or {}), "attempts": trail}
@@ -227,4 +240,3 @@ def gemini_chain(provider: str, primary: str, fallbacks: list[str] | tuple[str, 
     if (provider or "").strip().lower() != "gemini":
         return [primary]
     return unique_chain(primary, fallbacks)
-

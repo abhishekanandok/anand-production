@@ -391,6 +391,10 @@ class ResearchScriptService:
         # a 30 s video run 40+ s.)
         wpm = 140 if project["language"] == "English" else 130
         target_words = max(30, round((target_seconds / 60) * wpm))
+        style = await load_project_style(self._project_repo._db, project)
+        if style.speech_density < 1.0:
+            # Action-led formats (slapstick) leave most of the runtime to silent gags.
+            target_words = max(12, round(target_words * style.speech_density))
 
         hinglish_guidance = ""
         if project["language"] == ProjectLanguage.HINGLISH.value:
@@ -436,7 +440,6 @@ class ResearchScriptService:
             f"Verified Source Count: {len(sources)}"
             f"{extra}"
         )
-        style = await load_project_style(self._project_repo._db, project)
         style_brief = style.script_brief()
         if style_brief:
             user_prompt = f"{user_prompt}\n\n{style_brief}"

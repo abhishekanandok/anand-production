@@ -136,9 +136,7 @@ def choose_offset(grid: BeatGrid, cut_times: list[float], *, max_offset: float =
         sc = _score(grid.beats, grid.downbeats, usable, o)
         if sc > best_s + 1e-9:
             best_o, best_s = o, sc
-    on_beat = sum(
-        1 for c in usable if min(abs(c + best_o - b) for b in grid.beats) <= 2 * _SIGMA
-    )
+    on_beat = sum(1 for c in usable if min(abs(c + best_o - b) for b in grid.beats) <= 2 * _SIGMA)
     grid.offset = round(best_o, 3)
     grid.alignment = on_beat / max(1, len(usable))
     return grid

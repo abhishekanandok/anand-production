@@ -113,12 +113,26 @@ BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
         negative_prompt="photoreal, 3D render, cluttered background, text, watermark",
         grade_preset="none",
         preferred_transitions=["slide", "wipe", "cut", "zoom_in"],
-        preferred_visual_types=["ai_video", "remotion_motion_graphics", "infographic", "text_animation"],
+        preferred_visual_types=[
+            "ai_video",
+            "remotion_motion_graphics",
+            "infographic",
+            "text_animation",
+        ],
         target_shot_seconds=3.0,
         narration_style="Friendly teacher voice; one concept per sentence; concrete analogies.",
         hook_formula="State the surprising problem in one sentence over a bold visual.",
-        script_structure=["Problem hook", "Simple model", "Step-by-step build", "Real example", "Takeaway"],
-        signature_moves=["Diagram builds in sync with the words", "Zoom into the part being explained"],
+        script_structure=[
+            "Problem hook",
+            "Simple model",
+            "Step-by-step build",
+            "Real example",
+            "Takeaway",
+        ],
+        signature_moves=[
+            "Diagram builds in sync with the words",
+            "Zoom into the part being explained",
+        ],
         do_rules=["Keep shapes simple and consistent"],
         dont_rules=["No photoreal elements", "No walls of text"],
     ),
@@ -139,9 +153,19 @@ BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
             "Label data directly on the chart instead of using legends.",
         ],
         lighting_rules=["B-roll: soft natural light, muted colours that do not fight the charts."],
-        animation_techniques=["Bars grow from the baseline", "Counters tick up to the value", "Lines draw left to right"],
-        motion_graphics_techniques=["Animated bar/line charts", "Big-number cards", "Comparison splits"],
-        transition_rules=["Cut or crossfade; morph one chart into the next when the data continues."],
+        animation_techniques=[
+            "Bars grow from the baseline",
+            "Counters tick up to the value",
+            "Lines draw left to right",
+        ],
+        motion_graphics_techniques=[
+            "Animated bar/line charts",
+            "Big-number cards",
+            "Comparison splits",
+        ],
+        transition_rules=[
+            "Cut or crossfade; morph one chart into the next when the data continues."
+        ],
         editing_rhythm="3-5 s per data beat; let the key number hold for at least 1.5 s.",
         image_prompt_style=(
             "editorial documentary photograph, natural light, muted colour palette, shallow depth "
@@ -150,12 +174,26 @@ BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
         negative_prompt="cartoon, text, logos, watermark",
         grade_preset="clean_natural",
         preferred_transitions=["cut", "crossfade", "wipe"],
-        preferred_visual_types=["data_visualization", "infographic", "remotion_motion_graphics", "ai_video"],
+        preferred_visual_types=[
+            "data_visualization",
+            "infographic",
+            "remotion_motion_graphics",
+            "ai_video",
+        ],
         target_shot_seconds=4.0,
         narration_style="Calm analyst voice; every claim backed by a specific number.",
         hook_formula="Lead with the single most surprising number.",
-        script_structure=["Shock number", "Context", "Trend", "Comparison", "What it means for you"],
-        signature_moves=["Number count-up on the key stat", "Highlight one bar in the accent colour"],
+        script_structure=[
+            "Shock number",
+            "Context",
+            "Trend",
+            "Comparison",
+            "What it means for you",
+        ],
+        signature_moves=[
+            "Number count-up on the key stat",
+            "Highlight one bar in the accent colour",
+        ],
         do_rules=["Always show units and the time period"],
         dont_rules=["No 3D pie charts", "No more than 5 data points per chart"],
     ),
@@ -219,8 +257,105 @@ BUILTIN_STYLE_SKILLS: tuple[dict[str, Any], ...] = (
             "Reaction close-up after each surprise",
             "Character points at the thing being explained",
         ],
-        do_rules=["Every spoken line is shown on the speaking character", "Keep characters on-model"],
+        do_rules=[
+            "Every spoken line is shown on the speaking character",
+            "Keep characters on-model",
+        ],
         dont_rules=["No narrator-over-stills", "No on-screen text"],
+    ),
+    _style(
+        id="builtin-style-slapstick-chase",
+        name="Slapstick Chase Cartoon (golden-age 2D)",
+        description=(
+            "Classic theatrical-cartoon slapstick: an original hunter-and-trickster rival duo, "
+            "escalating chase gags, squash-and-stretch takes and a lively orchestral score that "
+            "follows every move. Mostly silent physical comedy with rare exclamations. Ideal "
+            "for kids, families and topics that can become gags (physics, nature, food, weather)."
+        ),
+        animation_medium="Classic 2D hand-drawn theatrical cartoon animation",
+        characters_on_camera=True,
+        characters_speak_on_camera=True,
+        character_design=(
+            "Original rubbery cartoon animals or objects with bold, simple silhouettes: a bigger "
+            "proud hunter and a small quick trickster, huge expressive eyes and brows, white "
+            "gloves or bare paws, one signature accessory each, fresh distinctive colour "
+            "palettes (never a grey-blue cat with a brown mouse)"
+        ),
+        visual_style=(
+            "Golden-age 2D cartoon: bold clean ink outlines, flat cel-shaded characters, lush "
+            "painted watercolour/gouache backgrounds, warm saturated palette, theatrical lighting."
+        ),
+        camera_language=(
+            "Locked-off wides and mediums for gags so cause and effect read in one frame; "
+            "close-ups for takes and props; tracking side-on shots for chases; a deadpan "
+            "look-to-camera close-up for the punchline."
+        ),
+        composition_rules=[
+            "Stage every gag in clear silhouette with the hazard visible before it matters.",
+            "Keep the location geography consistent: same doors, shelves and windows.",
+            "Vertical formats stack gags top-to-bottom (falls, shelves, ladders, stairs).",
+        ],
+        lighting_rules=["Bright, even, theatrical cartoon lighting with painted shadows."],
+        animation_techniques=[
+            "Anticipation -> fast action -> held reaction on every gag",
+            "Squash-and-stretch impacts that always pop back into shape",
+            "Speed smears, dust-cloud exits, spinning-leg run starts",
+            "Extreme takes, double takes and slow burns",
+        ],
+        transition_rules=[
+            "Cut on action; whip pans only in chase montages; final iris-style circle close on the button gag."
+        ],
+        editing_rhythm="One gag beat per shot, 3-6 s; never cut during a reaction; hold longer before the button ending.",
+        audio_design_principles=[
+            "Lively orchestral/big-band cartoon score that mickey-mouses the action: tiptoe "
+            "pizzicato, rising runs on wind-ups, percussion crashes on impacts, sliding "
+            "trombone on failures, sudden silences before falls",
+            "Very sparse dialogue: exclamations and one-word reactions; music carries the story",
+        ],
+        image_prompt_style=(
+            "classic 2D hand-drawn theatrical cartoon frame, golden-age animation style, bold "
+            "clean ink outlines, flat cel shading, painted watercolour background, exaggerated "
+            "expressive poses, squash and stretch, vibrant saturated colours"
+        ),
+        negative_prompt=(
+            "photoreal, 3D render, live action, text, captions, watermark, logos, blood, "
+            "injury, realistic weapons, existing famous cartoon characters"
+        ),
+        grade_preset="none",
+        preferred_transitions=["cut", "whip_pan", "zoom_in"],
+        preferred_visual_types=["character_animation", "ai_video"],
+        target_shot_seconds=4.5,
+        narration_style=(
+            "Almost wordless: short exclamations, gasps, smug one-liners to camera; at most one "
+            "short fact per round, delivered as a punchline by the trickster or a warm "
+            "nature-documentary narrator."
+        ),
+        hook_formula="Show the prize and the rivalry in one look within the first 3 seconds.",
+        script_structure=[
+            "Cold open: the want (prize, hungry hunter, smug trickster)",
+            "Attempt 1: simple grab, small gag",
+            "Attempt 2: clever topic-powered plan that backfires",
+            "Attempt 3: biggest set-piece chase / contraption chaos",
+            "Turn: elegant trickster win or forced truce",
+            "Button: callback gag and look to camera",
+        ],
+        signature_moves=[
+            "Runs off a ledge, hangs, notices, gulps, falls",
+            "Hunter's contraption backfires on the hunter",
+            "Held slow-burn reaction close-up",
+            "Trickster's wink to camera",
+        ],
+        do_rules=[
+            "Invent original characters, names and designs every time",
+            "The topic concept powers the gags",
+            "Hold every reaction; cartoon-safe impacts that recover instantly",
+        ],
+        dont_rules=[
+            "No imitation of famous cartoon duos (names, designs, palettes, music)",
+            "No long speeches or narrator over stills",
+            "No blood, lasting injury or realistic weapons",
+            "No on-screen text",
+        ],
     ),
     _style(
         id="builtin-style-object-documentary",

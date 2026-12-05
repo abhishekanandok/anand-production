@@ -52,7 +52,9 @@ class ProviderExecutor:
             code="UNSUPPORTED_PROVIDER",
         )
 
-    def _model_chain(self, provider: str, model: str, explicit_fallback: str | None = None) -> list[str]:
+    def _model_chain(
+        self, provider: str, model: str, explicit_fallback: str | None = None
+    ) -> list[str]:
         """Primary model, the explicit *_FALLBACK_MODEL, then the Gemini fallback chain."""
         if provider != "gemini":
             return [model]
@@ -134,9 +136,7 @@ class ProviderExecutor:
             )
 
         explicit_fb = (
-            selection.fallback_model
-            if selection.fallback_provider == selection.provider
-            else None
+            selection.fallback_model if selection.fallback_provider == selection.provider else None
         )
         try:
             return await self._run_chain(
@@ -158,7 +158,13 @@ class ProviderExecutor:
                 fb_provider, fb_model, required_cap
             )
             if not fb_valid:
-                logger.error("Configured fallback %s/%s is invalid (%s): %s", fb_provider, fb_model, fb_code, fb_msg)
+                logger.error(
+                    "Configured fallback %s/%s is invalid (%s): %s",
+                    fb_provider,
+                    fb_model,
+                    fb_code,
+                    fb_msg,
+                )
                 raise primary_err
             fb_result = await self._run_chain(
                 provider=fb_provider,
@@ -193,9 +199,7 @@ class ProviderExecutor:
             required_caps.append(AICapability.VIDEO_UNDERSTANDING)
 
         for cap in required_caps:
-            ok, msg = self._registry.supports_capability(
-                selection.provider, selection.model, cap
-            )
+            ok, msg = self._registry.supports_capability(selection.provider, selection.model, cap)
             if not ok:
                 raise ProviderConfigurationError(
                     msg,

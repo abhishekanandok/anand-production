@@ -7,6 +7,7 @@ typography, chart animation, maps, text-message stories, shot composition, ...).
 | Source | License | Notes |
 |---|---|---|
 | [iart-ai/motion-skills](https://github.com/iart-ai/motion-skills) packs (`iart-ai/`) | MIT (see `iart-ai/LICENSE`) | 13 video-relevant packs; web-UI, freelance, WebGL, Manim and illustration packs left out |
+| Studio-authored packs (`studio/`) | Part of this project | Written for this studio, same layout. `cartoon-comedy-skills`: `slapstick-chase-story` (rival-duo chase cartoon story craft, gag catalogue, originality and family-safe rules) and `cartoon-comic-timing` (anticipation/action/reaction, takes, staging, mickey-mousing score). |
 
 Reviewed but not vendored:
 

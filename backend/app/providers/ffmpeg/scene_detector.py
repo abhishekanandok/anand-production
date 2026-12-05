@@ -18,8 +18,6 @@ _SHOWINFO_PTS_RE = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")
 _SCDET_SCORE_RE = re.compile(r"lavfi\.scd\.score=([0-9]+(?:\.[0-9]+)?)")
 
 
-
-
 class ReferenceTechnicalMetadata(BaseModel):
     """ffprobe summary of a video file (used by post-render quality checks)."""
 
@@ -32,6 +30,7 @@ class ReferenceTechnicalMetadata(BaseModel):
     has_audio: bool = False
     bitrate_kbps: int = 0
     file_size_bytes: int = 0
+
 
 @dataclass
 class DetectedSceneSpan:
@@ -94,7 +93,9 @@ def _parse_fps(raw_rate: str | None) -> float:
 class SubprocessReferenceMediaEngine:
     """Reuses SubprocessFFmpegEngine to inspect reference videos cleanly without frame flooding."""
 
-    def __init__(self, settings: Settings, ffmpeg_engine: SubprocessFFmpegEngine | None = None) -> None:
+    def __init__(
+        self, settings: Settings, ffmpeg_engine: SubprocessFFmpegEngine | None = None
+    ) -> None:
         self._ffmpeg = ffmpeg_engine or SubprocessFFmpegEngine(settings)
 
     def check_installed(self) -> tuple[str, str]:
@@ -132,9 +133,7 @@ class SubprocessReferenceMediaEngine:
                 status_code=422,
             )
 
-        duration = round(
-            float(fmt.get("duration") or v_stream.get("duration") or 0.0), 3
-        )
+        duration = round(float(fmt.get("duration") or v_stream.get("duration") or 0.0), 3)
         bitrate_bps = int(fmt.get("bit_rate") or v_stream.get("bit_rate") or 0)
         return ReferenceTechnicalMetadata(
             duration_seconds=max(0.0, duration),
@@ -229,7 +228,9 @@ class SubprocessReferenceMediaEngine:
             )
         return spans
 
-    async def _extract_frame(self, video_path: Path, timestamp_sec: float, out_path: Path) -> Path | None:
+    async def _extract_frame(
+        self, video_path: Path, timestamp_sec: float, out_path: Path
+    ) -> Path | None:
         ffmpeg_exe, _ = self.check_installed()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         rc, _, _ = await self._ffmpeg._run_cmd(

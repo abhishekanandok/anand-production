@@ -223,7 +223,9 @@ class StoryboardService:
             "You are a cinematic video director & visual planner. Maintain strong visual & character continuity across every consecutive scene. "
             "Use dynamic animated visuals so scenes NEVER look like static slides: "
             "'character_animation' (set blender_template='character_stage') when a 3D character speaks directly in the video; "
-            "'blender_3d' ONLY with blender_template in [" + valid_blender_ids + "] for 3D spaces/labs/objects; "
+            "'blender_3d' ONLY with blender_template in ["
+            + valid_blender_ids
+            + "] for 3D spaces/labs/objects; "
             "'remotion_motion_graphics', 'infographic', 'data_visualization', 'timeline_animation', "
             "'map_animation', or 'ui_demo' for concepts/stats/timelines/UI; "
             "'ai_image' with dynamic camera_movement (push_in, pull_out, pan, tilt, drift) for dramatic storytelling frames preserving consistent character appearance and palette from prior scenes; "
@@ -330,23 +332,22 @@ class StoryboardService:
                 sc["visual_type"] = "ai_video"
             elif style.engine == "motion_graphics" and vt not in MOTION_GRAPHICS_VISUAL_TYPES:
                 sc["visual_type"] = "remotion_motion_graphics"
-            elif vt in {"blender_3d", "stock_footage", "ai_image", "meme_reaction"} and style.template:
+            elif (
+                vt in {"blender_3d", "stock_footage", "ai_image", "meme_reaction"}
+                and style.template
+            ):
                 sc["visual_type"] = "ai_video"
 
         # Make every shot start/end with its spoken lines (voice track drives the edit).
         if timeline_ready(dialogues):
-            on_camera_keys = {
-                c["speaker_key"] for c in characters if c.get("on_camera", True)
-            }
+            on_camera_keys = {c["speaker_key"] for c in characters if c.get("on_camera", True)}
             scenes_payload = build_shot_timeline(
                 scenes_payload, dialogues, on_camera_keys=on_camera_keys
             )
             for sc in scenes_payload:
                 if any(line.get("on_camera") for line in sc.get("spoken_lines") or []):
                     speakers = {
-                        line["speaker_key"]
-                        for line in sc["spoken_lines"]
-                        if line.get("on_camera")
+                        line["speaker_key"] for line in sc["spoken_lines"] if line.get("on_camera")
                     }
                     sc["characters"] = sorted(set(sc.get("characters") or []) | speakers)
 

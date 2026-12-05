@@ -320,7 +320,9 @@ class AssetService:
             prompt=prompt,
             aspect_ratio="audio",
         )
-        cached = await self._asset_repo.find_cached_asset(project_id=project_id, cache_key=cache_key)
+        cached = await self._asset_repo.find_cached_asset(
+            project_id=project_id, cache_key=cache_key
+        )
         if cached and self._resolve_disk_path(cached["output_path"]).exists():
             return self._to_response(cached, cache_hit=True)
         adapter = (

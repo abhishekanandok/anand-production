@@ -105,8 +105,20 @@ class GoogleTTSAdapter:
             name = str(v.get("name") or "")
             gender = str(v.get("ssmlGender") or "neutral").lower()
             tier = next(
-                (t for t in ("Chirp3-HD", "Chirp-HD", "Studio", "Neural2", "Wavenet", "News",
-                             "Polyglot", "Standard") if t in name),
+                (
+                    t
+                    for t in (
+                        "Chirp3-HD",
+                        "Chirp-HD",
+                        "Studio",
+                        "Neural2",
+                        "Wavenet",
+                        "News",
+                        "Polyglot",
+                        "Standard",
+                    )
+                    if t in name
+                ),
                 "Voice",
             )
             out.append(

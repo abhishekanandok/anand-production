@@ -261,7 +261,6 @@ class SubprocessRemotionRunner:
             )
         return output_path
 
-
     async def render_entry_still(
         self,
         entry: Path,

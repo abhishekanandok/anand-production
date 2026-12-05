@@ -63,7 +63,9 @@ class DirectorRepository:
             raise NotFoundError("QualityEvaluation", evaluation_id)
         return doc
 
-    async def update_evaluation(self, evaluation_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+    async def update_evaluation(
+        self, evaluation_id: str, updates: dict[str, Any]
+    ) -> dict[str, Any]:
         res = await self._evals.update_one({"id": evaluation_id}, {"$set": updates})
         if res.matched_count == 0:
             raise NotFoundError("QualityEvaluation", evaluation_id)

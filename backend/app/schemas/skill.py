@@ -15,8 +15,6 @@ class SkillValidationStatus(StrEnum):
     REJECTED = "rejected"
 
 
-
-
 # Colour-grade presets the FFmpeg finishing pass knows how to apply.
 GRADE_PRESETS: tuple[str, ...] = (
     "none",
@@ -44,20 +42,6 @@ SUPPORTED_TRANSITIONS: tuple[str, ...] = (
     "circle_reveal",
     "blur_dissolve",
 )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class SkillApprovalRequest(BaseModel):
@@ -157,6 +141,3 @@ class CreativeSkillVersionResponse(BaseModel):
     snapshot: dict[str, Any]
     change_note: str = ""
     created_at: datetime
-
-
-
