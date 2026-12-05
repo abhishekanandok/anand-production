@@ -29,6 +29,7 @@ from app.providers.voice.factory import build_voice_adapter
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.repositories.voice_clone_repo import VoiceCloneRepository
 from app.schemas.character_dialogue import (
     AICastPlan,
     AIDialogueConversionOutput,
@@ -59,6 +60,8 @@ from app.schemas.common import ProductionStage, TaskType
 from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import load_project_style
+from app.services.voice_clone_service import MODEL_NAME as CLONE_MODEL
+from app.services.voice_clone_service import VoiceCloneService, clone_cost, wav_duration
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +86,27 @@ _STARTER_VOICE_IDS: dict[str, tuple[str, str, str]] = {
 }
 
 
+
+# 5+ capital letters = a name written in capitals; shorter runs (TMT, LED, SUV) are acronyms.
+_CAPS_WORD = re.compile(r"\b[A-Z][A-Z'&.\-]{4,}\b")
+_DIGIT_RUN = re.compile(r"(?<!\d)\d{6,13}(?!\d)")
+
+
+def max_plausible_seconds(spoken: str) -> float:
+    """Upper bound for how long a line can take to say: a slow, dramatic read is ~1.6 words/s;
+    allow that plus 2.5 s of breath. A clip longer than this contains extra speech."""
+    words = len(spoken.split())
+    return words / 1.6 + 2.5
+
+
+def speakable_text(text: str) -> str:
+    """What the voice should say for a line (the stored line itself never changes):
+    brand names in capitals are read as words ("NURSHING TRADERS" -> "Nurshing Traders", not
+    letter by letter) and phone-like numbers digit by digit."""
+    out = _CAPS_WORD.sub(lambda m: m.group(0).capitalize(), text)
+    return _DIGIT_RUN.sub(lambda m: " ".join(m.group(0)), out)
+
+
 class CharacterDialogueService:
     """Manages reusable characters, speaker dialogues, and per-dialogue voice synthesis."""
 
@@ -99,7 +123,9 @@ class CharacterDialogueService:
         voice_adapter_factory: Any = None,
         artifacts: ProjectArtifactStore | None = None,
         transcription_adapter_factory: Any = None,
+        voice_clone_client: Any = None,
     ) -> None:
+        self._voice_clone_client = voice_clone_client
         self._settings = settings
         self._storage = storage
         self._project_repo = project_repo
@@ -732,6 +758,11 @@ class CharacterDialogueService:
         voice_provider = (char.get("voice_provider") or "").strip().lower()
         voice_model = self._resolve_voice_model(voice_provider, char.get("voice_model"))
 
+        # The creator's cloned voice narrates (the lead voice); other characters keep theirs.
+        clone_id = str(project.get("voice_clone_id") or "")
+        if clone_id and await self._is_lead_voice(project["id"], char):
+            return await self._clone_dialogue_audio(dialogue_id, dialogue, project, clone_id, text)
+
         if not voice_id or not voice_provider:
             err_msg = f"Character '{char['name']}' is missing a voice assignment."
             await self._cd_repo.update_dialogue(
@@ -781,20 +812,42 @@ class CharacterDialogueService:
             )
 
         vs = VoiceSettings(**(char.get("voice_settings") or {}))
+        spoken = speakable_text(text)
         try:
-            synth, _used = await run_with_fallback(
-                gemini_chain(voice_provider, voice_model, self._settings.voice_fallback_models),
-                lambda m: adapter.synthesize(
-                    text=text,
-                    voice_id=voice_id,
-                    language=project["language"],
-                    emotion=dialogue.get("emotion") or "neutral",
-                    settings=vs,
-                    model=m,
-                    timeout_seconds=self._settings.request_timeout_seconds,
-                ),
-                label=f"voice line {dialogue.get('order_index', '')}",
-            )
+            for attempt in range(2):
+                synth, _used = await run_with_fallback(
+                    gemini_chain(voice_provider, voice_model, self._settings.voice_fallback_models),
+                    lambda m: adapter.synthesize(
+                        text=spoken,
+                        voice_id=voice_id,
+                        language=project["language"],
+                        emotion=dialogue.get("emotion") or "neutral",
+                        settings=vs,
+                        model=m,
+                        timeout_seconds=self._settings.request_timeout_seconds,
+                    ),
+                    label=f"voice line {dialogue.get('order_index', '')}",
+                )
+                limit = max_plausible_seconds(spoken)
+                if synth.duration_seconds <= limit:
+                    break
+                # Far longer than the words can take: the voice said something else too
+                # (e.g. read an instruction aloud). Never let that into the edit.
+                logger.warning(
+                    "[Voice] line %s is %.1fs, more than %.1fs is implausible; %s",
+                    dialogue_id[:8],
+                    synth.duration_seconds,
+                    limit,
+                    "retrying" if attempt == 0 else "giving up",
+                )
+            else:
+                raise ProviderExecutionError(
+                    f"The voice clip ({synth.duration_seconds:.1f}s) is far longer than this "
+                    f"line can take to say ({limit:.1f}s max); it was rejected.",
+                    code="VOICE_CLIP_IMPLAUSIBLE",
+                    status_code=502,
+                    retryable=True,
+                )
         except StudioError as exc:
             await self._cd_repo.update_dialogue(
                 dialogue_id, {"audio_status": "failed", "last_error": exc.message}
@@ -832,6 +885,71 @@ class CharacterDialogueService:
             input_units=synth.characters_billed,
             output_units=0,
             estimated_cost_usd=synth.estimated_cost_usd,
+        )
+        await self._sync_voice_manifest(project["id"])
+        return self._to_dialogue_response(updated)
+
+    async def _is_lead_voice(self, project_id: str, char: dict[str, Any]) -> bool:
+        cast = await self._cd_repo.list_project_characters(project_id)
+        if not cast:
+            return True
+        lead = next(
+            (c for c in cast if "narrat" in f"{c.get('speaker_key')} {c.get('role')}".lower()),
+            cast[0],
+        )
+        return lead["id"] == char["id"]
+
+    async def _clone_dialogue_audio(
+        self,
+        dialogue_id: str,
+        dialogue: dict[str, Any],
+        project: dict[str, Any],
+        clone_id: str,
+        text: str,
+    ) -> DialogueResponse:
+        service = VoiceCloneService(
+            settings=self._settings,
+            storage=self._storage,
+            repo=VoiceCloneRepository(self._cd_repo._db),
+            client=self._voice_clone_client,
+        )
+        spoken = speakable_text(text)
+        try:
+            audio, clone = await service.synthesize(clone_id, spoken)
+        except StudioError as exc:
+            await self._cd_repo.update_dialogue(
+                dialogue_id, {"audio_status": "failed", "last_error": exc.message}
+            )
+            raise
+        self._storage.ensure_project_dir(project["id"])
+        out_path = self._storage.resolve_within_root(
+            "projects", sanitize_filename(project["id"]), "audio", sanitize_filename(f"{dialogue_id}.wav")
+        )
+        out_path.write_bytes(audio)
+        cost = clone_cost(spoken)
+        updated = await self._cd_repo.update_dialogue(
+            dialogue_id,
+            {
+                "voice_id": f"clone:{clone['name']}",
+                "voice_provider": "google_clone",
+                "voice_model": CLONE_MODEL,
+                "audio_file_path": str(out_path.relative_to(self._storage.root.parent)),
+                "duration_seconds": round(wav_duration(audio), 3),
+                "word_timings": [],
+                "alignment_provider": None,
+                "audio_status": "completed",
+                "last_error": None,
+                "cost_usd": cost,
+            },
+        )
+        await self._rs_repo.record_cost_and_stage(
+            project_id=project["id"],
+            provider="google_clone",
+            model=CLONE_MODEL,
+            task_type=TaskType.VOICE.value,
+            input_units=len(spoken),
+            output_units=0,
+            estimated_cost_usd=cost,
         )
         await self._sync_voice_manifest(project["id"])
         return self._to_dialogue_response(updated)

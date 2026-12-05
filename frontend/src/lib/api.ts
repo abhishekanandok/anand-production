@@ -23,6 +23,8 @@ import type {
   ProjectCaptions,
   ProjectContext,
   ReferenceImage,
+  VoiceClone,
+  VoiceCloneCatalog,
   StoryboardReviewPayload,
   ProjectCostSummary,
   ProjectSoundEffects,
@@ -762,6 +764,33 @@ export const studioApi = {
   listAuditLogs: (projectId: string) =>
     request<{ items: AuditLogItem[]; total: number }>(
       `/projects/${projectId}/audit-logs`
+    ),
+
+  listVoiceClones: () => request<VoiceCloneCatalog>("/voice-clones"),
+
+  createVoiceClone: (payload: {
+    name: string;
+    languageCode: string;
+    ownerConfirmed: boolean;
+    reference: Blob;
+    consent: Blob;
+  }) => {
+    const form = new FormData();
+    form.append("name", payload.name);
+    form.append("language_code", payload.languageCode);
+    form.append("owner_confirmed", String(payload.ownerConfirmed));
+    form.append("reference", payload.reference, "reference.webm");
+    form.append("consent", payload.consent, "consent.webm");
+    return request<VoiceClone>("/voice-clones", { method: "POST", body: form });
+  },
+
+  deleteVoiceClone: (cloneId: string) =>
+    request<void>(`/voice-clones/${cloneId}`, { method: "DELETE" }),
+
+  previewVoiceClone: (cloneId: string, text: string) =>
+    request<{ mime_type: string; duration_seconds: number; audio_base64: string }>(
+      `/voice-clones/${cloneId}/preview`,
+      { method: "POST", body: JSON.stringify({ text }) }
     ),
 
   stopAutopilot: (projectId: string) =>

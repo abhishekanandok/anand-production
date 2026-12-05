@@ -7,7 +7,7 @@ export type ProjectCategory =
   | "Real-life Stories"
   | "Other";
 
-export type ProjectLanguage = "Hinglish" | "Hindi" | "English";
+export type ProjectLanguage = "Hinglish" | "Hindi" | "English" | "Bhojpuri";
 
 export type ContentStyle =
   | "Documentary"
@@ -142,6 +142,7 @@ export interface ProjectSummary {
   /** Pause after the shot plan for human approval (null = studio default). */
   review_storyboard?: boolean | null;
   review_notes?: string[];
+  voice_clone_id?: string | null;
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -232,6 +233,7 @@ export interface ProjectCreatePayload {
   faceless?: boolean;
   reference_urls?: string[];
   review_storyboard?: boolean;
+  voice_clone_id?: string;
 }
 
 export interface StoryboardReviewPayload {
@@ -280,6 +282,23 @@ export type ProductionEventKind =
   | "refused"
   | "unavailable"
   | "recovered";
+
+export interface VoiceClone {
+  id: string;
+  name: string;
+  language_code: string;
+  reference_seconds: number;
+  created_at: string;
+}
+
+export interface VoiceCloneCatalog {
+  configured: boolean;
+  detail: string;
+  languages: string[];
+  consent_scripts: Record<string, string>;
+  price_per_million_chars_usd: number;
+  voices: VoiceClone[];
+}
 
 export interface ReferenceImage {
   id: string;
@@ -469,7 +488,7 @@ export const CATEGORIES: ProjectCategory[] = [
   "Other",
 ];
 
-export const LANGUAGES: ProjectLanguage[] = ["Hinglish", "Hindi", "English"];
+export const LANGUAGES: ProjectLanguage[] = ["Hinglish", "Hindi", "Bhojpuri", "English"];
 
 export const CONTENT_STYLES: ContentStyle[] = [
   "Documentary",

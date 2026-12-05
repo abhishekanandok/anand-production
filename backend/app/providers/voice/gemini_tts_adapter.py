@@ -58,19 +58,6 @@ _GEMINI_VOICE_TABLE: tuple[tuple[str, str, str, str], ...] = (
     ("Sulafat", "female", "Warm", "warm motherly narrator"),
 )
 
-# How Gemini TTS should deliver a language it has no dedicated locale for.
-_DELIVERY: dict[str, str] = {
-    "Bhojpuri": (
-        "Say this in Bhojpuri, with the natural accent, rhythm and warmth of a speaker from "
-        "Bihar (Bhojpur, Siwan, Chhapra), not textbook Hindi; read names as names"
-    ),
-}
-
-
-def delivery_direction(language: str) -> str:
-    return _DELIVERY.get(language, "")
-
-
 GEMINI_TTS_VOICES: tuple[VoiceProfileInfo, ...] = tuple(
     VoiceProfileInfo(
         voice_id=vid,
@@ -177,10 +164,9 @@ class GeminiVoiceAdapter:
             ),
         )
 
-        direction = delivery_direction(language)
-        if direction:
-            # Gemini TTS follows a spoken-style prefix ("Say ...: <text>") without reading it.
-            text = f"{direction}: {text}"
+        # Only the line itself is sent. An instruction prefix ("Say this in Bhojpuri ...:") was
+        # read ALOUD by Gemini TTS before every line (a real production broke this way), so
+        # accent/language come from the Devanagari text and the chosen voice instead.
 
         start_time = log_gemini_request(
             operation="models.generate_content (tts)",

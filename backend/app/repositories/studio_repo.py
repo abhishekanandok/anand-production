@@ -84,6 +84,7 @@ class ProjectRepository:
                 "tone": payload.tone,
                 "reference_urls": list(payload.reference_urls),
                 "faceless": payload.faceless,
+                "voice_clone_id": payload.voice_clone_id,
                 "review_storyboard": payload.review_storyboard,
                 "additional_instructions": payload.additional_instructions,
                 "style_skill_ids": list(payload.style_skill_ids),

@@ -28,6 +28,7 @@ import {
   type OutputFormat,
   type ProjectLanguage,
   type VideoTemplate,
+  type VoiceClone,
 } from "@/types/studio";
 
 const STEPS = [
@@ -91,6 +92,21 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
   const [error, setError] = useState<string | null>(null);
   const [faceless, setFaceless] = useState(true);
   const [reviewPlan, setReviewPlan] = useState(true);
+  const [clones, setClones] = useState<VoiceClone[]>([]);
+  const [cloneId, setCloneId] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    studioApi
+      .listVoiceClones()
+      .then((c) => {
+        if (active && c.configured) setClones(c.voices);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [websites, setWebsites] = useState<string[]>([]);
   const [websiteDraft, setWebsiteDraft] = useState("");
   const [images, setImages] = useState<PendingImage[]>([]);
@@ -201,6 +217,7 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
         faceless,
         reference_urls: websites,
         review_storyboard: reviewPlan,
+        voice_clone_id: cloneId || undefined,
       });
       let failedUploads = 0;
       for (const [i, img] of images.entries()) {
@@ -336,7 +353,8 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
                   className="mt-2 w-full rounded-xl border border-border bg-background/60 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#fe6e58] focus:outline-none focus:ring-2 focus:ring-[#fe6e58]/20 resize-y"
                 />
                 <p className="mt-1.5 text-[11px] text-muted-foreground">
-                  The more specific you are, the closer the script follows your idea.
+                  The more specific you are, the closer the script follows your idea. If you write
+                  the exact voice-over lines and on-screen text, they are used word for word.
                 </p>
               </div>
 
@@ -505,6 +523,27 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
                   ))}
                 </div>
               </fieldset>
+              {clones.length > 0 ? (
+                <fieldset>
+                  <legend className="text-sm font-semibold text-foreground">Narrator voice</legend>
+                  <select
+                    value={cloneId}
+                    onChange={(e) => setCloneId(e.target.value)}
+                    aria-label="Narrator voice"
+                    className="mt-2 w-full h-10 rounded-xl border border-border bg-background/60 px-3 text-sm text-foreground"
+                  >
+                    <option value="">AI picks a voice for each character</option>
+                    {clones.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        My cloned voice: {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    A cloned voice narrates the whole video; other characters keep AI voices.
+                  </p>
+                </fieldset>
+              ) : null}
               <fieldset>
                 <legend className="text-sm font-semibold text-foreground">Format</legend>
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Format">

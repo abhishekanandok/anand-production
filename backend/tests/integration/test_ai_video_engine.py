@@ -90,7 +90,7 @@ def test_motion_prompt_directs_lip_sync_only_for_on_camera_speaker() -> None:
     assert prompt.startswith("3D Pixar-style cartoon animation video.")
     assert 'saying: "Namaste!"' in prompt
     assert "yellow coat" in prompt
-    assert "No on-screen text" in prompt
+    assert "Absolutely no text, letters, numbers" in prompt
 
     vo = build_motion_prompt(
         {**scene, "spoken_lines": [{"speaker_name": "Narrator", "text": "Once", "on_camera": False}]},

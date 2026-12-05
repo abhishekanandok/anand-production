@@ -340,6 +340,9 @@ class StoryboardService:
         for sc in scenes_payload:
             if sc.get("on_screen_text"):
                 sc["on_screen_text"] = filter_screen_text(str(sc["on_screen_text"]), creator, locked)
+        if creator and creator.get("final_screen_text") and scenes_payload:
+            # The creator's end card is the last shot's on-screen text, exactly as written.
+            scenes_payload[-1]["on_screen_text"] = "\n".join(creator["final_screen_text"])
 
         # Keep visual types inside what the template's engine can make.
         for sc in scenes_payload:

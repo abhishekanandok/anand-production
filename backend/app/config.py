@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     blender_executable: str = ""
     blender_assets_dir: str = "assets/3d"
     ffmpeg_executable: str = "ffmpeg"
+    # Voice cloning (Google Cloud TTS Chirp 3 Instant Custom Voice). Needs a Google Cloud project
+    # allow-listed for the feature and service-account credentials; the Gemini key is not enough.
+    google_cloud_project: str | None = None
+    google_application_credentials: str | None = None
     video_output_dir: str = "storage/exports"
     remotion_dir: str = "remotion"
     remotion_max_repair_attempts: int = Field(default=2, ge=0, le=5)

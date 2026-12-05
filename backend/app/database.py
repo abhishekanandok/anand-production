@@ -85,6 +85,7 @@ class MongoDatabase:
         db = client[self._settings.mongodb_db_name]
         try:
             await db["projects"].create_index([("id", ASCENDING)], unique=True)
+            await db["voice_clones"].create_index([("id", ASCENDING)], unique=True)
             await db["projects"].create_index([("created_at", DESCENDING)])
             await db["projects"].create_index(
                 [("idempotency_key", ASCENDING)],

@@ -36,6 +36,7 @@ from app.repositories.research_script_repo import ResearchScriptRepository
 from app.repositories.shorts_repo import ShortsRepository
 from app.repositories.storyboard_repo import StoryboardRepository
 from app.repositories.studio_repo import ProjectRepository
+from app.repositories.voice_clone_repo import VoiceCloneRepository
 from app.schemas.asset import (
     AnimateImageRequest,
     AssetApprovalRequest,
@@ -142,6 +143,7 @@ from app.schemas.storyboard import (
     StoryboardGenerateRequest,
     StoryboardResponse,
 )
+from app.schemas.voice_clone import VoiceClonePreviewRequest
 from app.services.asset_service import AssetService
 from app.services.autopilot_service import AutopilotService
 from app.services.blender_3d_service import Blender3DService
@@ -157,6 +159,7 @@ from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
 from app.services.shorts_service import ShortsService
 from app.services.storyboard_service import StoryboardService
+from app.services.voice_clone_service import VoiceCloneService
 
 router = APIRouter(prefix="/api/v1")
 
@@ -237,6 +240,7 @@ def get_character_dialogue_service(
         transcription_adapter_factory=getattr(
             request.app.state, "transcription_adapter_factory", None
         ),
+        voice_clone_client=getattr(request.app.state, "voice_clone_client", None),
     )
 
 
@@ -1843,6 +1847,59 @@ async def build_project_context(
 ) -> ProjectContextResponse:
     """Read the reference images and websites and (re)build the creator-context brief."""
     return await service.build_context(project_id, force=force)
+
+
+def get_voice_clone_service(
+    request: Request, db: DbDep, settings: SettingsDep, storage: StorageDep
+) -> VoiceCloneService:
+    return VoiceCloneService(
+        settings=settings,
+        storage=storage,
+        repo=VoiceCloneRepository(db),
+        client=getattr(request.app.state, "voice_clone_client", None),
+    )
+
+
+VoiceCloneDep = Annotated[VoiceCloneService, Depends(get_voice_clone_service)]
+
+
+@router.get("/voice-clones", tags=["voices"])
+async def list_voice_clones(service: VoiceCloneDep) -> dict:
+    """Cloned voices (keys are never returned) plus whether cloning is configured."""
+    return {**service.status(), "voices": await service.list()}
+
+
+@router.post("/voice-clones", status_code=status.HTTP_201_CREATED, tags=["voices"])
+async def create_voice_clone(
+    service: VoiceCloneDep,
+    name: Annotated[str, Form()],
+    language_code: Annotated[str, Form()],
+    owner_confirmed: Annotated[bool, Form()],
+    reference: Annotated[UploadFile, File(...)],
+    consent: Annotated[UploadFile, File(...)],
+) -> dict:
+    """Clone a voice from a <=10 s sample and the owner's recorded consent statement."""
+    return await service.create(
+        name=name,
+        language_code=language_code,
+        reference=await reference.read(15 * 1024 * 1024 + 1),
+        consent=await consent.read(15 * 1024 * 1024 + 1),
+        owner_confirmed=owner_confirmed,
+    )
+
+
+@router.delete(
+    "/voice-clones/{clone_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["voices"]
+)
+async def delete_voice_clone(clone_id: str, service: VoiceCloneDep) -> None:
+    await service.delete(clone_id)
+
+
+@router.post("/voice-clones/{clone_id}/preview", tags=["voices"])
+async def preview_voice_clone(
+    clone_id: str, payload: VoiceClonePreviewRequest, service: VoiceCloneDep
+) -> dict:
+    return await service.preview(clone_id, payload.text)
 
 
 @router.get(

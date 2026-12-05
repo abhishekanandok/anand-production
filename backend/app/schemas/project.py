@@ -132,6 +132,8 @@ class ProjectCreate(BaseModel):
     reference_urls: list[str] = Field(default_factory=list, max_length=20)
     # Faceless = narrated voice-over; nobody on screen speaks (no lip-sync to get wrong).
     faceless: bool = True
+    # A cloned voice (voice_clones collection) that narrates this video; None = AI casting.
+    voice_clone_id: str | None = None
     # Pause for human approval of the shot plan (None = the studio default setting).
     review_storyboard: bool | None = None
     additional_instructions: str = Field(default="", max_length=30000)
@@ -202,6 +204,7 @@ class ProjectUpdate(BaseModel):
     tone: str | None = Field(default=None, max_length=100)
     reference_urls: list[str] | None = None
     faceless: bool | None = None
+    voice_clone_id: str | None = None
     review_storyboard: bool | None = None
     additional_instructions: str | None = Field(default=None, max_length=30000)
     style_skill_ids: list[str] | None = Field(default=None, max_length=3)
@@ -297,6 +300,7 @@ class ProjectSummary(BaseModel):
     context_brief: str = ""
     context_sources: list[dict[str, Any]] = Field(default_factory=list)
     review_storyboard: bool | None = None
+    voice_clone_id: str | None = None
     # Creator feedback from storyboard reviews; applied to research, script and shot planning.
     review_notes: list[str] = Field(default_factory=list)
     # Scenes/lines/on-screen text pulled verbatim from a creator-written brief ({} = none).

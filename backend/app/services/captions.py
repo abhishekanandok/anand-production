@@ -49,7 +49,7 @@ def _line_words(d: dict[str, Any], line_start: float, duration: float) -> list[C
             b = line_start + float(w.get("end") or 0.0)
             out.append(CaptionWord(word, round(a, 3), round(max(b, a + 0.05), 3)))
     if out:
-        return out
+        return _merge_digit_runs(out)
     # No alignment yet: spread the words evenly across the spoken duration.
     words = str(d.get("text") or "").split()
     step = duration / max(1, len(words))
@@ -57,6 +57,24 @@ def _line_words(d: dict[str, Any], line_start: float, duration: float) -> list[C
         CaptionWord(w, round(line_start + i * step, 3), round(line_start + (i + 1) * step, 3))
         for i, w in enumerate(words)
     ]
+
+
+def _merge_digit_runs(words: list[CaptionWord]) -> list[CaptionWord]:
+    """Phone numbers are voiced digit by digit; caption them as one number."""
+    merged: list[CaptionWord] = []
+    for w in words:
+        if (
+            merged
+            and w.word.isdigit()
+            and len(w.word) <= 2
+            and merged[-1].word.isdigit()
+            and w.start - merged[-1].end < 0.6
+        ):
+            last = merged[-1]
+            merged[-1] = CaptionWord(last.word + w.word, last.start, w.end)
+        else:
+            merged.append(w)
+    return merged
 
 
 def build_caption_chunks(
@@ -162,7 +180,7 @@ def build_title_overlays(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
         if not lines or dur <= 0:
             continue
-        text = "\n".join(lines[:4])
+        text = "\n".join(lines[:8])
         if out and out[-1]["text"] == text and abs(out[-1]["end"] - start) < 0.05:
             out[-1]["end"] = round(start + dur, 3)
         else:
@@ -239,8 +257,10 @@ def render_karaoke_ass(
         lines = [_escape(line) for line in t["text"].split("\n")]
         if len(lines) > 1:  # first line is the headline: highlight colour
             lines[0] = f"{{\\c{hi}&}}{lines[0]}{{\\r}}"
+        # A long block (an end card) sits in the middle of the frame instead of the top band.
+        place = "{\\an5}" if len(lines) > 4 else ""
         events.append(
-            f"Dialogue: 1,{_ass_ts(start)},{_ass_ts(end)},Title,,0,0,0,,{{\\fad(180,150)}}"
+            f"Dialogue: 1,{_ass_ts(start)},{_ass_ts(end)},Title,,0,0,0,,{place}{{\\fad(180,150)}}"
             + "\\N".join(lines)
         )
     return header + "\n".join(events) + "\n"

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Play } from "lucide-react";
 import { PageHeader } from "@/components/StudioUI";
+import { VoiceClonePanel } from "@/components/VoiceClonePanel";
 import { ApiClientError, studioApi } from "@/lib/api";
 import type { VoiceProfile } from "@/types/studio";
 
@@ -57,6 +58,8 @@ export function VoiceLibraryClient() {
         title="Voices"
         description="Every Gemini voice the studio can cast. Characters are matched to a voice automatically; preview any of them here."
       />
+
+      <VoiceClonePanel />
 
       <div className="rounded-xl border border-border bg-card/70 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
         <select
