@@ -15,7 +15,7 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { ApiClientError, formatUsd, resolveBackendUrl, studioApi } from "@/lib/api";
+import { ApiClientError, formatUsd, resolveBackendUrl, soundEffectUrl, studioApi } from "@/lib/api";
 import { useAutopilotWorker } from "@/lib/useAutopilotWorker";
 import { CreativeFeedbackCard } from "@/components/CreativeFeedbackCard";
 import { ActivityPanel, StagesPanel } from "@/components/editor/EditorActivity";
@@ -35,13 +35,16 @@ import type {
   AssetDetail,
   AutopilotSceneProgress,
   AutopilotStatusResponse,
+  CaptionChunk,
   CharacterItem,
   DialogueItem,
   ExportItem,
+  ProjectContext,
   ProjectCostSummary,
   ProjectDetail,
   RenderJobItem,
   SceneItem,
+  SoundEffectCue,
 } from "@/types/studio";
 
 function Stat({ icon, label, value, accent = false }: { icon: React.ReactNode; label: string; value: string; accent?: boolean }) {
@@ -110,6 +113,9 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const [needsRender, setNeedsRender] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [captions, setCaptions] = useState<CaptionChunk[]>([]);
+  const [sfx, setSfx] = useState<SoundEffectCue[]>([]);
+  const [creatorContext, setCreatorContext] = useState<ProjectContext | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -130,12 +136,18 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         studioApi.listProjectAssets(projectId),
         studioApi.listProjectRenders(projectId),
         studioApi.getProjectCosts(projectId),
+        studioApi.getProjectCaptions(projectId),
+        studioApi.getProjectSoundEffects(projectId),
+        studioApi.getProjectContext(projectId),
       ]),
     [projectId]
   );
 
   const applyMedia = useCallback((results: Awaited<ReturnType<typeof fetchMedia>>) => {
-    const [sb, dl, ch, as, rd, co] = results;
+    const [sb, dl, ch, as, rd, co, cap, fx, cx] = results;
+    if (cx.status === "fulfilled") setCreatorContext(cx.value);
+    if (cap.status === "fulfilled") setCaptions(cap.value.chunks);
+    if (fx.status === "fulfilled") setSfx(fx.value.cues);
     if (sb.status === "fulfilled") setScenes(sb.value.scenes);
     if (dl.status === "fulfilled") setDialogues(dl.value.items);
     if (ch.status === "fulfilled") setCharacters(ch.value.items);
@@ -419,11 +431,32 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         enable_transitions: true,
         normalize_audio: true,
         duck_background_music: true,
+        // S1 visible = burn the word-highlight captions; A3 unmuted = mix sound effects.
+        subtitle_config: {
+          enabled: !tracks.s1.hidden,
+          style: "karaoke",
+          font_name: "Arial Black",
+          show_speaker_labels: false,
+        },
+        sound_effects: !tracks.a3.muted,
       });
       setRenderJob(job);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Could not start the render.");
     }
+  };
+
+  const playSfx = (cue: SoundEffectCue) => {
+    const a = new Audio(soundEffectUrl(cue.sound));
+    void a.play().catch(() => {});
+  };
+
+  // Track toggles that change the render (captions on/off, SFX on/off) need a re-render.
+  const setTracksAndFlag = (next: TrackStates) => {
+    if (next.s1.hidden !== tracks.s1.hidden || next.a3.muted !== tracks.a3.muted) {
+      if (finalExport) setNeedsRender(true);
+    }
+    setTracks(next);
   };
 
   const selectShot = (id: string) => {
@@ -434,6 +467,9 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
 
   // ---------- monitor ----------
   const sourceShot = monitorTab === "source" ? selected : null;
+  const liveCaption = tracks.s1.hidden
+    ? null
+    : captions.find((c) => time >= c.start && time < c.end) ?? null;
   const previewShot = sourceShot ?? shotAtTime;
   const statusLabel = rendering
     ? "Rendering final cut"
@@ -468,7 +504,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
             <h1 className="font-bricolage text-lg font-bold text-white truncate">{project?.title ?? "Loading…"}</h1>
             <p className="text-[11px] text-slate-500 truncate">
               {project
-                ? `${templateName ?? "AI-directed"} · ${project.output_format} · ${project.language} · ${humanDuration(project.target_duration_seconds)} target`
+                ? `${templateName ?? "AI-directed"} · ${project.faceless ? "Faceless narration" : "On-camera"} · ${project.output_format} · ${project.language} · ${humanDuration(project.target_duration_seconds)} target`
                 : ""}
             </p>
           </div>
@@ -596,7 +632,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
 
           <div className="flex-1 min-h-0 flex items-center justify-center">
             <div
-              className={`relative overflow-hidden rounded-xl bg-black shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)] max-h-full ${
+              className={`relative overflow-hidden rounded-xl bg-black shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)] max-h-full [container-type:inline-size] ${
                 vertical ? "aspect-[9/16] h-full max-h-[560px]" : square ? "aspect-square h-full max-h-[560px]" : "aspect-video w-full max-w-full"
               }`}
             >
@@ -635,6 +671,28 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
               ) : null}
 
               {/* overlays */}
+              {liveCaption && !(programIsFinal && monitorTab === "program") ? (
+                <div
+                  aria-label="Caption preview"
+                  className={`pointer-events-none absolute flex justify-center ${vertical ? "bottom-[24%] left-[6%] right-[17%]" : "bottom-[9%] inset-x-[5%]"}`}
+                >
+                  <p className="max-w-[90%] text-center font-black leading-tight text-white [text-shadow:0_0_4px_#000,0_2px_0_#000,2px_0_0_#000,-2px_0_0_#000,0_-2px_0_#000] text-[clamp(14px,4.2cqw,30px)]">
+                    {liveCaption.words.map((w, i) => {
+                      const on = time >= w.start && (i + 1 >= liveCaption.words.length || time < liveCaption.words[i + 1].start);
+                      return (
+                        <span key={`${w.start}-${i}`}>
+                          {i > 0 ? " " : null}
+                          <span
+                            className={`inline-block transition-transform duration-100 ${on ? "text-[#FFE600] scale-110" : ""}`}
+                          >
+                            {w.word}
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </p>
+                </div>
+              ) : null}
               {isRunning && !previewShot?.image_url ? (
                 <EditingOverlay label={status?.stage_label ?? "Working"} detail={status?.detail} />
               ) : null}
@@ -709,6 +767,11 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
               elapsed={elapsed}
               eta={eta}
               finalDuration={finalExport?.duration_seconds ?? null}
+              captionCount={captions.length}
+              sfxCount={sfx.length}
+              captionsOn={!tracks.s1.hidden}
+              sfxOn={!tracks.a3.muted}
+              creatorContext={creatorContext}
             />
           )}
         </aside>
@@ -733,7 +796,10 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         musicWorking={isRunning && status?.current_step === "visual_assets"}
         voicesWorking={isRunning && status?.current_step === "voice_and_alignment"}
         tracks={tracks}
-        onTracks={setTracks}
+        onTracks={setTracksAndFlag}
+        captions={captions}
+        sfx={sfx}
+        onPlaySfx={playSfx}
       />
 
       <PublishKit

@@ -42,6 +42,32 @@ function mockMedia() {
     by_provider: { gemini: 1.25 },
     by_model: { "gemini-omni-1.2-flash": 1.0 },
   });
+  vi.spyOn(studioApi, "getProjectCaptions").mockResolvedValue({
+    project_id: "p-1",
+    burned_in_by_default: true,
+    chunks: [
+      {
+        start: 0,
+        end: 2.2,
+        speaker_key: "kittu",
+        text: "Dekho mera kamaal!",
+        words: [
+          { word: "Dekho", start: 0, end: 0.5 },
+          { word: "mera", start: 0.6, end: 1.0 },
+          { word: "kamaal!", start: 1.1, end: 2.0 },
+        ],
+      },
+    ],
+  });
+  vi.spyOn(studioApi, "getProjectSoundEffects").mockResolvedValue({
+    project_id: "p-1",
+    enabled_by_default: true,
+    cues: [
+      { sound: "impact", label: "Impact", at: 0, duration: 0.7, scene_id: "s1", reason: "Hook hit" },
+      { sound: "boing", label: "Boing", at: 3.4, duration: 0.75, scene_id: "s2", reason: "boing" },
+    ],
+    library: [],
+  });
 }
 
 const runningStatus: AutopilotStatusResponse = {
@@ -147,11 +173,16 @@ describe("ProjectEditorClient (NLE editor)", () => {
     expect(screen.getByText("LIVE")).toBeInTheDocument();
     // Layered tracks
     const timeline = screen.getByRole("region", { name: "Timeline" });
-    for (const t of ["Graphics", "Video", "Voice", "Music"]) {
+    for (const t of ["Captions", "Graphics", "Video", "Voice", "Music", "SFX"]) {
       expect(within(timeline).getByText(t)).toBeInTheDocument();
     }
     expect(within(timeline).getByRole("button", { name: "Shot 3: Stat card" })).toBeInTheDocument();
     expect(within(timeline).getByText(/Lyria score/)).toBeInTheDocument();
+    // Caption layer (from our own word alignment) and SFX layer.
+    expect(await within(timeline).findByTitle("Dekho mera kamaal!")).toBeInTheDocument();
+    expect(within(timeline).getByRole("button", { name: /Sound effect Boing at 3.4s/ })).toBeInTheDocument();
+    // The monitor previews the caption with the spoken word highlighted.
+    expect(screen.getByLabelText("Caption preview")).toHaveTextContent("Dekho mera kamaal!");
     expect(within(timeline).getByRole("button", { name: "Play line: Kittu" })).toBeInTheDocument();
     // Project inspector: cast, cost
     expect(screen.getByText(/Curious kitten · Leda/)).toBeInTheDocument();
@@ -222,5 +253,48 @@ describe("ProjectEditorClient (NLE editor)", () => {
     });
     render(<ProjectEditorClient projectId="p-1" />);
     expect(await screen.findByRole("region", { name: /Teach the studio/i })).toBeInTheDocument();
+  });
+});
+
+describe("Re-render honours the caption and SFX tracks", () => {
+  it("turns captions off and keeps SFX when S1 is hidden", async () => {
+    mockMedia();
+    vi.spyOn(studioApi, "getProjectAutopilotStatus").mockResolvedValue({
+      ...runningStatus,
+      status: "completed",
+      current_step: "completed",
+    });
+    vi.spyOn(studioApi, "listProjectRenders").mockResolvedValue({
+      jobs: [],
+      exports: [
+        {
+          id: "e1",
+          file_url: "/api/v1/exports/e1/download?kind=video",
+          created_at: "2026-12-05T10:10:00Z",
+          is_preview: false,
+          resolution: "1080x1920",
+          duration_seconds: 8,
+        } as never,
+      ],
+    });
+    const startRender = vi.spyOn(studioApi, "startRender").mockResolvedValue({
+      id: "job-1",
+      status: "queued",
+      progress: 0,
+    } as never);
+    vi.spyOn(studioApi, "getRenderJob").mockResolvedValue({ id: "job-1", status: "running", progress: 10 } as never);
+
+    render(<ProjectEditorClient projectId="p-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Hide Captions" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Re-render with changes/ }));
+    await waitFor(() =>
+      expect(startRender).toHaveBeenCalledWith(
+        "p-1",
+        expect.objectContaining({
+          subtitle_config: expect.objectContaining({ enabled: false, style: "karaoke" }),
+          sound_effects: true,
+        })
+      )
+    );
   });
 });

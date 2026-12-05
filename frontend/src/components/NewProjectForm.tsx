@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,8 +11,13 @@ import {
   Clock,
   Film,
   Globe2,
+  ImagePlus,
+  Link2,
   Loader2,
+  Mic2,
   Sparkles,
+  Users,
+  X,
 } from "lucide-react";
 import { ApiClientError, formatDuration, studioApi } from "@/lib/api";
 import { ENGINE_LABEL, TemplatePicker } from "@/components/TemplatePicker";
@@ -40,6 +45,30 @@ const FORMAT_HINT: Record<OutputFormat, string> = {
   "Square 1:1": "Square · feeds",
 };
 
+const MAX_IMAGES = 6;
+const MAX_IMAGE_MB = 12;
+const MAX_WEBSITES = 5;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+interface PendingImage {
+  file: File;
+  preview: string;
+}
+
+/** Accepts "example.com/page" or a full http(s) URL; returns a normalised URL or null. */
+function normaliseWebsite(raw: string): string | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  try {
+    const u = new URL(withScheme);
+    if (!["http:", "https:"].includes(u.protocol) || !u.hostname.includes(".")) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 /** Rough production plan for the summary panel (~4 s per shot, shots run in parallel). */
 function estimate(seconds: number) {
   const shots = Math.max(3, Math.round(seconds / 4));
@@ -60,6 +89,58 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
   const [autoStart, setAutoStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [faceless, setFaceless] = useState(true);
+  const [websites, setWebsites] = useState<string[]>([]);
+  const [websiteDraft, setWebsiteDraft] = useState("");
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [progressNote, setProgressNote] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+  const previews = useRef<string[]>([]);
+
+  // Free the image previews when the page closes.
+  useEffect(() => () => previews.current.forEach((u) => URL.revokeObjectURL(u)), []);
+
+  const addWebsite = () => {
+    const url = normaliseWebsite(websiteDraft);
+    if (!url) {
+      setError("Enter a website address such as example.com or https://example.com/page.");
+      return;
+    }
+    setError(null);
+    setWebsites((w) => (w.includes(url) || w.length >= MAX_WEBSITES ? w : [...w, url]));
+    setWebsiteDraft("");
+  };
+
+  const addImages = (files: FileList | null) => {
+    if (!files) return;
+    const accepted: PendingImage[] = [];
+    const problems: string[] = [];
+    for (const file of Array.from(files)) {
+      if (images.length + accepted.length >= MAX_IMAGES) {
+        problems.push(`Only ${MAX_IMAGES} images per video.`);
+        break;
+      }
+      if (!IMAGE_TYPES.includes(file.type)) {
+        problems.push(`${file.name}: use PNG, JPEG or WEBP.`);
+        continue;
+      }
+      if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
+        problems.push(`${file.name}: larger than ${MAX_IMAGE_MB} MB.`);
+        continue;
+      }
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      accepted.push({ file, preview });
+    }
+    setImages((cur) => [...cur, ...accepted]);
+    setError(problems.length ? problems.join(" ") : null);
+  };
+
+  const removeImage = (i: number) =>
+    setImages((cur) => {
+      URL.revokeObjectURL(cur[i].preview);
+      return cur.filter((_, j) => j !== i);
+    });
 
   const applyTemplate = (t: VideoTemplate | null) => {
     setTemplate(t);
@@ -116,7 +197,19 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
         target_duration_seconds: seconds,
         language,
         autonomous_mode: true,
+        faceless,
+        reference_urls: websites,
       });
+      let failedUploads = 0;
+      for (const [i, img] of images.entries()) {
+        setProgressNote(`Uploading reference image ${i + 1} of ${images.length}…`);
+        await studioApi.uploadReferenceImage(created.id, img.file).catch(() => {
+          failedUploads += 1;
+        });
+      }
+      if (failedUploads) {
+        setProgressNote(`${failedUploads} image(s) could not be uploaded; continuing without them.`);
+      }
       if (autoStart) {
         await studioApi
           .startProjectAutopilot(created.id, { youtube_trend_strategy: true, override_budget: true })
@@ -244,6 +337,111 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
                   The more specific you are, the closer the script follows your idea.
                 </p>
               </div>
+
+              <div>
+                <span className="block text-sm font-semibold text-foreground">
+                  Reference images <span className="font-normal text-muted-foreground">(optional, up to {MAX_IMAGES})</span>
+                </span>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Your product, logo, mascot, a place, or a look to copy. The studio studies them and
+                  keeps every frame on-brief. Photos of people are described, never copied.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {images.map((img, i) => (
+                    <div key={img.preview} className="group relative h-20 w-20 overflow-hidden rounded-xl border border-border animate-pop-in">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={img.preview} alt={img.file.name} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(i)}
+                        aria-label={`Remove ${img.file.name}`}
+                        className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {images.length < MAX_IMAGES ? (
+                    <button
+                      type="button"
+                      onClick={() => fileInput.current?.click()}
+                      className="h-20 w-20 rounded-xl border border-dashed border-border text-muted-foreground hover:border-[#fe6e58]/60 hover:text-foreground flex flex-col items-center justify-center gap-1 text-[10.5px] transition"
+                    >
+                      <ImagePlus className="h-5 w-5" />
+                      Add image
+                    </button>
+                  ) : null}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept={IMAGE_TYPES.join(",")}
+                    multiple
+                    aria-label="Reference images"
+                    className="hidden"
+                    onChange={(e) => {
+                      addImages(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="video-website" className="block text-sm font-semibold text-foreground">
+                  Websites <span className="font-normal text-muted-foreground">(optional, up to {MAX_WEBSITES})</span>
+                </label>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Your site, product page or an article. The studio reads it and uses the facts,
+                  names and brand colours.
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <div className="relative flex-1">
+                    <Link2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <input
+                      id="video-website"
+                      type="url"
+                      inputMode="url"
+                      value={websiteDraft}
+                      onChange={(e) => setWebsiteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addWebsite();
+                        }
+                      }}
+                      disabled={websites.length >= MAX_WEBSITES}
+                      placeholder="yourbrand.com/product"
+                      className="w-full h-10 rounded-xl border border-border bg-background/60 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-[#fe6e58] focus:outline-none disabled:opacity-50"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addWebsite}
+                    disabled={!websiteDraft.trim() || websites.length >= MAX_WEBSITES}
+                    className={secondaryButton}
+                  >
+                    Add
+                  </button>
+                </div>
+                {websites.length ? (
+                  <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Websites">
+                    {websites.map((w) => (
+                      <li key={w} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-foreground/[0.04] pl-2.5 pr-1 h-7 text-xs text-foreground animate-pop-in">
+                        <Globe2 className="h-3 w-3 text-[#fe6e58]" />
+                        <span className="max-w-[260px] truncate">{w.replace(/^https?:\/\//, "")}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${w}`}
+                          onClick={() => setWebsites((cur) => cur.filter((x) => x !== w))}
+                          className="h-5 w-5 rounded-full hover:bg-foreground/10 flex items-center justify-center"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             </div>
           ) : step === 1 ? (
             <div key="template" className="space-y-4 animate-slide-in">
@@ -264,6 +462,47 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
             </div>
           ) : (
             <div key="config" className="space-y-6 animate-slide-in">
+              <fieldset>
+                <legend className="text-sm font-semibold text-foreground">Presentation</legend>
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Presentation">
+                  {[
+                    {
+                      value: true,
+                      label: "Faceless narration",
+                      badge: "Recommended",
+                      hint: "An off-screen voice tells the story over visuals of the subject. Nobody talks on camera, so there is no lip-sync to get wrong.",
+                      icon: <Mic2 className="h-5 w-5" />,
+                    },
+                    {
+                      value: false,
+                      label: "On-camera characters",
+                      badge: null,
+                      hint: "Characters appear and speak their lines on screen. Lip-sync is approximate.",
+                      icon: <Users className="h-5 w-5" />,
+                    },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={faceless === opt.value}
+                      onClick={() => setFaceless(opt.value)}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        faceless === opt.value ? "border-[#fe6e58] bg-[#fe6e58]/10" : "border-border hover:border-[#fe6e58]/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={faceless === opt.value ? "text-[#fe6e58]" : "text-muted-foreground"}>{opt.icon}</span>
+                        {opt.badge ? (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">{opt.badge}</span>
+                        ) : null}
+                      </div>
+                      <div className="mt-2 text-xs font-semibold text-foreground">{opt.label}</div>
+                      <div className="text-[10.5px] text-muted-foreground">{opt.hint}</div>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
               <fieldset>
                 <legend className="text-sm font-semibold text-foreground">Format</legend>
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Format">
@@ -369,6 +608,9 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
               </button>
             )}
           </div>
+          {submitting && progressNote ? (
+            <p className="mt-2 text-right text-[11px] text-muted-foreground" aria-live="polite">{progressNote}</p>
+          ) : null}
         </section>
 
         {/* Summary */}
@@ -406,6 +648,18 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5" /> Language</dt>
               <dd className="text-foreground font-medium">{language}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Mic2 className="h-3.5 w-3.5" /> Presentation</dt>
+              <dd className="text-foreground font-medium">{faceless ? "Faceless narration" : "On-camera characters"}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><ImagePlus className="h-3.5 w-3.5" /> References</dt>
+              <dd className="text-foreground font-medium text-right">
+                {images.length || websites.length
+                  ? `${images.length} image${images.length === 1 ? "" : "s"} · ${websites.length} site${websites.length === 1 ? "" : "s"}`
+                  : "None"}
+              </dd>
             </div>
           </dl>
           <div className="rounded-xl bg-foreground/[0.04] border border-border p-3 text-xs space-y-1">

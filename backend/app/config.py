@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     # all_scenes: every shot becomes an AI-video clip (character sheet -> keyframe -> Omni clip).
     autopilot_ai_video_mode: str = "all_scenes"
     scene_production_concurrency: int = Field(default=8, ge=1, le=24)
+    # Burn word-by-word captions (highlighted from our own voice alignment) into autopilot
+    # renders, and add synthesized attention sound effects.
+    autopilot_burn_captions: bool = True
+    autopilot_sound_effects: bool = True
     cinematic_finishing_enabled: bool = True
     film_grain_strength: int = Field(default=7, ge=0, le=30)
 

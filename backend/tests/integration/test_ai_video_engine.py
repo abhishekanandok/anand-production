@@ -163,7 +163,7 @@ async def test_autopilot_casts_characters_animates_every_shot_and_scores_music(
         pid = (
             await ac.post(
                 "/api/v1/projects",
-                json={"topic": "Why is the sky blue?", "autonomous_mode": True},
+                json={"topic": "Why is the sky blue?", "autonomous_mode": True, "faceless": False},
             )
         ).json()["id"]
         ap = (

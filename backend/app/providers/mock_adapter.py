@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -231,6 +232,29 @@ class MockTextAdapter:
                 "transition": "crossfade",
                 "production_decision_reason": "Targeted single-scene regeneration.",
                 "blender_template": None,
+            }
+        elif schema_name == "AIImageNotes":
+            count = int((re.search(r"(\d+) image\(s\) attached", user_prompt) or [0, 1])[1])
+            payload = {
+                "images": [
+                    {
+                        "index": i,
+                        "role": "subject" if i == 1 else "style",
+                        "description": f"Mock reference image {i}: a teal product bottle on white.",
+                        "colors": ["#087F7F", "#FFD21F"],
+                    }
+                    for i in range(1, count + 1)
+                ]
+            }
+        elif schema_name == "AIContextBrief":
+            payload = {
+                "summary": "A teal water bottle brand that keeps drinks cold for 24 hours.",
+                "brand_name": "Mock Bottle Co",
+                "key_facts": ["Keeps drinks cold for 24 hours", "Made from recycled steel"],
+                "brand_colors": ["#087F7F", "#FFD21F"],
+                "visual_direction": "Clean studio shots of the teal bottle with yellow accents.",
+                "must_include": ["the 24-hour claim"],
+                "avoid": ["competitor names"],
             }
         elif "AICastPlan" in schema_name:
             payload = {

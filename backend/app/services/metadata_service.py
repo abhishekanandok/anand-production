@@ -26,6 +26,7 @@ from app.schemas.metadata import (
     PublishingMetadataResponse,
     ThumbnailGenerateRequest,
 )
+from app.services.project_context import context_block
 from app.services.project_service import CostService
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,7 @@ class MetadataService:
             f"Channel Identity: {payload.channel_identity}\n"
             f"Visual style: {project.get('visual_style', '')}\n"
             f"Creator brief: {str(project.get('additional_instructions') or '')[:800]}\n"
+            f"{context_block(project)}\n"
             f"Research Sources: {source_titles}\n"
             f"Script Excerpt:\n{script_excerpt}"
         )

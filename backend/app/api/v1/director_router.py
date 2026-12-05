@@ -107,6 +107,7 @@ def get_autopilot_service_dep(request: Request) -> AutopilotService:
         ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
         blender_runner=getattr(request.app.state, "blender_runner", None),
         remotion_runner=getattr(request.app.state, "remotion_runner", None),
+        web_fetcher=getattr(request.app.state, "web_fetcher", None),
         director_repo=DirectorRepository(db),
         skill_repo=SkillRepository(db),
         registry=registry,

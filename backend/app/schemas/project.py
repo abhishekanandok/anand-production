@@ -130,6 +130,8 @@ class ProjectCreate(BaseModel):
     )
     tone: str = Field(default="Engaging & informative", max_length=100)
     reference_urls: list[str] = Field(default_factory=list, max_length=20)
+    # Faceless = narrated voice-over; nobody on screen speaks (no lip-sync to get wrong).
+    faceless: bool = True
     additional_instructions: str = Field(default="", max_length=30000)
     style_skill_ids: list[str] = Field(default_factory=list, max_length=3)
     template_id: str | None = Field(default=None, max_length=80)
@@ -197,6 +199,7 @@ class ProjectUpdate(BaseModel):
     target_audience: str | None = Field(default=None, max_length=200)
     tone: str | None = Field(default=None, max_length=100)
     reference_urls: list[str] | None = None
+    faceless: bool | None = None
     additional_instructions: str | None = Field(default=None, max_length=30000)
     style_skill_ids: list[str] | None = Field(default=None, max_length=3)
     template_id: str | None = Field(default=None, max_length=80)
@@ -286,6 +289,10 @@ class ProjectSummary(BaseModel):
     max_budget_usd: float | None = None
     # Poster for cards/editor: the generated thumbnail, else the first keyframe.
     cover_url: str | None = None
+    faceless: bool = False
+    # Distilled from the creator's reference images and websites (see project_context.py).
+    context_brief: str = ""
+    context_sources: list[dict[str, Any]] = Field(default_factory=list)
     current_stage: ProductionStage
     status: GenerationStatus
     estimated_cost_usd: float = 0.0

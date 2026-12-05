@@ -211,7 +211,9 @@ async def test_full_render_subtitles_qa_and_resume_preserves_intermediate_scenes
         ass_dl = await ac.get(f"/api/v1/exports/{exp_id}/download?kind=ass")
         assert ass_dl.status_code == 200
         assert "[V4+ Styles]" in ass_dl.text
-        assert "Speaker_0" in ass_dl.text
+        # Karaoke captions: the spoken word is highlighted yellow (#FFE600 -> &H0000E6FF).
+        assert "Style: Caption" in ass_dl.text
+        assert r"\c&H0000E6FF&" in ass_dl.text
 
 
 async def test_duplicate_job_cancel_startup_recovery_and_qa_failure(

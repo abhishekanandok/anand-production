@@ -167,6 +167,7 @@ async def test_draft_preview_export_transitions_music_ducking_and_sfx(tmp_path: 
                 "preview_only": True,
                 "enable_transitions": True,
                 "duck_background_music": True,
+                "sound_effects": False,  # only the user-supplied SFX file in this test
                 "run_synchronously": True,
             },
         )

@@ -56,6 +56,7 @@ from app.schemas.character_dialogue import (
     WordTimingItem,
 )
 from app.schemas.common import ProductionStage, TaskType
+from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import load_project_style
 
@@ -292,6 +293,14 @@ class CharacterDialogueService:
             style_lines.append("Characters speak on camera with lip-sync.")
         if style.casting_brief:
             style_lines.append(style.casting_brief)
+        if style.faceless:
+            style_lines.append(
+                "FACELESS VIDEO: cast voices only (an off-screen narrator, optionally one co-host); "
+                "set on_camera=false for everyone."
+            )
+        creator_ctx = context_block(project)
+        if creator_ctx:
+            style_lines.append(creator_ctx)
         sections = "\n\n".join(
             f"[{s_['section_id']}] {s_['title']}\n{s_['narration_text']}"
             for s_ in script["sections"]
@@ -370,7 +379,7 @@ class CharacterDialogueService:
                 consistency_instructions=appearance[:1000],
                 is_reusable=False,
             ).model_dump(mode="json")
-            fields["on_camera"] = bool(member.get("on_camera", True))
+            fields["on_camera"] = bool(member.get("on_camera", True)) and not style.faceless
             fields["voice_direction"] = str(member.get("voice_direction") or "")[:300]
             created.append(
                 await self._cd_repo.create_character(project_id=project["id"], fields=fields)

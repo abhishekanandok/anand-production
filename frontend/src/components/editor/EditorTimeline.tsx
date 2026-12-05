@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   AlertTriangle,
+  AudioWaveform,
+  Captions,
   Eye,
   EyeOff,
   Film,
@@ -22,10 +24,10 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { resolveBackendUrl } from "@/lib/api";
-import type { AutopilotSceneProgress, DialogueItem } from "@/types/studio";
+import type { AutopilotSceneProgress, CaptionChunk, DialogueItem, SoundEffectCue } from "@/types/studio";
 import { type PlacedLine, SPEAKER_COLORS, timecode } from "./editorUtils";
 
-export type TrackId = "v2" | "v1" | "a1" | "a2";
+export type TrackId = "s1" | "v2" | "v1" | "a1" | "a2" | "a3";
 export interface TrackState {
   hidden: boolean;
   muted: boolean;
@@ -34,6 +36,8 @@ export interface TrackState {
 export type TrackStates = Record<TrackId, TrackState>;
 
 export const DEFAULT_TRACKS: TrackStates = {
+  s1: { hidden: false, muted: false, locked: false },
+  a3: { hidden: false, muted: false, locked: false },
   v2: { hidden: false, muted: false, locked: false },
   v1: { hidden: false, muted: false, locked: false },
   a1: { hidden: false, muted: false, locked: false },
@@ -41,10 +45,12 @@ export const DEFAULT_TRACKS: TrackStates = {
 };
 
 const TRACKS: { id: TrackId; name: string; label: string; icon: React.ReactNode; height: string; audio: boolean }[] = [
+  { id: "s1", name: "S1", label: "Captions", icon: <Captions className="h-3 w-3" />, height: "h-9", audio: false },
   { id: "v2", name: "V2", label: "Graphics", icon: <Sparkles className="h-3 w-3" />, height: "h-12", audio: false },
   { id: "v1", name: "V1", label: "Video", icon: <Film className="h-3 w-3" />, height: "h-20", audio: false },
   { id: "a1", name: "A1", label: "Voice", icon: <Mic2 className="h-3 w-3" />, height: "h-11", audio: true },
   { id: "a2", name: "A2", label: "Music", icon: <Music2 className="h-3 w-3" />, height: "h-11", audio: true },
+  { id: "a3", name: "A3", label: "SFX", icon: <AudioWaveform className="h-3 w-3" />, height: "h-9", audio: true },
 ];
 
 const HEADER_W = 148;
@@ -175,6 +181,9 @@ export interface EditorTimelineProps {
   voicesWorking: boolean;
   tracks: TrackStates;
   onTracks: (t: TrackStates) => void;
+  captions?: CaptionChunk[];
+  sfx?: SoundEffectCue[];
+  onPlaySfx?: (cue: SoundEffectCue) => void;
 }
 
 export function EditorTimeline(props: EditorTimelineProps) {
@@ -197,6 +206,9 @@ export function EditorTimeline(props: EditorTimelineProps) {
     voicesWorking,
     tracks,
     onTracks,
+    captions = [],
+    sfx = [],
+    onPlaySfx,
   } = props;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
@@ -366,6 +378,33 @@ export function EditorTimeline(props: EditorTimelineProps) {
               ))}
             </div>
 
+            {/* S1: captions (burned in from our own word alignment) */}
+            <div className={`relative h-9 border-b border-white/[0.04] ${tracks.s1.hidden ? "opacity-20" : ""}`} aria-label="Caption track">
+              {captions.length === 0 ? (
+                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-600">
+                  Captions appear once voices are recorded
+                </span>
+              ) : (
+                captions.map((c) => {
+                  const active = time >= c.start && time < c.end;
+                  return (
+                    <span
+                      key={`${c.start}-${c.text}`}
+                      title={c.text}
+                      style={{ left: c.start * pps, width: Math.max(3, (c.end - c.start) * pps - 1) }}
+                      className={`absolute top-1.5 bottom-1.5 overflow-hidden rounded-sm border px-1 text-[9px] leading-[22px] font-semibold truncate transition-colors ${
+                        active
+                          ? "border-yellow-300 bg-yellow-300 text-black"
+                          : "border-yellow-400/40 bg-yellow-400/10 text-yellow-200"
+                      }`}
+                    >
+                      {c.text}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+
             {/* V2: graphics */}
             <div className={`relative h-12 border-b border-white/[0.04] ${tracks.v2.hidden ? "opacity-20" : ""}`}>
               {v2.length === 0 ? (
@@ -448,6 +487,33 @@ export function EditorTimeline(props: EditorTimelineProps) {
                 </div>
               ) : (
                 <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-600">Music</span>
+              )}
+            </div>
+
+            {/* A3: sound effects */}
+            <div className={`relative h-9 border-b border-white/[0.04] ${tracks.a3.muted ? "opacity-30" : ""}`} aria-label="Sound effects track">
+              {sfx.length === 0 ? (
+                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-600">
+                  Whooshes, pops and hits land here
+                </span>
+              ) : (
+                sfx.map((cue) => (
+                  <button
+                    key={`${cue.sound}-${cue.at}`}
+                    type="button"
+                    aria-label={`Sound effect ${cue.label} at ${cue.at.toFixed(1)}s`}
+                    title={`${cue.label} · ${cue.reason}`}
+                    disabled={tracks.a3.locked || tracks.a3.muted}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPlaySfx?.(cue);
+                    }}
+                    style={{ left: cue.at * pps, width: Math.max(14, cue.duration * pps) }}
+                    className="absolute top-1.5 bottom-1.5 overflow-hidden rounded-sm border border-fuchsia-400/50 bg-fuchsia-500/30 px-1 text-left text-[9px] text-fuchsia-100 hover:bg-fuchsia-500/50 disabled:cursor-default animate-pop-in"
+                  >
+                    <span className="truncate block leading-[22px]">{cue.label}</span>
+                  </button>
+                ))
               )}
             </div>
 

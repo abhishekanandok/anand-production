@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -268,6 +269,26 @@ class FFmpegEngineProtocol(Protocol):
         scene_segments: list[Path],
         subtitle_path: Path | None,
     ) -> tuple[bool, float, list[QACheckResult]]: ...
+
+
+# Streaming delivery targets (YouTube, Shorts, Reels, TikTok): about -14 LUFS integrated with
+# true peak at or below -1 dBTP. Figures as measured and documented by kajisho5/ffmpeg-skill
+# (MIT), docs/use-cases/platforms.md and references/gotchas.md#loudness-and-ambience.
+DELIVERY_LUFS = -14.0
+DELIVERY_TRUE_PEAK = -1.0
+_LOUDNESS_TOLERANCE_LU = 1.5
+
+
+def parse_ebur128_summary(stderr: str) -> tuple[float | None, float | None]:
+    """(integrated LUFS, true peak dBTP) from the summary ffmpeg's ebur128 filter prints."""
+    tail = stderr[stderr.rfind("Summary:") :] if "Summary:" in stderr else stderr
+    i_match = re.search(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", tail)
+    p_match = re.search(r"Peak:\s*(-?(?:\d+(?:\.\d+)?|inf))\s*dBFS", tail)
+    lufs = float(i_match.group(1)) if i_match else None
+    peak = None
+    if p_match and p_match.group(1) not in ("-inf", "inf"):
+        peak = float(p_match.group(1))
+    return lufs, peak
 
 
 class SubprocessFFmpegEngine:
@@ -561,11 +582,22 @@ class SubprocessFFmpegEngine:
                 mix_labels.append(f"[sfx{s_idx}]")
                 in_idx += 1
 
+            # Delivery loudness on the FINAL mix (voice + music + SFX): a normalised voice can
+            # still clip once music and effects are added, so the mix is normalised to the
+            # streaming target and true-peak limited.
+            master = (
+                f",loudnorm=I={DELIVERY_LUFS}:TP={DELIVERY_TRUE_PEAK}:LRA=11,"
+                f"alimiter=limit={10 ** (DELIVERY_TRUE_PEAK / 20):.3f}:level=disabled"
+                if normalize_audio
+                else ""
+            )
             if len(mix_labels) == 1:
-                filter_parts.append(f"{mix_labels[0]}atrim=0:{total_dur:.3f}[aout]")
+                filter_parts.append(
+                    f"{mix_labels[0]}atrim=0:{total_dur:.3f}{master}[aout]"
+                )
             else:
                 filter_parts.append(
-                    f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0,atrim=0:{total_dur:.3f}[aout]"
+                    f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:normalize=0,atrim=0:{total_dur:.3f}{master}[aout]"
                 )
 
             rc_a, _oa, err_a = await self._run_cmd(
@@ -749,4 +781,45 @@ class SubprocessFFmpegEngine:
         )
 
         all_passed = all(c.passed for c in checks)
+        if exists and has_audio:
+            # Measured on the file we wrote (advisory: reported, does not fail the export).
+            checks.append(await self._loudness_check(output_path))
         return all_passed, duration, checks
+
+    async def _loudness_check(self, output_path: Path) -> QACheckResult:
+        ffmpeg_exe, _ = self.check_installed()
+        rc, _o, err = await self._run_cmd(
+            [
+                ffmpeg_exe,
+                "-hide_banner",
+                "-nostats",
+                "-i",
+                str(output_path),
+                "-map",
+                "0:a:0",
+                "-af",
+                "ebur128=peak=true",
+                "-f",
+                "null",
+                "-",
+            ]
+        )
+        lufs, peak = parse_ebur128_summary(err.decode("utf-8", errors="ignore"))
+        if rc != 0 or lufs is None:
+            return QACheckResult(
+                name="loudness_streaming_target",
+                passed=False,
+                detail="Could not measure loudness (advisory).",
+            )
+        ok = abs(lufs - DELIVERY_LUFS) <= _LOUDNESS_TOLERANCE_LU and (
+            peak is None or peak <= DELIVERY_TRUE_PEAK + 0.5
+        )
+        peak_txt = f"{peak:.1f} dBTP" if peak is not None else "n/a"
+        return QACheckResult(
+            name="loudness_streaming_target",
+            passed=ok,
+            detail=(
+                f"{lufs:.1f} LUFS, true peak {peak_txt} "
+                f"(target {DELIVERY_LUFS:.0f} LUFS, peak <= {DELIVERY_TRUE_PEAK:.0f} dBTP; advisory)"
+            ),
+        )

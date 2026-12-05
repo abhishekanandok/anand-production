@@ -35,6 +35,8 @@ from app.schemas.render import (
     SubtitleConfig,
 )
 from app.schemas.storyboard import aspect_ratio_for_output_format
+from app.services.captions import build_caption_chunks, render_karaoke_ass
+from app.services.sound_effects import ensure_sound, plan_sound_effects
 from app.services.style_context import CINEMATIC_VISUAL_TYPES, load_project_style
 from app.services.subtitle_service import build_subtitle_cues, render_ass, render_srt
 
@@ -283,6 +285,27 @@ class RenderService:
             )
         return path, mime, path.name
 
+    async def _planned_sound_effects(
+        self, project_id: str, scenes: list[dict[str, Any]], job_id: str
+    ) -> list[tuple[Path, float]]:
+        """Synthesized SFX cues for this cut (never fails the render)."""
+        try:
+            ffmpeg_exe = self._engine.check_installed()[0]
+            cues = plan_sound_effects(scenes)
+            tracks: list[tuple[Path, float]] = []
+            for cue in cues:
+                path = await ensure_sound(self._storage, ffmpeg_exe, cue["sound"])
+                if path is not None:
+                    tracks.append((path, float(cue["at"])))
+            if tracks:
+                await self._render_repo.append_job_log(
+                    job_id, f"Added {len(tracks)} sound effect(s) to the mix."
+                )
+            return tracks
+        except Exception as exc:
+            logger.warning("[Render] Sound effects skipped for %s: %s", project_id, exc)
+            return []
+
     async def _is_cancelled(self, job_id: str) -> bool:
         cur = await self._render_repo.get_render_job(job_id)
         return cur.get("status") == "cancelled"
@@ -337,7 +360,17 @@ class RenderService:
                 )
                 ass_path = renders_dir / f"{job_id}.ass"
                 ass_path.write_text(
-                    render_ass(cues, sub_cfg, w, h),
+                    (
+                        # Word-by-word captions from our own voice alignment.
+                        render_karaoke_ass(
+                            build_caption_chunks(dialogues, max_words=sub_cfg.max_words),
+                            sub_cfg,
+                            w,
+                            h,
+                        )
+                        if sub_cfg.style == "karaoke"
+                        else render_ass(cues, sub_cfg, w, h)
+                    ),
                     encoding="utf-8",
                 )
                 if sub_cfg.enabled:
@@ -581,6 +614,9 @@ class RenderService:
                                 sfx_tracks.append((cand, cursor_t))
                                 break
                     cursor_t += float(sc.get("duration_seconds") or 6)
+
+            if opts.get("sound_effects", True):
+                sfx_tracks.extend(await self._planned_sound_effects(project_id, scenes, job_id))
 
             compose_kwargs: dict[str, Any] = {
                 "scene_segments": segment_paths,

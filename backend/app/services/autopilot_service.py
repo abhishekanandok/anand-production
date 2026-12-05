@@ -46,7 +46,7 @@ from app.schemas.metadata import (
 from app.schemas.pipeline import PipelineStageTransitionRequest, stages_for_mode
 from app.schemas.project import ProjectUpdate
 from app.schemas.remotion import RemotionRenderRequest
-from app.schemas.render import RenderQualityPreset, RenderRequest
+from app.schemas.render import RenderQualityPreset, RenderRequest, SubtitleConfig
 from app.schemas.research import ResearchGenerateRequest
 from app.schemas.script import ScriptGenerateRequest
 from app.schemas.storyboard import StoryboardGenerateRequest
@@ -56,6 +56,7 @@ from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.metadata_service import MetadataService
 from app.services.pipeline_service import PipelineService
 from app.services.production_engine import ProductionEngine
+from app.services.project_context import ProjectContextService
 from app.services.project_service import CostService
 from app.services.quality_evaluation_service import QualityEvaluationService
 from app.services.remotion_scene_writer import RemotionSceneWriter
@@ -154,6 +155,7 @@ class AutopilotService:
         ffmpeg_engine: Any = None,
         blender_runner: Any = None,
         remotion_runner: Any = None,
+        web_fetcher: Any = None,
         director_repo: DirectorRepository | None = None,
         skill_repo: SkillRepository | None = None,
         registry: ProviderRegistry | None = None,
@@ -168,6 +170,7 @@ class AutopilotService:
         self._render_repo = render_repo
         self._meta_repo = meta_repo
         self._executor = executor
+        self._web_fetcher = web_fetcher
         self._artifacts = artifacts or ProjectArtifactStore(storage)
         self._cost_service = CostService(project_repo, settings)
         self._image_factory = image_adapter_factory
@@ -557,6 +560,45 @@ class AutopilotService:
                 st = _AUTOPILOT_STATE[project_id]
                 if step_name not in st.completed_steps:
                     st.completed_steps.append(step_name)
+
+            # 0. Creator context: read the reference images and websites the creator attached.
+            ctx_service = ProjectContextService(
+                settings=self._settings,
+                storage=self._storage,
+                project_repo=self._project_repo,
+                asset_repo=self._asset_repo,
+                executor=self._executor,
+                web_fetcher=self._web_fetcher,
+            )
+            ctx_now = await ctx_service.get_context(project_id)
+            if (ctx_now.images or ctx_now.reference_urls) and not ctx_now.brief:
+                self._emit(
+                    project_id,
+                    progress_pct=4,
+                    detail=(
+                        f"Reading your {len(ctx_now.images)} reference image(s) and "
+                        f"{len(ctx_now.reference_urls)} website(s)..."
+                    ),
+                    log_line="Gathering creator context (images + websites)",
+                )
+                try:
+                    ctx_now = await ctx_service.build_context(project_id, force=True)
+                    read_ok = sum(1 for src in ctx_now.sources if src.ok)
+                    self._emit(
+                        project_id,
+                        log_line=f"Creator context ready ({read_ok}/{len(ctx_now.sources)} sources read)",
+                    )
+                    for src in ctx_now.sources:
+                        if not src.ok:
+                            _AUTOPILOT_STATE[project_id].warnings.append(
+                                f"Could not use {src.kind} {src.ref[:60]}: {src.detail[:120]}"
+                            )
+                except Exception as exc:  # context improves the video; it never blocks it
+                    logger.warning("[Autopilot] creator context failed: %s", exc)
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        "Reference images/websites could not be read; continuing without them."
+                    )
+                project = await self._project_repo.get_project(project_id)
 
             # 1. Autonomous YouTube Trend Strategy (or Director Plan strategy)
             trend_extra = ""
@@ -1164,6 +1206,13 @@ class AutopilotService:
                     enable_transitions=True,
                     duck_background_music=True,
                     normalize_audio=True,
+                    subtitle_config=SubtitleConfig(
+                        enabled=self._settings.autopilot_burn_captions,
+                        style="karaoke",
+                        font_name="Arial Black",
+                        show_speaker_labels=False,
+                    ),
+                    sound_effects=self._settings.autopilot_sound_effects,
                     run_synchronously=True,
                 ),
             )

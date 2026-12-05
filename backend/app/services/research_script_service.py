@@ -40,6 +40,7 @@ from app.schemas.script import (
     SectionTransformAction,
     SectionTransformRequest,
 )
+from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import load_project_style
 
@@ -236,6 +237,9 @@ class ResearchScriptService:
             f"Target Language for downstream script: {project['language']}"
             f"{ref_line}{extra_proj}{focus}"
         )
+        creator_ctx = context_block(project)
+        if creator_ctx:
+            user_prompt = f"{user_prompt}\n\n{creator_ctx}"
 
         result = await self._executor.execute_structured(
             task_type=TaskType.RESEARCH,
@@ -443,6 +447,9 @@ class ResearchScriptService:
         style_brief = style.script_brief()
         if style_brief:
             user_prompt = f"{user_prompt}\n\n{style_brief}"
+        creator_ctx = context_block(project)
+        if creator_ctx:
+            user_prompt = f"{user_prompt}\n\n{creator_ctx}"
 
         result = await self._executor.execute_structured(
             task_type=TaskType.TEXT,

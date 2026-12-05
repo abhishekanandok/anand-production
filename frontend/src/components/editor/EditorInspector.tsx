@@ -3,6 +3,7 @@
 
 import {
   AlertTriangle,
+  Globe2,
   CheckCircle2,
   Clapperboard,
   Clock,
@@ -21,6 +22,7 @@ import type {
   AutopilotCastMember,
   AutopilotSceneProgress,
   ProductionEvent,
+  ProjectContext,
   ProjectCostSummary,
   ProjectDetail,
   SceneItem,
@@ -180,6 +182,11 @@ export function ProjectInspector({
   elapsed,
   eta,
   finalDuration,
+  captionCount = 0,
+  sfxCount = 0,
+  captionsOn = true,
+  sfxOn = true,
+  creatorContext = null,
 }: {
   project: ProjectDetail | null;
   templateName: string | null;
@@ -193,6 +200,11 @@ export function ProjectInspector({
   elapsed: number | null;
   eta: number | null;
   finalDuration: number | null;
+  captionCount?: number;
+  sfxCount?: number;
+  captionsOn?: boolean;
+  sfxOn?: boolean;
+  creatorContext?: ProjectContext | null;
 }) {
   const videoSeconds = shots.reduce((a, s) => a + (s.duration || 0), 0);
   const ai = shots.filter((s) => s.engine !== "motion_graphics" && !s.fallback && s.stage === "ready").length;
@@ -217,6 +229,44 @@ export function ProjectInspector({
         <Row label="Target length">{project ? humanDuration(project.target_duration_seconds) : "—"}</Row>
       </div>
 
+      {creatorContext && (creatorContext.images.length || creatorContext.reference_urls.length) ? (
+        <Section title="Creator context" icon={<Globe2 className="h-3 w-3" />}>
+          {creatorContext.images.length ? (
+            <ul className="mb-2 grid grid-cols-3 gap-1.5" aria-label="Reference images">
+              {creatorContext.images.map((img) => (
+                <li key={img.id} className="relative overflow-hidden rounded-md border border-white/10" title={img.description || img.filename}>
+                  <img src={resolveBackendUrl(img.file_url)} alt={img.filename} className="aspect-square w-full object-cover" />
+                  <span className="absolute bottom-0 inset-x-0 bg-black/70 px-1 text-[9px] capitalize text-white">{img.role}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {creatorContext.reference_urls.map((url) => {
+            const src = creatorContext.sources.find((s) => s.kind === "website" && s.ref.replace(/\/$/, "") === url.replace(/\/$/, ""))
+              ?? creatorContext.sources.find((s) => s.kind === "website" && url.includes(s.ref.replace(/^https?:\/\//, "")));
+            return (
+              <div key={url} className="flex items-start gap-1.5 py-0.5 text-[11px]">
+                {src ? (
+                  src.ok ? <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" /> : <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+                ) : (
+                  <Loader2 className="mt-0.5 h-3 w-3 shrink-0 text-slate-500" />
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate text-slate-200">{src?.title || url.replace(/^https?:\/\//, "")}</span>
+                  <span className="block text-slate-500 truncate">{src ? src.detail : "Read when production starts"}</span>
+                </span>
+              </div>
+            );
+          })}
+          {creatorContext.brief ? (
+            <details className="mt-1.5 text-[11px] text-slate-400">
+              <summary className="cursor-pointer text-slate-300">Brief the studio is following</summary>
+              <p className="mt-1 whitespace-pre-wrap leading-relaxed">{creatorContext.brief}</p>
+            </details>
+          ) : null}
+        </Section>
+      ) : null}
+
       <Section title="Timing" icon={<Clock className="h-3 w-3" />}>
         <Row label="Elapsed">{elapsed !== null ? humanDuration(elapsed) : "—"}</Row>
         <Row label="Estimated remaining">{eta !== null ? `~${humanDuration(eta)}` : "—"}</Row>
@@ -224,6 +274,16 @@ export function ProjectInspector({
         <Row label="Voice">{voiceSeconds ? `${voiceSeconds.toFixed(1)}s · ${lineCount} lines` : "—"}</Row>
         {failedLines ? <Row label="Failed lines"><span className="text-rose-400">{failedLines}</span></Row> : null}
         {finalDuration ? <Row label="Final cut">{finalDuration.toFixed(1)}s</Row> : null}
+      </Section>
+
+      <Section title="Post-production" icon={<Sparkles className="h-3 w-3" />}>
+        <Row label="Captions (S1)">
+          {captionCount ? `${captionCount} chunks · ${captionsOn ? "burned in, yellow word" : "off"}` : "—"}
+        </Row>
+        <Row label="Sound effects (A3)">
+          {sfxCount ? `${sfxCount} cues · ${sfxOn ? "mixed in" : "muted"}` : "—"}
+        </Row>
+        <Row label="Lip-sync">Word-timed from the voice track</Row>
       </Section>
 
       <Section title="Shots" icon={<Film className="h-3 w-3" />}>

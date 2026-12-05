@@ -78,6 +78,9 @@ def build_motion_prompt(
                 f"{s.get('speaker_name') or 'The character'} speaks on camera with accurate "
                 f'lip sync and natural gestures, saying: "{_clean(s["text"], 300)}"'
             )
+            cue = lip_sync_cue(s)
+            if cue:
+                lines.append(cue)
         others = {s.get("speaker_name") for s in on_cam}
         lines.append(
             "Only " + ", ".join(sorted(n for n in others if n)) + " moves their lips; "
@@ -94,7 +97,25 @@ def build_motion_prompt(
     suffix = style.image_style_suffix().strip()
     if suffix:
         lines.append(suffix[:500])
-    return "\n".join(lines)[:2000]
+    return "\n".join(lines)[:2400]
+
+
+def lip_sync_cue(line: dict[str, Any], max_words: int = 28) -> str:
+    """Exact mouth timing for one on-camera line, from the voice track's word alignment."""
+    words = line.get("words") or []
+    if not words or line.get("start") is None:
+        return ""
+    name = line.get("speaker_name") or "The character"
+    stamps = ", ".join(
+        f"{_clean(w.get('w'), 30)}@{float(w.get('t', 0)):.1f}s" for w in words[:max_words]
+    )
+    start, end = float(line["start"]), float(line.get("end") or line["start"])
+    return (
+        f"LIP-SYNC TIMING (seconds from the first frame of this clip): {name}'s mouth is closed "
+        f"until {start:.1f}s, moves on every syllable from {start:.1f}s to {end:.1f}s, "
+        f"then closes. Each word starts at: {stamps}. Match open-mouth vowels and closed-lip "
+        "consonants (m, b, p) to these times."
+    )
 
 
 def build_safe_motion_prompt(

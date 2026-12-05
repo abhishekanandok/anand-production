@@ -36,6 +36,7 @@ from app.schemas.storyboard import (
     StoryboardResponse,
     aspect_ratio_for_output_format,
 )
+from app.services.project_context import context_block
 from app.services.project_service import CostService
 from app.services.style_context import (
     MOTION_GRAPHICS_VISUAL_TYPES,
@@ -247,6 +248,9 @@ class StoryboardService:
         style_brief = style.storyboard_brief()
         if style_brief:
             user_prompt = f"{user_prompt}\n\n{style_brief}"
+        creator_ctx = context_block(project)
+        if creator_ctx:
+            user_prompt = f"{user_prompt}\n\n{creator_ctx}"
         if timed_lines:
             user_prompt = (
                 f"{user_prompt}\n\nSHOT RULES FOR THE TIMED VOICE LINES: put line labels (L1, L2, "
@@ -340,7 +344,11 @@ class StoryboardService:
 
         # Make every shot start/end with its spoken lines (voice track drives the edit).
         if timeline_ready(dialogues):
-            on_camera_keys = {c["speaker_key"] for c in characters if c.get("on_camera", True)}
+            on_camera_keys = (
+                set()  # faceless: every line is voice-over, nobody lip-syncs
+                if style.faceless
+                else {c["speaker_key"] for c in characters if c.get("on_camera", True)}
+            )
             scenes_payload = build_shot_timeline(
                 scenes_payload, dialogues, on_camera_keys=on_camera_keys
             )

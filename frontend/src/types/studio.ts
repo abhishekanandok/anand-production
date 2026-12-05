@@ -135,6 +135,10 @@ export interface ProjectSummary {
   template_id?: string | null;
   /** Poster image: the generated thumbnail, else the first keyframe. */
   cover_url?: string | null;
+  /** Faceless = voice-over narration, nobody talks on screen (no lip-sync). */
+  faceless?: boolean;
+  reference_urls?: string[];
+  context_brief?: string;
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -222,6 +226,8 @@ export interface ProjectCreatePayload {
   template_id?: string;
   max_budget_usd?: number | null;
   idempotency_key?: string;
+  faceless?: boolean;
+  reference_urls?: string[];
 }
 
 export interface AutopilotTrendPlan {
@@ -264,6 +270,67 @@ export type ProductionEventKind =
   | "refused"
   | "unavailable"
   | "recovered";
+
+export interface ReferenceImage {
+  id: string;
+  file_url: string;
+  filename: string;
+  role: "subject" | "style" | "logo" | "person" | "other" | string;
+  description: string;
+}
+
+export interface ContextSource {
+  kind: "website" | "image";
+  ref: string;
+  ok: boolean;
+  title: string;
+  detail: string;
+}
+
+export interface ProjectContext {
+  project_id: string;
+  faceless: boolean;
+  brief: string;
+  sources: ContextSource[];
+  images: ReferenceImage[];
+  reference_urls: string[];
+}
+
+export interface CaptionWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+export interface CaptionChunk {
+  start: number;
+  end: number;
+  speaker_key: string;
+  text: string;
+  words: CaptionWord[];
+}
+
+export interface ProjectCaptions {
+  project_id: string;
+  burned_in_by_default: boolean;
+  chunks: CaptionChunk[];
+}
+
+export interface SoundEffectCue {
+  sound: string;
+  label: string;
+  at: number;
+  duration: number;
+  scene_id: string | null;
+  reason: string;
+}
+
+export interface ProjectSoundEffects {
+  project_id: string;
+  enabled_by_default: boolean;
+  cues: SoundEffectCue[];
+  library: { sound: string; label: string; duration: number }[];
+}
 
 export interface ProductionEvent {
   kind: ProductionEventKind | string;

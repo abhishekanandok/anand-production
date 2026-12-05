@@ -44,6 +44,7 @@ from app.schemas.asset import (
     LipSyncRequest,
 )
 from app.schemas.common import ApprovalStatus, AssetType, ProductionStage, TaskType
+from app.services.project_context import user_reference_images
 from app.services.project_service import CostService
 from app.services.style_context import ensure_visual_prompt, load_project_style
 
@@ -436,6 +437,10 @@ class AssetService:
             await self._character_reference_images(project_id, scene)
             if payload.use_character_reference
             else []
+        )
+        # The creator's own subject/style/logo images keep every frame on-brief.
+        ref_images += await user_reference_images(
+            self._asset_repo, self._storage, project_id, limit=max(0, 3 - len(ref_images))
         )
         image_kwargs: dict[str, Any] = {}
         if ref_images:

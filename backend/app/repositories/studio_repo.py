@@ -83,6 +83,7 @@ class ProjectRepository:
                 "target_audience": payload.target_audience,
                 "tone": payload.tone,
                 "reference_urls": list(payload.reference_urls),
+                "faceless": payload.faceless,
                 "additional_instructions": payload.additional_instructions,
                 "style_skill_ids": list(payload.style_skill_ids),
                 "template_id": payload.template_id,
@@ -154,6 +155,21 @@ class ProjectRepository:
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to update project in Cloud MongoDB.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    async def set_context(
+        self, project_id: str, brief: str, sources: list[dict[str, Any]]
+    ) -> None:
+        """Store the creator-context brief distilled from reference images and websites."""
+        try:
+            await self._db.collection("projects").update_one(
+                {"id": project_id},
+                {"$set": {"context_brief": brief, "context_sources": sources, "updated_at": utc_now()}},
+            )
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to store project context in Cloud MongoDB.",
                 details={"reason": type(exc).__name__},
             ) from exc
 

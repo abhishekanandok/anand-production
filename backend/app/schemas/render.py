@@ -29,6 +29,12 @@ class SubtitleConfig(BaseModel):
     show_speaker_labels: bool = True
     use_speaker_colors: bool = True
     word_highlighting: bool = True
+    # "karaoke": short word chunks, the word being spoken turns highlight_color and pops.
+    # "classic": one line per dialogue (the old sidecar style).
+    style: str = Field(default="karaoke", pattern="^(karaoke|classic)$")
+    highlight_color: str = Field(default="#FFE600", pattern="^#[0-9A-Fa-f]{6}$")
+    max_words: int = Field(default=3, ge=1, le=8)
+    uppercase: bool = False
 
 
 class RenderRequest(BaseModel):
@@ -45,6 +51,8 @@ class RenderRequest(BaseModel):
     trim_silence: bool = False
     fade_audio_seconds: float = Field(default=0.8, ge=0.0, le=5.0)
     subtitle_config: SubtitleConfig = Field(default_factory=SubtitleConfig)
+    # Synthesized attention SFX (hook hit, transition whooshes, shot-plan cues, outro ding).
+    sound_effects: bool = True
     run_synchronously: bool = False
 
 

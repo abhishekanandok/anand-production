@@ -20,7 +20,11 @@ import type {
   MemeCategory,
   MemePlacement,
   PipelineStatusResponse,
+  ProjectCaptions,
+  ProjectContext,
+  ReferenceImage,
   ProjectCostSummary,
+  ProjectSoundEffects,
   ProjectCreatePayload,
   ProjectDetail,
   ProjectSummary,
@@ -60,6 +64,11 @@ export function resolveBackendUrl(path: string | null): string | undefined {
   if (!path) return undefined;
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
   return `${BACKEND_ORIGIN}${path}`;
+}
+
+/** Playable preview of a synthesized sound effect. */
+export function soundEffectUrl(name: string): string {
+  return `${API_BASE_URL}/sound-effects/${encodeURIComponent(name)}`;
 }
 
 /** URL that downloads an asset as a file (Content-Disposition: attachment). */
@@ -635,11 +644,16 @@ export const studioApi = {
       duck_background_music?: boolean;
       subtitle_config?: {
         enabled: boolean;
-        format: "ass" | "srt";
-        position: "bottom" | "top" | "center";
-        show_speaker_labels: boolean;
-        use_speaker_colors: boolean;
+        format?: "ass" | "srt";
+        position?: "bottom" | "top" | "center";
+        show_speaker_labels?: boolean;
+        use_speaker_colors?: boolean;
+        style?: "karaoke" | "classic";
+        font_name?: string;
+        highlight_color?: string;
+        max_words?: number;
       };
+      sound_effects?: boolean;
     } = {}
   ) =>
     request<RenderJobItem>(`/projects/${projectId}/render`, {
@@ -748,6 +762,30 @@ export const studioApi = {
     request<{ items: AuditLogItem[]; total: number }>(
       `/projects/${projectId}/audit-logs`
     ),
+
+  uploadReferenceImage: (projectId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ReferenceImage>(`/projects/${projectId}/reference-images`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  deleteReferenceImage: (projectId: string, assetId: string) =>
+    request<void>(`/projects/${projectId}/reference-images/${assetId}`, { method: "DELETE" }),
+
+  getProjectContext: (projectId: string) =>
+    request<ProjectContext>(`/projects/${projectId}/context`),
+
+  buildProjectContext: (projectId: string) =>
+    request<ProjectContext>(`/projects/${projectId}/context`, { method: "POST" }),
+
+  getProjectCaptions: (projectId: string) =>
+    request<ProjectCaptions>(`/projects/${projectId}/captions`),
+
+  getProjectSoundEffects: (projectId: string) =>
+    request<ProjectSoundEffects>(`/projects/${projectId}/sound-effects`),
 
   getProjectCosts: (projectId: string) =>
     request<ProjectCostSummary>(`/projects/${projectId}/costs`),

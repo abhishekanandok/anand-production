@@ -105,6 +105,7 @@ class AssetType(StrEnum):
     LOGO = "logo"
     REACTION = "reaction"
     AUDIO = "audio"
+    USER_REFERENCE = "user_reference"  # creator-supplied reference image for a video
 
 
 class ApprovalStatus(StrEnum):

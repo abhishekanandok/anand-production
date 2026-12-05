@@ -220,6 +220,8 @@ class ProjectStyle:
     skills: list[dict[str, Any]] = field(default_factory=list)
     lessons: list[str] = field(default_factory=list)
     template: Any = None  # video_templates.VideoTemplate | None
+    # Faceless = voice-over narration; nobody on screen talks (no lip-sync).
+    faceless: bool = False
 
     @property
     def has_style(self) -> bool:
@@ -309,6 +311,8 @@ class ProjectStyle:
 
     @property
     def characters_speak_on_camera(self) -> bool:
+        if self.faceless:
+            return False
         return any(bool(s.get("characters_speak_on_camera")) for s in self.skills)
 
     @property
@@ -397,6 +401,12 @@ class ProjectStyle:
             audio = self._merged_list("audio_design_principles", limit=4)
             if audio:
                 lines.append("Audio/voice: " + "; ".join(audio))
+        if self.faceless:
+            lines.append(
+                "FORMAT: FACELESS. The video is told by an off-screen narrator voice (at most one "
+                "co-host voice), speaking directly to the viewer. Nobody appears on screen "
+                "talking; write narration that works over visuals of the subject itself."
+            )
         lessons = self._lessons_block()
         if lessons:
             lines.append(lessons)
@@ -480,6 +490,24 @@ class ProjectStyle:
             prompts = self._merged_list("reusable_prompts", limit=3)
             if prompts:
                 lines.append("Reference prompt phrasing: " + " | ".join(prompts))
+        if self.faceless:
+            lines.append(
+                "FACELESS FORMAT (overrides any on-camera speaking above): every line is "
+                "voice-over. Never show anyone talking or a face lip-syncing. Show the subject, "
+                "actions, objects, places, hands, silhouettes, close-ups of details, animated "
+                "diagrams and text-free b-roll. Leave speakers out of each scene's characters."
+            )
+        lines.append(
+            "SOUND DESIGN: in each scene's sound_effects list 0-2 accent sounds that land a "
+            "visual beat, chosen from: whoosh, swish, pop, boing, impact, ding, slide whistle, "
+            "sparkle, click, riser (e.g. 'boing' on a bounce, 'impact' on a fall, 'ding' on an "
+            "idea, 'sparkle' on a reveal). Leave it empty for calm or emotional moments."
+            + (
+                " This format is gag-driven: most scenes get one."
+                if self.speech_density < 1.0
+                else ""
+            )
+        )
         lessons = self._lessons_block()
         if lessons:
             lines.append(lessons)
@@ -510,4 +538,9 @@ async def load_project_style(db: DatabaseBackend, project: dict[str, Any]) -> Pr
                 lessons.append(text)
     except Exception as exc:  # Studio Memory must never block generation.
         logger.warning("[Style] Could not load studio learnings: %s", exc)
-    return ProjectStyle(skills=skills, lessons=lessons, template=template)
+    return ProjectStyle(
+        skills=skills,
+        lessons=lessons,
+        template=template,
+        faceless=bool(project.get("faceless")),
+    )

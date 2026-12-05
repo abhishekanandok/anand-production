@@ -102,6 +102,7 @@ from app.schemas.project import (
     ProjectListResponse,
     ProjectUpdate,
 )
+from app.schemas.project_context import ProjectContextResponse, ReferenceImageResponse
 from app.schemas.provider import (
     ProvidersCapabilitiesResponse,
     ProvidersStatusResponse,
@@ -148,6 +149,8 @@ from app.services.character_dialogue_service import CharacterDialogueService
 from app.services.meme_service import MemeService
 from app.services.metadata_service import MetadataService
 from app.services.pipeline_service import PipelineService
+from app.services.post_production import PostProductionService
+from app.services.project_context import MAX_IMAGE_BYTES, ProjectContextService
 from app.services.project_service import CostService, ProjectService
 from app.services.remotion_service import RemotionService
 from app.services.render_service import RenderService
@@ -459,6 +462,7 @@ def get_autopilot_service(
         ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
         blender_runner=getattr(request.app.state, "blender_runner", None),
         remotion_runner=getattr(request.app.state, "remotion_runner", None),
+        web_fetcher=getattr(request.app.state, "web_fetcher", None),
     )
 
 
@@ -1712,6 +1716,107 @@ async def generate_project_thumbnail(
     payload: ThumbnailGenerateRequest | None = None,
 ) -> PublishingMetadataResponse:
     return await service.generate_thumbnail(project_id, payload or ThumbnailGenerateRequest())
+
+
+def get_post_production_service(
+    request: Request, db: DbDep, settings: SettingsDep, storage: StorageDep
+) -> PostProductionService:
+    return PostProductionService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        cd_repo=CharacterDialogueRepository(db),
+        sb_repo=StoryboardRepository(db),
+        ffmpeg_engine=getattr(request.app.state, "ffmpeg_engine", None),
+    )
+
+
+PostProductionDep = Annotated[PostProductionService, Depends(get_post_production_service)]
+
+
+@router.get("/projects/{project_id}/captions", tags=["post-production"])
+async def get_project_captions(
+    project_id: str,
+    service: PostProductionDep,
+    max_words: int = Query(default=3, ge=1, le=8),
+) -> dict:
+    """Word-timed caption chunks (from our voice alignment) as burned into the render."""
+    return await service.captions(project_id, max_words=max_words)
+
+
+@router.get("/projects/{project_id}/sound-effects", tags=["post-production"])
+async def get_project_sound_effects(project_id: str, service: PostProductionDep) -> dict:
+    """The planned SFX cues the render mixes in, plus the sound library."""
+    return await service.sound_effects(project_id)
+
+
+@router.get("/sound-effects/{name}", tags=["post-production"])
+async def get_sound_effect_file(name: str, service: PostProductionDep) -> FileResponse:
+    path = await service.sound_file(name)
+    return FileResponse(path, media_type="audio/wav")
+
+
+def get_project_context_service(
+    request: Request, db: DbDep, settings: SettingsDep, storage: StorageDep, registry: RegistryDep
+) -> ProjectContextService:
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return ProjectContextService(
+        settings=settings,
+        storage=storage,
+        project_repo=ProjectRepository(db),
+        asset_repo=AssetRepository(db),
+        executor=executor,
+        web_fetcher=getattr(request.app.state, "web_fetcher", None),
+    )
+
+
+ProjectContextDep = Annotated[ProjectContextService, Depends(get_project_context_service)]
+
+
+@router.post(
+    "/projects/{project_id}/reference-images",
+    response_model=ReferenceImageResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["context"],
+)
+async def upload_reference_image(
+    project_id: str,
+    service: ProjectContextDep,
+    file: Annotated[UploadFile, File(...)],
+) -> ReferenceImageResponse:
+    """Attach a creator reference image (PNG/JPEG/WEBP, <= 12 MB, up to 6 per video)."""
+    content = await file.read(MAX_IMAGE_BYTES + 1)
+    return await service.add_reference_image(project_id, file.filename or "image", content)
+
+
+@router.delete(
+    "/projects/{project_id}/reference-images/{asset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["context"],
+)
+async def delete_reference_image(
+    project_id: str, asset_id: str, service: ProjectContextDep
+) -> None:
+    await service.remove_reference_image(project_id, asset_id)
+
+
+@router.get(
+    "/projects/{project_id}/context", response_model=ProjectContextResponse, tags=["context"]
+)
+async def get_project_context(project_id: str, service: ProjectContextDep) -> ProjectContextResponse:
+    return await service.get_context(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/context", response_model=ProjectContextResponse, tags=["context"]
+)
+async def build_project_context(
+    project_id: str, service: ProjectContextDep, force: bool = Query(default=True)
+) -> ProjectContextResponse:
+    """Read the reference images and websites and (re)build the creator-context brief."""
+    return await service.build_context(project_id, force=force)
 
 
 @router.get(

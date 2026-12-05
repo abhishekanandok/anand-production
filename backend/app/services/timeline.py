@@ -27,26 +27,32 @@ def _line_seconds(d: dict[str, Any]) -> float:
     return max(0.3, dur) + max(0.05, pause)
 
 
-def _words_in_window(
+def _timed_words_in_window(
     d: dict[str, Any], line_start: float, win_start: float, win_end: float
-) -> list[str]:
-    """Words of one dialogue line whose midpoint falls inside [win_start, win_end)."""
+) -> list[tuple[str, float, float]]:
+    """(word, start, end) of a line's words inside the window, times relative to win_start."""
     timings = d.get("word_timings") or []
+    raw: list[tuple[str, float, float]] = []
     if timings:
-        out = []
         for w in timings:
-            mid = line_start + (float(w.get("start", 0)) + float(w.get("end", 0))) / 2.0
-            if win_start <= mid < win_end:
-                out.append(str(w.get("word", "")))
-        return [w for w in out if w]
-    # No alignment: spread words evenly over the spoken duration.
-    words = str(d.get("text") or "").split()
-    dur = max(0.3, float(d.get("duration_seconds") or 0.0))
+            word = str(w.get("word", "")).strip()
+            if word:
+                raw.append(
+                    (
+                        word,
+                        line_start + float(w.get("start", 0)),
+                        line_start + float(w.get("end", 0)),
+                    )
+                )
+    else:
+        words = str(d.get("text") or "").split()
+        dur = max(0.3, float(d.get("duration_seconds") or 0.0))
+        step = dur / max(1, len(words))
+        raw = [(w, line_start + i * step, line_start + (i + 1) * step) for i, w in enumerate(words)]
     out = []
-    for i, w in enumerate(words):
-        mid = line_start + (i + 0.5) * dur / max(1, len(words))
-        if win_start <= mid < win_end:
-            out.append(w)
+    for word, a, b in raw:
+        if win_start <= (a + b) / 2.0 < win_end:
+            out.append((word, round(max(0.0, a - win_start), 2), round(max(0.0, b - win_start), 2)))
     return out
 
 
@@ -148,14 +154,19 @@ def build_shot_timeline(
                 win_start, win_end = cursor, cursor + seg
                 spoken = []
                 for d in group_lines:
-                    words = _words_in_window(d, starts[d["id"]], win_start, win_end)
-                    if words:
+                    timed = _timed_words_in_window(d, starts[d["id"]], win_start, win_end)
+                    if timed:
                         spoken.append(
                             {
                                 "dialogue_id": d["id"],
                                 "speaker_key": d.get("speaker_key"),
                                 "speaker_name": d.get("speaker_name"),
-                                "text": " ".join(words),
+                                "text": " ".join(w for w, _a, _b in timed),
+                                # Seconds from the start of THIS shot: lets the video model
+                                # move the mouth exactly when each word is heard.
+                                "start": timed[0][1],
+                                "end": timed[-1][2],
+                                "words": [{"w": w, "t": a, "e": b} for w, a, b in timed],
                                 "on_camera": (
                                     shot_idx == anchor_idx
                                     and (on_camera is None or d.get("speaker_key") in on_camera)

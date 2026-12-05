@@ -188,3 +188,23 @@ def _fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(resilience, "TRANSIENT_BASE_SECONDS", 0.0)
     monkeypatch.setattr(resilience, "RATE_LIMIT_BASE_SECONDS", 0.0)
 
+
+
+@pytest.fixture(autouse=True)
+def _offline_sound_effects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never shell out to FFmpeg to synthesize SFX: write a tiny placeholder instead."""
+    import app.services.post_production as post_production
+    import app.services.render_service as render_service
+
+    async def _fake_ensure_sound(storage, _ffmpeg_exe, name):  # type: ignore[no-untyped-def]
+        from app.services.sound_effects import LIBRARY
+
+        if name not in LIBRARY:
+            return None
+        out = storage.resolve_within_root("sfx_library", f"{name}.wav")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"RIFF0000WAVE")
+        return out
+
+    monkeypatch.setattr(render_service, "ensure_sound", _fake_ensure_sound)
+    monkeypatch.setattr(post_production, "ensure_sound", _fake_ensure_sound)

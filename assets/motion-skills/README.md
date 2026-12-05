@@ -11,6 +11,17 @@ typography, chart animation, maps, text-message stories, shot composition, ...).
 
 Reviewed but not vendored:
 
+- [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) (MIT): an agent toolkit of FFmpeg
+  scripts, so its text would do nothing in our prompts. Its measured delivery rules are applied in code
+  instead, with attribution: final-mix loudness -14 LUFS / true peak <= -1 dBTP plus a measured QA row
+  (`backend/app/providers/ffmpeg/renderer.py`), vertical-app safe zones for burned captions and a caption
+  font that covers the text's script (`backend/app/services/captions.py`).
+- [elayadesign/ai-design-skills](https://github.com/elayadesign/ai-design-skills) (MIT): contains only
+  `figma-designer` and `landing-page-design` (web/UI design); there is no design-to-motion skill in it.
+- [debpalash/VoiceStudio](https://github.com/debpalash/VoiceStudio): AGPL-3.0, a full local voice app
+  (cloning, dubbing). Not vendored: AGPL terms, a heavy local-model dependency, and voices stay on
+  Gemini/Google TTS by design.
+
 - [remotion-dev/skills](https://github.com/remotion-dev/skills): official Remotion agent skills; the repo
   has no license file, so its text is not copied here. Our own Remotion rules live in
   `backend/app/services/remotion_scene_writer.py`.
