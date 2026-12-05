@@ -119,9 +119,21 @@ def build_safe_motion_prompt(
 def build_safe_keyframe_prompt(
     scene: dict[str, Any], style: ProjectStyle, characters: dict[str, dict[str, Any]]
 ) -> str:
-    """Fallback first frame after a safety block: who is in frame + where, nothing risky."""
-    cast = _cast_lines(scene, characters)
-    who = "; ".join(cast) if cast else "the main character"
+    """Fallback first frame after a safety block: who is in frame + where, nothing risky.
+
+    Names only: detailed descriptions (especially of child characters' ages and bodies) are
+    the most common reason image filters refuse a frame.
+    """
+    names = [
+        str(characters[k]["name"])
+        for k in scene.get("characters") or []
+        if k in characters and characters[k].get("on_camera", True)
+    ]
+    who = (
+        "friendly cartoon characters " + " and ".join(names)
+        if names
+        else "a friendly cartoon character"
+    )
     place = _clean(scene.get("environment"), 160) or "a bright, friendly room"
     return (
         f"{who}, smiling and talking to the camera in {place}. Medium shot, warm friendly "

@@ -18,6 +18,7 @@ from typing import Any
 from app.config import Settings
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.image.adapters import build_image_adapter
+from app.providers.resilience import classify_error, gemini_chain, run_with_fallback
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.schemas.asset import AnimateImageRequest, GenerateVideoRequest, GenerateVisualRequest
@@ -36,10 +37,6 @@ logger = logging.getLogger(__name__)
 
 SceneProgressCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
-_MAX_SHOT_ATTEMPTS = 4
-# Consecutive rate-limit failures on one shot that mean "quota exhausted", not a blip.
-_QUOTA_TRIP_AFTER = 3
-_RATE_LIMIT_BACKOFF_SECONDS = 20.0
 
 
 def asset_url(project_id: str, output_path: str) -> str:
@@ -114,11 +111,15 @@ class ProductionEngine:
                 if self._image_factory is not None
                 else build_image_adapter(self._settings, provider)
             )
-            res = await adapter.generate_image(
-                prompt=prompt,
-                aspect_ratio=aspect_ratio,
-                model=model,
-                timeout_seconds=self._settings.request_timeout_seconds,
+            res, _used = await run_with_fallback(
+                gemini_chain(provider, model, self._settings.image_fallback_models),
+                lambda m: adapter.generate_image(
+                    prompt=prompt,
+                    aspect_ratio=aspect_ratio,
+                    model=m,
+                    timeout_seconds=self._settings.request_timeout_seconds,
+                ),
+                label="character sheet",
             )
             self._storage.ensure_project_dir(project["id"])
             fname = sanitize_filename(f"charref_{ch['id']}_{uuid.uuid4().hex[:8]}.{res.file_extension}")
@@ -160,6 +161,54 @@ class ProductionEngine:
 
     # --- shots -----------------------------------------------------------------------
 
+    async def make_keyframe(
+        self,
+        scene: dict[str, Any],
+        style: ProjectStyle,
+        characters: dict[str, dict[str, Any]],
+        *,
+        override_budget: bool,
+        safe_mode: bool = False,
+    ) -> Any:
+        return await self._assets.generate_scene_visual(
+            scene["id"],
+            GenerateVisualRequest(
+                prompt_override=(
+                    build_safe_keyframe_prompt(scene, style, characters)
+                    if safe_mode
+                    else build_keyframe_prompt(scene, style, characters)
+                ),
+                override_budget=override_budget,
+            ),
+        )
+
+    async def make_clip(
+        self,
+        scene: dict[str, Any],
+        style: ProjectStyle,
+        characters: dict[str, dict[str, Any]],
+        image: Any,
+        *,
+        override_budget: bool,
+        safe_mode: bool = False,
+    ) -> Any:
+        seconds = float(scene.get("duration_seconds") or 4.0)
+        return await self._assets.generate_scene_video(
+            scene["id"],
+            GenerateVideoRequest(
+                prompt_override=(
+                    build_safe_motion_prompt(scene, style, characters)
+                    if safe_mode
+                    else build_motion_prompt(scene, style, characters)
+                ),
+                reference_asset_id=image.id,
+                use_character_reference=False,
+                duration_seconds=max(3, min(10, math.ceil(seconds + 0.6))),
+                confirm_expensive=True,
+                override_budget=override_budget,
+            ),
+        )
+
     async def produce_scene(
         self,
         scene: dict[str, Any],
@@ -170,43 +219,18 @@ class ProductionEngine:
         progress: SceneProgressCallback,
         safe_mode: bool = False,
     ) -> dict[str, Any]:
+        """Keyframe + clip for one shot (used for single-shot regeneration)."""
         sid = scene["id"]
-        project_id = scene["project_id"]
         await progress(sid, {"stage": "keyframe"})
-        image = await self._assets.generate_scene_visual(
-            sid,
-            GenerateVisualRequest(
-                prompt_override=(
-                    build_safe_keyframe_prompt(scene, style, characters)
-                    if safe_mode
-                    else build_keyframe_prompt(scene, style, characters)
-                ),
-                override_budget=override_budget,
-            ),
+        image = await self.make_keyframe(
+            scene, style, characters, override_budget=override_budget, safe_mode=safe_mode
         )
         await progress(sid, {"stage": "animating", "image_url": image.file_url})
-        seconds = float(scene.get("duration_seconds") or 4.0)
-        clip = await self._assets.generate_scene_video(
-            sid,
-            GenerateVideoRequest(
-                prompt_override=(
-                    build_safe_motion_prompt(scene, style, characters)
-                    if safe_mode
-                    else build_motion_prompt(scene, style, characters)
-                ),
-                reference_asset_id=image.id,
-                use_character_reference=False,
-                duration_seconds=max(2, min(10, math.ceil(seconds + 0.6))),
-                confirm_expensive=True,
-                override_budget=override_budget,
-            ),
+        clip = await self.make_clip(
+            scene, style, characters, image, override_budget=override_budget, safe_mode=safe_mode
         )
-        await progress(
-            sid,
-            {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url},
-        )
-        logger.info("[Engine] Scene %s ready (%s)", scene.get("title"), clip.file_url)
-        return {"scene_id": sid, "image": image.id, "clip": clip.id, "project_id": project_id}
+        await progress(sid, {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url})
+        return {"scene_id": sid, "image": image.id, "clip": clip.id, "project_id": scene["project_id"]}
 
     async def produce_all(
         self,
@@ -215,22 +239,27 @@ class ProductionEngine:
         *,
         override_budget: bool,
         progress: SceneProgressCallback,
-        concurrency: int = 4,
+        concurrency: int = 8,
     ) -> list[str]:
-        """Produce every shot in parallel. Returns ids of scenes that failed (others are kept)."""
+        """Produce every shot as fast as the API allows. Returns ids of shots that failed.
+
+        Phase 1 draws every keyframe at once (the image model allows ~100/min), phase 2
+        requests every AI clip at once (per-model pacing in `resilience.py` keeps them under
+        the video model's limits; retries + model fallback happen there). Code-animated
+        shots run alongside. A shot whose clip cannot be made still gets camera motion on
+        its keyframe, so a finished video never has holes.
+        """
         if not scenes:
             return []
         project_id = scenes[0]["project_id"]
         characters = {
             str(c["speaker_key"]): c for c in await self._cd_repo.list_project_characters(project_id)
         }
-        sem = asyncio.Semaphore(max(1, concurrency))
-        mg_sem = asyncio.Semaphore(2)  # Remotion renders are CPU-heavy
+        mg_sem = asyncio.Semaphore(3)  # Remotion renders are CPU-heavy
+        image_sem = asyncio.Semaphore(12)
+        clip_sem = asyncio.Semaphore(max(1, concurrency))
         total_seconds = sum(float(x.get("duration_seconds") or 0.0) for x in scenes)
         failed: list[str] = []
-        # Circuit breaker: once the video model's quota is confirmed exhausted, stop calling
-        # it and give the remaining shots camera motion on their keyframes instead.
-        breaker = {"quota_exhausted": False}
         self.quota_exhausted = False
 
         async def _motion_graphics(sc: dict[str, Any]) -> bool:
@@ -239,22 +268,23 @@ class ProductionEngine:
             if writer is None or not writer.available():
                 return False
             try:
-                await progress(sc["id"], {"stage": "animating", "engine": "motion_graphics"})
-                beats: list[int] = []
-                try:  # let motion hit the music: wait (briefly) for the beat grid
-                    await asyncio.wait_for(self.music_ready.wait(), timeout=150)
-                except TimeoutError:
-                    pass
-                if self.beat_grid is not None:
-                    beats = self.beat_grid.shot_beat_frames(
-                        float(sc.get("start_seconds") or 0.0),
-                        float(sc.get("duration_seconds") or 4.0),
-                        30,
-                        total_seconds,
+                async with mg_sem:
+                    await progress(sc["id"], {"stage": "animating", "engine": "motion_graphics"})
+                    beats: list[int] = []
+                    try:  # let motion hit the music: wait (briefly) for the beat grid
+                        await asyncio.wait_for(self.music_ready.wait(), timeout=150)
+                    except TimeoutError:
+                        pass
+                    if getattr(self, "beat_grid", None) is not None:
+                        beats = self.beat_grid.shot_beat_frames(
+                            float(sc.get("start_seconds") or 0.0),
+                            float(sc.get("duration_seconds") or 4.0),
+                            30,
+                            total_seconds,
+                        )
+                    doc = await writer.produce(
+                        sc, style, project_id=sc["project_id"], beat_frames=beats
                     )
-                doc = await writer.produce(
-                    sc, style, project_id=sc["project_id"], beat_frames=beats
-                )
                 await progress(
                     sc["id"],
                     {
@@ -270,73 +300,87 @@ class ProductionEngine:
                 )
                 return False
 
-        async def _guarded(sc: dict[str, Any]) -> None:
-            if style.wants_motion_graphics(str(sc.get("visual_type") or "")):
-                async with mg_sem:
-                    if await _motion_graphics(sc):
-                        return
-            async with sem:
-                last_exc: Exception | None = None
-                safe_mode = False
-                rate_limit_hits = 0
-                for attempt in range(_MAX_SHOT_ATTEMPTS):
-                    if breaker["quota_exhausted"]:
+        async def _ai_shot(sc: dict[str, Any]) -> None:
+            sid = sc["id"]
+            # Phase 1: keyframe (retried with a family-safe prompt if refused).
+            image = None
+            last_exc: Exception | None = None
+            for safe in (False, True):
+                try:
+                    async with image_sem:
+                        await progress(sid, {"stage": "keyframe"})
+                        image = await self.make_keyframe(
+                            sc, style, characters, override_budget=override_budget, safe_mode=safe
+                        )
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if classify_error(exc) != "safety":
                         break
+            if image is None:
+                failed.append(sid)
+                await progress(sid, {"stage": "failed", "error": str(last_exc)[:240]})
+                return
+            await progress(sid, {"stage": "animating", "image_url": image.file_url})
+
+            # Phase 2: AI clip (resilience layer already retried and fell back across models).
+            if not self.quota_exhausted:
+                for safe in (False, True):
                     try:
-                        await self.produce_scene(
-                            sc,
-                            style,
-                            characters,
-                            override_budget=override_budget,
-                            progress=progress,
-                            safe_mode=safe_mode,
+                        async with clip_sem:
+                            if self.quota_exhausted:  # tripped while this shot was queued
+                                break
+                            clip = await self.make_clip(
+                                sc,
+                                style,
+                                characters,
+                                image,
+                                override_budget=override_budget,
+                                safe_mode=safe,
+                            )
+                        await progress(
+                            sid,
+                            {"stage": "ready", "image_url": image.file_url, "clip_url": clip.file_url},
                         )
                         return
                     except Exception as exc:
                         last_exc = exc
-                        msg = str(exc).lower()
-                        rate_limited = any(
-                            k in msg
-                            for k in ("rate-limited", "rate limit", "resource_exhausted", "429", "busy")
-                        )
-                        logger.warning(
-                            "[Engine] Scene %s attempt %d failed (%s): %s",
-                            sc.get("title"),
-                            attempt + 1,
-                            "rate limit" if rate_limited else "error",
-                            exc,
-                        )
-                        if attempt + 1 >= _MAX_SHOT_ATTEMPTS:
+                        kind = classify_error(exc)
+                        logger.warning("[Engine] Clip for %s failed (%s): %s", sc.get("title"), kind, exc)
+                        if kind == "rate_limit":
+                            # Every video model in the chain is out of quota: stop asking.
+                            self.quota_exhausted = True
                             break
-                        if rate_limited:
-                            rate_limit_hits += 1
-                            if rate_limit_hits >= _QUOTA_TRIP_AFTER:
-                                breaker["quota_exhausted"] = True
-                                self.quota_exhausted = True
-                                break
-                            # Quota/throughput limit: wait and try the same prompt again.
-                            await progress(sc["id"], {"stage": "queued", "error": "waiting: rate limit"})
-                            await asyncio.sleep(_RATE_LIMIT_BACKOFF_SECONDS * (2**attempt))
-                        else:
-                            # A safety refusal repeats with the same prompt; go family-safe.
-                            safe_mode = safe_mode or any(
-                                k in msg for k in ("prohibited", "blocked", "safety")
-                            )
-                if await self._camera_motion_fallback(sc):
-                    reason = (
-                        "AI video quota exhausted"
-                        if breaker["quota_exhausted"]
-                        else f"AI video failed ({str(last_exc)[:120]})"
-                    )
-                    await progress(
-                        sc["id"],
-                        {"stage": "ready", "fallback": True, "error": f"{reason}; camera motion used"},
-                    )
-                    return
-                failed.append(sc["id"])
-                await progress(sc["id"], {"stage": "failed", "error": str(last_exc)[:240]})
+                        if kind != "safety":
+                            break
 
-        await asyncio.gather(*(_guarded(sc) for sc in scenes))
+            # Fallback: camera motion on the keyframe we already have.
+            if await self._camera_motion_fallback(sc):
+                reason = (
+                    "AI video quota exhausted"
+                    if self.quota_exhausted
+                    else f"AI video failed ({str(last_exc)[:120]})"
+                )
+                await progress(
+                    sid,
+                    {
+                        "stage": "ready",
+                        "fallback": True,
+                        "image_url": image.file_url,
+                        "error": f"{reason}; camera motion used",
+                    },
+                )
+                return
+            failed.append(sid)
+            await progress(sid, {"stage": "failed", "error": str(last_exc)[:240]})
+
+        async def _shot(sc: dict[str, Any]) -> None:
+            if style.wants_motion_graphics(str(sc.get("visual_type") or "")):
+                if await _motion_graphics(sc):
+                    return
+            await _ai_shot(sc)
+
+        await asyncio.gather(*(_shot(sc) for sc in scenes))
         return failed
 
     async def _camera_motion_fallback(self, scene: dict[str, Any]) -> bool:

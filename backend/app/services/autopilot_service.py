@@ -59,6 +59,7 @@ from app.services.render_service import RenderService
 from app.services.research_script_service import ResearchScriptService
 from app.services.storyboard_service import StoryboardService
 from app.services.style_context import load_project_style
+from app.services.timeline import timeline_ready
 
 logger = logging.getLogger(__name__)
 
@@ -714,8 +715,23 @@ class AutopilotService:
                             project_id, only_pending=True
                         )
                         if batch.failed > 0:
-                            _AUTOPILOT_STATE[project_id].warnings.append(
-                                f"Voice synthesis partially skipped ({batch.failed} failed)."
+                            # Every TTS model already retried; give quota a minute, then once more.
+                            self._emit(
+                                project_id,
+                                log_line=f"{batch.failed} voice line(s) failed; retrying in 60s",
+                            )
+                            await asyncio.sleep(60)
+                            batch = await cd_service.generate_all_project_audio(
+                                project_id, only_pending=True
+                            )
+                        if batch.failed > 0:
+                            # A missing line would leave a silent gap and break picture/voice
+                            # sync for the whole video, so stop here (finished lines are kept).
+                            bad = [r.error for r in batch.results if r.status == "failed"]
+                            raise RuntimeError(
+                                f"{batch.failed} voice line(s) could not be generated "
+                                f"({(bad[0] or '')[:160]}). Press Produce again to resume; "
+                                "finished voice lines are reused."
                             )
                     await _sync_pipeline("voice", "completed", artifact_name="voice.json")
 
@@ -769,6 +785,18 @@ class AutopilotService:
                 log_line="Generating storyboard scenes",
             )
             existing_sb = await self._sb_repo.get_latest_storyboard(project_id)
+            if existing_sb is not None:
+                # A storyboard planned while a voice line was missing was never locked to the
+                # voice track; now that every line exists, re-plan so picture and voice sync.
+                dl_now = await self._cd_repo.list_dialogues(project_id)
+                if timeline_ready(dl_now) and not any(
+                    sc.get("spoken_lines") for sc in existing_sb[1]
+                ):
+                    self._emit(
+                        project_id,
+                        log_line="Storyboard was not timed to the voices; re-planning shots",
+                    )
+                    existing_sb = None
             if existing_sb is None:
                 sb_resp = await sb_service.generate_storyboard(
                     project_id,

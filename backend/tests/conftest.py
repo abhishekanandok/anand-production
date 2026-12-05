@@ -178,3 +178,13 @@ async def client(test_settings: Settings, in_memory_db: InMemoryMongoBackend) ->
     app = create_app(settings=test_settings, db_backend=in_memory_db)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
+
+
+@pytest.fixture(autouse=True)
+def _fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real back-off is 1-60 s; tests exercise the same logic without waiting."""
+    import app.providers.resilience as resilience
+
+    monkeypatch.setattr(resilience, "TRANSIENT_BASE_SECONDS", 0.0)
+    monkeypatch.setattr(resilience, "RATE_LIMIT_BASE_SECONDS", 0.0)
+

@@ -51,7 +51,7 @@ class Settings(BaseSettings):
 
     # AI video: Gemini Omni (Interactions API) - animated clips with motion, lip-sync & audio.
     video_provider: str = "gemini"
-    video_model: str = "gemini-omni-flash-preview"
+    video_model: str = "gemini-omni-1.2-flash"
 
     # Background music: Lyria (Interactions API, v1beta).
     music_provider: str = "gemini"
@@ -72,6 +72,19 @@ class Settings(BaseSettings):
     research_fallback_model: str = ""
     structure_fallback_provider: str = ""
     structure_fallback_model: str = ""
+
+    # Gemini model fallback chains (tried in order after the primary model keeps failing;
+    # each model gets exponential-backoff retries first). JSON lists in .env.
+    text_fallback_models: list[str] = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    voice_fallback_models: list[str] = [
+        "gemini-3.8-flash-lite-tts",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-3.1-flash-tts-preview",
+    ]
+    image_fallback_models: list[str] = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"]
+    video_fallback_models: list[str] = ["gemini-omni-1.1-flash"]
+    music_fallback_models: list[str] = ["lyria-3-pro-preview"]
+    transcription_fallback_models: list[str] = ["gemini-3.6-flash"]
 
     # API Keys (server-side only)
     gemini_api_key: SecretStr | None = None
@@ -105,7 +118,7 @@ class Settings(BaseSettings):
     # per-scene modes.
     # all_scenes: every shot becomes an AI-video clip (character sheet -> keyframe -> Omni clip).
     autopilot_ai_video_mode: str = "all_scenes"
-    scene_production_concurrency: int = Field(default=3, ge=1, le=12)
+    scene_production_concurrency: int = Field(default=8, ge=1, le=24)
     cinematic_finishing_enabled: bool = True
     film_grain_strength: int = Field(default=7, ge=0, le=30)
 

@@ -215,12 +215,10 @@ def test_timeline_recovers_when_planner_piles_every_line_on_one_scene() -> None:
     assert [s["spoken_lines"][0]["speaker_key"] for s in shots] == [d["speaker_key"] for d in lines]
 
 
-async def test_engine_backs_off_on_rate_limit_and_goes_safe_on_refusal(monkeypatch) -> None:
-    import app.services.production_engine as eng_mod
+async def test_engine_goes_family_safe_after_a_safety_refusal() -> None:
     from app.core.exceptions import ProviderExecutionError
     from app.services.production_engine import ProductionEngine
 
-    monkeypatch.setattr(eng_mod, "_RATE_LIMIT_BACKOFF_SECONDS", 0.0)
     calls: list[str] = []
 
     class _Assets:
@@ -230,12 +228,6 @@ async def test_engine_backs_off_on_rate_limit_and_goes_safe_on_refusal(monkeypat
         async def generate_scene_video(self, sid, payload):
             calls.append(payload.prompt_override)
             if len(calls) == 1:
-                raise ProviderExecutionError(
-                    "Gemini Omni is rate-limited or busy (RESOURCE_EXHAUSTED).",
-                    code="RATE_LIMIT_EXCEEDED",
-                    retryable=True,
-                )
-            if len(calls) == 2:
                 raise ProviderExecutionError("Request blocked due to prohibited content", code="X")
             return SimpleNamespace(id="clip", file_url="/clip.mp4")
 
@@ -259,29 +251,26 @@ async def test_engine_backs_off_on_rate_limit_and_goes_safe_on_refusal(monkeypat
         "duration_seconds": 3,
         "spoken_lines": [{"speaker_name": "Milo", "text": "Watch me!", "on_camera": True}],
     }
-    failed = await engine.produce_all(
-        [scene], ProjectStyle(), override_budget=True, progress=_progress, concurrency=1
-    )
+    failed = await engine.produce_all([scene], ProjectStyle(), override_budget=True, progress=_progress)
     assert failed == []
-    assert len(calls) == 3
-    assert calls[0] == calls[1]  # same prompt retried after the rate limit
-    assert "Wholesome, family-friendly" in calls[2]  # safe prompt after the refusal
-    assert '"Watch me!"' not in calls[2]
+    assert len(calls) == 2
+    assert "Wholesome, family-friendly" in calls[1]  # safe prompt after the refusal
+    assert '"Watch me!"' not in calls[1]
     assert stages[-1] == "ready"
 
 
-async def test_quota_exhaustion_trips_breaker_and_uses_camera_motion(monkeypatch) -> None:
-    import app.services.production_engine as eng_mod
+async def test_quota_exhaustion_trips_breaker_and_uses_camera_motion() -> None:
     from app.core.exceptions import ProviderExecutionError
     from app.services.production_engine import ProductionEngine
 
-    monkeypatch.setattr(eng_mod, "_RATE_LIMIT_BACKOFF_SECONDS", 0.0)
+    keyframes: list[str] = []
     video_calls: list[str] = []
     animated: list[str] = []
 
     class _Assets:
         async def generate_scene_visual(self, sid, payload):
-            return SimpleNamespace(id=f"img-{sid}", file_url="/img.jpg")
+            keyframes.append(sid)
+            return SimpleNamespace(id=f"img-{sid}", file_url=f"/{sid}.jpg")
 
         async def generate_scene_video(self, sid, payload):
             video_calls.append(sid)
@@ -315,10 +304,35 @@ async def test_quota_exhaustion_trips_breaker_and_uses_camera_motion(monkeypatch
     )
     assert failed == []
     assert engine.quota_exhausted is True
-    # Breaker trips after the first shot's attempts; later shots never call the video model.
-    assert set(video_calls) == {"s0"}
-    assert animated == [s["id"] for s in scenes]
-    assert all(u["stage"] == "ready" and u.get("fallback") for u in updates.values())
+    assert sorted(keyframes) == [s["id"] for s in scenes]  # every shot still gets its keyframe
+    assert video_calls == ["s0"]  # breaker stops further video calls
+    assert sorted(animated) == [s["id"] for s in scenes]
+    assert all(u["stage"] == "ready" and u.get("fallback") and u.get("image_url") for u in updates.values())
+
+
+async def test_resilience_retries_then_falls_back_and_respects_safety() -> None:
+    from app.core.exceptions import ProviderExecutionError
+    from app.providers.resilience import run_with_fallback
+
+    seen: list[str] = []
+
+    async def _call(model: str) -> str:
+        seen.append(model)
+        if model == "gemini-a":
+            raise ProviderExecutionError("Rate limit hit", code="RATE_LIMIT_EXCEEDED", status_code=429, retryable=True)
+        if model == "gemini-b":
+            raise ProviderExecutionError("Model 'gemini-b' not found", code="X", status_code=404)
+        return "ok"
+
+    result, used = await run_with_fallback(["gemini-a", "gemini-b", "gemini-c"], _call, label="t")
+    assert (result, used) == ("ok", "gemini-c")
+    assert seen == ["gemini-a"] * 4 + ["gemini-b", "gemini-c"]  # 1 try + 3 retries, 404 skips
+
+    async def _blocked(model: str) -> str:
+        raise ProviderExecutionError("Request blocked due to prohibited content", code="X")
+
+    with pytest.raises(ProviderExecutionError):
+        await run_with_fallback(["gemini-a", "gemini-c"], _blocked, label="t")
 
 
 async def test_motion_graphics_mode_scripts_without_research(tmp_path: Path) -> None:

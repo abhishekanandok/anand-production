@@ -22,6 +22,7 @@ from app.core.exceptions import (
 )
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.executor import ProviderExecutor
+from app.providers.resilience import gemini_chain, run_with_fallback
 from app.providers.transcription.adapters import TranscriptionSegment, build_transcription_adapter
 from app.providers.voice.base import VoiceSettings
 from app.providers.voice.factory import build_voice_adapter
@@ -306,7 +307,9 @@ class CharacterDialogueService:
                 "(pace, energy, accent). If the topic is about an animal, creature, object or "
                 "body part (e.g. cats, the Moon, the heart), make that subject an expressive "
                 "speaking character too, so viewers actually SEE what the video is about. "
-                "Never copy existing copyrighted characters."
+                "Never copy existing copyrighted characters. In `appearance`, describe style, "
+                "colours and outfit, never a precise child age or body details (image safety "
+                "filters reject those); prefer 'young', 'teen' or non-human characters."
             ),
             user_prompt=(
                 f"Topic: {project['topic']}\nLanguage: {project['language']}\n"
@@ -712,14 +715,18 @@ class CharacterDialogueService:
 
         vs = VoiceSettings(**(char.get("voice_settings") or {}))
         try:
-            synth = await adapter.synthesize(
-                text=text,
-                voice_id=voice_id,
-                language=project["language"],
-                emotion=dialogue.get("emotion") or "neutral",
-                settings=vs,
-                model=voice_model,
-                timeout_seconds=self._settings.request_timeout_seconds,
+            synth, _used = await run_with_fallback(
+                gemini_chain(voice_provider, voice_model, self._settings.voice_fallback_models),
+                lambda m: adapter.synthesize(
+                    text=text,
+                    voice_id=voice_id,
+                    language=project["language"],
+                    emotion=dialogue.get("emotion") or "neutral",
+                    settings=vs,
+                    model=m,
+                    timeout_seconds=self._settings.request_timeout_seconds,
+                ),
+                label=f"voice line {dialogue.get('order_index', '')}",
             )
         except StudioError as exc:
             await self._cd_repo.update_dialogue(
@@ -845,11 +852,18 @@ class CharacterDialogueService:
         model = self._settings.transcription_model or "whisper-1"
         dialogues = await self._cd_repo.list_dialogues(project_id)
 
-        for d in dialogues:
+        # Align every line in parallel (high-limit model; pacing still applies).
+        sem = asyncio.Semaphore(8)
+
+        async def _align_one(d: dict[str, Any]) -> None:
+            async with sem:
+                await _align_body(d)
+
+        async def _align_body(d: dict[str, Any]) -> None:
             if not d.get("audio_file_path"):
-                continue
+                return
             if d.get("word_timings") and not payload.overwrite_existing:
-                continue
+                return
             audio_path = self._resolve_disk_path(d["audio_file_path"])
             logger.info(
                 "[Voice] Aligning dialogue=%s via %s/%s...",
@@ -858,19 +872,27 @@ class CharacterDialogueService:
                 model,
             )
             tr = None
-            for attempt in range(2):
+            for attempt in range(1):
                 try:
-                    tr = await adapter.transcribe_with_words(
-                        audio_path=audio_path,
-                        model=model,
-                        language_hint=project.get("language"),
-                        text_hint=d.get("text"),
-                        duration_hint=d.get("duration_seconds"),
-                        timeout_seconds=self._settings.request_timeout_seconds,
+                    tr, _used = await run_with_fallback(
+                        gemini_chain(
+                            self._settings.transcription_provider,
+                            model,
+                            self._settings.transcription_fallback_models,
+                        ),
+                        lambda m, _p=audio_path, _d=d: adapter.transcribe_with_words(
+                            audio_path=_p,
+                            model=m,
+                            language_hint=project.get("language"),
+                            text_hint=_d.get("text"),
+                            duration_hint=_d.get("duration_seconds"),
+                            timeout_seconds=self._settings.request_timeout_seconds,
+                        ),
+                        label="word alignment",
                     )
                     break
                 except ProviderExecutionError as exc:
-                    if not exc.retryable or attempt >= 1:
+                    if not exc.retryable or attempt >= 0:
                         raise
                     logger.warning(
                         "[Voice] Retrying alignment for dialogue=%s after %s...",
@@ -897,6 +919,8 @@ class CharacterDialogueService:
                 output_units=len(tr.words),
                 estimated_cost_usd=tr.estimated_cost_usd,
             )
+
+        await asyncio.gather(*(_align_one(d) for d in dialogues))
 
         self._artifacts.append_log(
             project_id,
@@ -1040,33 +1064,33 @@ class CharacterDialogueService:
         await self._project_repo.get_project(project_id)
         dialogues = await self._cd_repo.list_dialogues(project_id)
 
-        results: list[BatchAudioResultItem] = []
-        succeeded = 0
-        failed = 0
+        todo = [
+            d
+            for d in dialogues
+            if not (only_pending and d.get("audio_status") == "completed" and d.get("audio_file_path"))
+        ]
+        # All lines at once: per-model pacing keeps each TTS model under its per-minute limit
+        # and the fallback chain spreads the load across TTS models.
+        sem = asyncio.Semaphore(6)
 
-        for d in dialogues:
-            if only_pending and d.get("audio_status") == "completed" and d.get("audio_file_path"):
-                continue
-            try:
-                done = await self.generate_dialogue_audio(d["id"])
-                succeeded += 1
-                results.append(
-                    BatchAudioResultItem(
+        async def _one(d: dict[str, Any]) -> BatchAudioResultItem:
+            async with sem:
+                try:
+                    done = await self.generate_dialogue_audio(d["id"])
+                    return BatchAudioResultItem(
                         dialogue_id=d["id"],
                         status="completed",
                         audio_url=done.audio_url,
                         duration_seconds=done.duration_seconds,
                     )
-                )
-            except StudioError as exc:
-                failed += 1
-                results.append(
-                    BatchAudioResultItem(
-                        dialogue_id=d["id"],
-                        status="failed",
-                        error=exc.message,
+                except StudioError as exc:
+                    return BatchAudioResultItem(
+                        dialogue_id=d["id"], status="failed", error=exc.message
                     )
-                )
+
+        results = list(await asyncio.gather(*(_one(d) for d in todo)))
+        succeeded = sum(1 for r in results if r.status == "completed")
+        failed = len(results) - succeeded
 
         return BatchAudioGenerationResponse(
             project_id=project_id,

@@ -120,7 +120,7 @@ class GeminiVideoAdapter:
 
     provider_name = "gemini"
     supported_aspect_ratios = frozenset({"16:9", "9:16"})
-    min_duration_seconds = 2
+    min_duration_seconds = 3
     max_duration_seconds = 10
     supports_image_to_video = True
     produces_audio = True
@@ -172,6 +172,9 @@ class GeminiVideoAdapter:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + max(60, timeout_seconds)
         try:
+            # Newer Omni releases (1.2+) are only served on v1beta.
+            # Omni releases are served on v1beta (the default version 404s for them).
+            extra = {"api_version": "v1beta"} if "omni" in model else {}
             it = await self._client.aio.interactions.create(
                 model=model,
                 input=video_input,
@@ -183,12 +186,13 @@ class GeminiVideoAdapter:
                     "delivery": "inline",
                 },
                 background=True,
+                **extra,
             )
             while str(getattr(it, "status", "")).lower() not in _TERMINAL_STATES:
                 if loop.time() > deadline:
                     raise TimeoutError()
                 await asyncio.sleep(4)
-                it = await self._client.aio.interactions.get(it.id)
+                it = await self._client.aio.interactions.get(it.id, **extra)
         except TimeoutError as exc:
             log_gemini_error(
                 operation="interactions.create(video)",
@@ -228,6 +232,12 @@ class GeminiVideoAdapter:
             codes = {str(getattr(e, "code", "") or "").upper() for e in errs}
             detail = "; ".join(
                 f"{getattr(e, 'code', '')}: {getattr(e, 'message', '')}" for e in errs
+            )
+            log_gemini_error(
+                operation="interactions.create(video)",
+                model=model,
+                start_time=start_time,
+                error=RuntimeError(f"status={status_txt}; {detail or 'no error detail'}"),
             )
             if codes & {"RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE_EXCEEDED"}:
                 raise ProviderExecutionError(

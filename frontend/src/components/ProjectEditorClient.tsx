@@ -13,6 +13,7 @@ import {
   Film,
   Loader2,
   Music2,
+  Pause,
   Play,
   RefreshCw,
   Sparkles,
@@ -109,6 +110,28 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingLine, setPlayingLine] = useState<string | null>(null);
+
+  const toggleLine = (d: DialogueItem) => {
+    if (!d.audio_url) return;
+    const current = audioRef.current;
+    if (current) {
+      current.pause();
+      audioRef.current = null;
+    }
+    if (playingLine === d.id) {
+      setPlayingLine(null);
+      return;
+    }
+    const audio = new Audio(resolveBackendUrl(d.audio_url));
+    audio.onended = () => setPlayingLine((cur) => (cur === d.id ? null : cur));
+    audioRef.current = audio;
+    setPlayingLine(d.id);
+    void audio.play().catch(() => setPlayingLine(null));
+  };
+
+  useEffect(() => () => audioRef.current?.pause(), []);
 
   const fetchMedia = useCallback(
     () =>
@@ -553,19 +576,32 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
                 {dialogues.length === 0 ? (
                   <div className="flex-1 rounded bg-white/5 text-[9px] text-slate-500 px-1 flex items-center">Voices</div>
                 ) : (
-                  dialogues.map((d) => (
-                    <div
-                      key={d.id}
-                      title={`${d.speaker_name}: ${d.text}`}
-                      style={{
-                        flexGrow: Math.max(0.3, (d.duration_seconds ?? 1) + d.pause_after_ms / 1000),
-                        flexBasis: 0,
-                      }}
-                      className={`rounded ${speakerColor.get(d.speaker_key) ?? "bg-slate-600"} px-1 text-[9px] text-white truncate flex items-center`}
-                    >
-                      {d.speaker_name}
-                    </div>
-                  ))
+                  dialogues.map((d) => {
+                    const failed = d.audio_status === "failed" || (!d.audio_url && !isRunning);
+                    const playing = playingLine === d.id;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        aria-label={`Play line: ${d.speaker_name}`}
+                        disabled={!d.audio_url}
+                        title={`${d.speaker_name}: ${d.text}${d.last_error ? ` (${d.last_error})` : ""}`}
+                        onClick={() => toggleLine(d)}
+                        style={{
+                          flexGrow: Math.max(0.3, (d.duration_seconds ?? 1) + d.pause_after_ms / 1000),
+                          flexBasis: 0,
+                        }}
+                        className={`rounded px-1 text-[9px] text-white truncate flex items-center gap-0.5 ${
+                          failed ? "bg-rose-600/80" : (speakerColor.get(d.speaker_key) ?? "bg-slate-600")
+                        } ${playing ? "ring-2 ring-white" : ""} disabled:cursor-not-allowed`}
+                      >
+                        {d.audio_url ? (
+                          playing ? <Pause className="h-2.5 w-2.5 shrink-0" /> : <Play className="h-2.5 w-2.5 shrink-0" />
+                        ) : null}
+                        {d.speaker_name}
+                      </button>
+                    );
+                  })
                 )}
               </div>
               {/* Music track */}

@@ -19,6 +19,7 @@ from app.providers.blender.runner import (
     select_best_template,
 )
 from app.providers.image.adapters import build_image_adapter
+from app.providers.resilience import gemini_chain, run_with_fallback
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.research_script_repo import ResearchScriptRepository
@@ -302,11 +303,15 @@ class Blender3DService:
             if self._image_factory is not None
             else build_image_adapter(self._settings, provider)
         )
-        res = await adapter.generate_image(
-            prompt=prompt,
-            aspect_ratio=payload.aspect_ratio,
-            model=model,
-            timeout_seconds=self._settings.request_timeout_seconds,
+        res, _used = await run_with_fallback(
+            gemini_chain(provider, model, self._settings.image_fallback_models),
+            lambda m: adapter.generate_image(
+                prompt=prompt,
+                aspect_ratio=payload.aspect_ratio,
+                model=m,
+                timeout_seconds=self._settings.request_timeout_seconds,
+            ),
+            label="character reference",
         )
 
         self._storage.ensure_project_dir(project_id)

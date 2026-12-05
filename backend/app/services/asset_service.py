@@ -18,6 +18,7 @@ from app.core.exceptions import (
     WorkflowPreconditionError,
 )
 from app.core.storage import StorageService, sanitize_filename
+from app.core.subprocess_utils import run_subprocess
 from app.providers.ffmpeg.renderer import (
     FFmpegEngineProtocol,
     RenderSceneInput,
@@ -26,6 +27,7 @@ from app.providers.ffmpeg.renderer import (
 from app.providers.image.adapters import build_image_adapter
 from app.providers.music.adapters import build_music_adapter
 from app.providers.registry import ProviderRegistry
+from app.providers.resilience import gemini_chain, run_with_fallback
 from app.providers.video.adapters import build_video_adapter
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
@@ -241,6 +243,34 @@ class AssetService:
         suffix = f" Character consistency lock: {'; '.join(notes)}." if notes else ""
         return suffix, ref_ids, primary_bytes
 
+    async def _downscaled_reference(self, path: Path, max_side: int = 1280) -> bytes:
+        """JPEG copy of a reference frame no larger than `max_side` (falls back to original)."""
+        try:
+            ffmpeg_exe = self._ffmpeg.check_installed()[0]
+            out = path.with_name(f"{path.stem}_ref{max_side}.jpg")
+            if not out.exists():
+                rc, _o, _e = await run_subprocess(
+                    [
+                        ffmpeg_exe,
+                        "-y",
+                        "-i",
+                        str(path),
+                        "-vf",
+                        f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease",
+                        "-q:v",
+                        "3",
+                        str(out),
+                    ],
+                    timeout=60,
+                    timeout_code="FFMPEG_TIMEOUT",
+                    timeout_label="reference downscale",
+                )
+                if rc != 0 or not out.exists():
+                    return path.read_bytes()
+            return out.read_bytes()
+        except Exception:
+            return path.read_bytes()
+
     async def _character_reference_images(
         self, project_id: str, scene: dict[str, Any], limit: int = 3
     ) -> list[bytes]:
@@ -298,7 +328,11 @@ class AssetService:
             if music_adapter_factory is not None
             else build_music_adapter(self._settings, provider)
         )
-        res = await adapter.generate_music(prompt=prompt, model=model)
+        res, _used = await run_with_fallback(
+            gemini_chain(provider, model, self._settings.music_fallback_models),
+            lambda m: adapter.generate_music(prompt=prompt, model=m),
+            label="music score",
+        )
         self._storage.ensure_project_dir(project_id)
         fname = sanitize_filename(f"music_{uuid.uuid4().hex[:8]}.{res.file_extension}")
         out_path = self._storage.resolve_within_root(
@@ -404,12 +438,16 @@ class AssetService:
         image_kwargs: dict[str, Any] = {}
         if ref_images:
             image_kwargs["reference_images"] = ref_images
-        res = await adapter.generate_image(
-            prompt=prompt,
-            aspect_ratio=aspect,
-            model=model,
-            timeout_seconds=self._settings.request_timeout_seconds,
-            **image_kwargs,
+        res, _used = await run_with_fallback(
+            gemini_chain(provider, model, self._settings.image_fallback_models),
+            lambda m: adapter.generate_image(
+                prompt=prompt,
+                aspect_ratio=aspect,
+                model=m,
+                timeout_seconds=self._settings.request_timeout_seconds,
+                **image_kwargs,
+            ),
+            label=f"keyframe '{scene['title']}'",
         )
 
         self._storage.ensure_project_dir(project_id)
@@ -503,7 +541,7 @@ class AssetService:
                     code="MISSING_REFERENCE_IMAGE",
                     status_code=422,
                 )
-            ref_bytes = ref_path.read_bytes()
+            ref_bytes = await self._downscaled_reference(ref_path)
             if payload.reference_asset_id not in ref_ids:
                 ref_ids.append(payload.reference_asset_id)
 
@@ -565,14 +603,18 @@ class AssetService:
             aspect,
             dur,
         )
-        res = await adapter.generate_video(
-            prompt=prompt,
-            aspect_ratio=aspect,
-            duration_seconds=dur,
-            model=model,
-            reference_image_bytes=ref_bytes,
-            # AI video renders routinely take minutes; the text-call timeout is far too short.
-            timeout_seconds=max(600, int(self._settings.request_timeout_seconds)),
+        res, _used = await run_with_fallback(
+            gemini_chain(provider, model, self._settings.video_fallback_models),
+            lambda m: adapter.generate_video(
+                prompt=prompt,
+                aspect_ratio=aspect,
+                duration_seconds=dur,
+                model=m,
+                reference_image_bytes=ref_bytes,
+                # AI video renders routinely take minutes; the text-call timeout is far too short.
+                timeout_seconds=max(600, int(self._settings.request_timeout_seconds)),
+            ),
+            label=f"video clip '{scene['title']}'",
         )
 
         self._storage.ensure_project_dir(project_id)
