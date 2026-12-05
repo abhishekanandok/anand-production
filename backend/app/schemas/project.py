@@ -2,7 +2,7 @@
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -16,6 +16,8 @@ from app.schemas.common import (
     ProjectCategory,
     ProjectLanguage,
 )
+
+LiveWebMode = Literal["auto", "always", "off"]
 
 
 def _extract_short_topic(raw_text: str, max_len: int = 240) -> str:
@@ -136,6 +138,9 @@ class ProjectCreate(BaseModel):
     voice_clone_id: str | None = None
     # Pause for human approval of the shot plan (None = the studio default setting).
     review_storyboard: bool | None = None
+    # Live internet knowledge (fresh news, papers, stats, meme formats via Google Search):
+    # auto = only when the brief is about current events.
+    live_web: LiveWebMode = "auto"
     additional_instructions: str = Field(default="", max_length=30000)
     style_skill_ids: list[str] = Field(default_factory=list, max_length=3)
     template_id: str | None = Field(default=None, max_length=80)
@@ -206,6 +211,7 @@ class ProjectUpdate(BaseModel):
     faceless: bool | None = None
     voice_clone_id: str | None = None
     review_storyboard: bool | None = None
+    live_web: LiveWebMode | None = None
     additional_instructions: str | None = Field(default=None, max_length=30000)
     style_skill_ids: list[str] | None = Field(default=None, max_length=3)
     template_id: str | None = Field(default=None, max_length=80)
@@ -301,6 +307,10 @@ class ProjectSummary(BaseModel):
     context_sources: list[dict[str, Any]] = Field(default_factory=list)
     review_storyboard: bool | None = None
     voice_clone_id: str | None = None
+    live_web: LiveWebMode = "auto"
+    # Dated news/papers/stats/meme formats found on the live web (see web_knowledge.py).
+    web_knowledge: list[dict[str, Any]] = Field(default_factory=list)
+    web_knowledge_date: str | None = None
     # Creator feedback from storyboard reviews; applied to research, script and shot planning.
     review_notes: list[str] = Field(default_factory=list)
     # Scenes/lines/on-screen text pulled verbatim from a creator-written brief ({} = none).

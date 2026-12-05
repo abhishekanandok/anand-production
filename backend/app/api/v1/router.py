@@ -103,7 +103,11 @@ from app.schemas.project import (
     ProjectListResponse,
     ProjectUpdate,
 )
-from app.schemas.project_context import ProjectContextResponse, ReferenceImageResponse
+from app.schemas.project_context import (
+    ProjectContextResponse,
+    ReferenceImageResponse,
+    WebKnowledgeResponse,
+)
 from app.schemas.provider import (
     ProvidersCapabilitiesResponse,
     ProvidersStatusResponse,
@@ -160,6 +164,7 @@ from app.services.research_script_service import ResearchScriptService
 from app.services.shorts_service import ShortsService
 from app.services.storyboard_service import StoryboardService
 from app.services.voice_clone_service import VoiceCloneService
+from app.services.web_knowledge import WebKnowledgeService
 
 router = APIRouter(prefix="/api/v1")
 
@@ -1847,6 +1852,37 @@ async def build_project_context(
 ) -> ProjectContextResponse:
     """Read the reference images and websites and (re)build the creator-context brief."""
     return await service.build_context(project_id, force=force)
+
+
+def get_web_knowledge_service(
+    request: Request, db: DbDep, settings: SettingsDep, registry: RegistryDep
+) -> WebKnowledgeService:
+    executor = getattr(request.app.state, "provider_executor", None) or ProviderExecutor(
+        settings, registry
+    )
+    return WebKnowledgeService(project_repo=ProjectRepository(db), executor=executor)
+
+
+WebKnowledgeDep = Annotated[WebKnowledgeService, Depends(get_web_knowledge_service)]
+
+
+@router.get(
+    "/projects/{project_id}/web-knowledge", response_model=WebKnowledgeResponse, tags=["context"]
+)
+async def get_web_knowledge(project_id: str, service: WebKnowledgeDep) -> WebKnowledgeResponse:
+    """Dated news, papers, stats and meme formats found on the live web for this video."""
+    return await service.get(project_id)
+
+
+@router.post(
+    "/projects/{project_id}/web-knowledge", response_model=WebKnowledgeResponse, tags=["context"]
+)
+async def refresh_web_knowledge(
+    project_id: str, service: WebKnowledgeDep
+) -> WebKnowledgeResponse:
+    """Search the live web again now (Google Search grounding), as of today's date."""
+    await service.gather(project_id)
+    return await service.get(project_id)
 
 
 def get_voice_clone_service(

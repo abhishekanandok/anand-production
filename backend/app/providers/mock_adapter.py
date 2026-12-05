@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from app.core.clock import today
 from app.providers.base import ProviderCallResult
 from app.providers.json_utils import parse_structured_response
 
@@ -255,6 +256,44 @@ class MockTextAdapter:
                 "visual_direction": "Clean studio shots of the teal bottle with yellow accents.",
                 "must_include": ["the 24-hour claim"],
                 "avoid": ["competitor names"],
+            }
+        elif schema_name == "AIWebKnowledge":
+            d = today()
+            payload = {
+                "as_of_summary": f"Markets fell sharply on {d.isoformat()} after a policy headline.",
+                "items": [
+                    {
+                        "kind": "news",
+                        "title": "Stocks slide after surprise tariff announcement",
+                        "publisher": "Mock Wire",
+                        "published": d.isoformat(),
+                        "url": "https://news.mockwire.test/markets/slide",
+                        "summary": "The index fell 3.2% in its worst day this year.",
+                        "how_to_use": "hook",
+                    },
+                    {
+                        "kind": "news",
+                        "title": "An old story from years ago",
+                        "publisher": "Mock Wire",
+                        "published": "2019-03-01",
+                        "url": "https://news.mockwire.test/old",
+                        "summary": "Background only.",
+                    },
+                    {
+                        "kind": "meme",
+                        "title": "'This is fine' style reactions to the crash",
+                        "summary": "People joke that their portfolio is calm while everything burns.",
+                        "how_to_use": "recreate as an original gag",
+                    },
+                    {
+                        "kind": "news",
+                        "title": "A made-up report from next year",
+                        "publisher": "Mock Wire",
+                        "published": f"{d.year + 2}-01-01",
+                        "url": "https://news.mockwire.test/future",
+                        "summary": "Impossible date.",
+                    },
+                ],
             }
         elif "AICastPlan" in schema_name:
             payload = {

@@ -26,8 +26,10 @@ import type {
   ProjectCostSummary,
   ProjectDetail,
   SceneItem,
+  WebKnowledge,
 } from "@/types/studio";
 import { EventRow } from "./EditorActivity";
+import { LiveWebPanel } from "./LiveWebPanel";
 import { humanDuration, secondsBetween, timecode } from "./editorUtils";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -116,6 +118,17 @@ export function ShotInspector({
         {shot.clip_seconds ? <Row label="Generated clip">{Number(shot.clip_seconds).toFixed(1)}s (trimmed to fit)</Row> : null}
         {took !== null ? <Row label={shot.finished_at ? "Production time" : "Working for"}>{humanDuration(took)}</Row> : null}
         {scene?.camera_movement ? <Row label="Camera">{scene.camera_movement}</Row> : null}
+        {scene?.source_card ? (
+          <Row label="Source card">
+            {scene.source_url ? (
+              <a href={scene.source_url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                {scene.source_card}
+              </a>
+            ) : (
+              scene.source_card
+            )}
+          </Row>
+        ) : null}
       </div>
       {shot.error ? (
         <div className={`rounded-lg border p-2 text-[11px] flex gap-2 ${shot.stage === "failed" ? "border-rose-500/40 bg-rose-500/10 text-rose-200" : "border-amber-500/40 bg-amber-500/10 text-amber-200"}`}>
@@ -187,6 +200,8 @@ export function ProjectInspector({
   captionsOn = true,
   sfxOn = true,
   creatorContext = null,
+  webKnowledge = null,
+  onRefreshWeb,
 }: {
   project: ProjectDetail | null;
   templateName: string | null;
@@ -205,6 +220,8 @@ export function ProjectInspector({
   captionsOn?: boolean;
   sfxOn?: boolean;
   creatorContext?: ProjectContext | null;
+  webKnowledge?: WebKnowledge | null;
+  onRefreshWeb?: () => Promise<void>;
 }) {
   const videoSeconds = shots.reduce((a, s) => a + (s.duration || 0), 0);
   const ai = shots.filter((s) => s.engine !== "motion_graphics" && !s.fallback && s.stage === "ready").length;
@@ -265,6 +282,10 @@ export function ProjectInspector({
             </details>
           ) : null}
         </Section>
+      ) : null}
+
+      {webKnowledge && onRefreshWeb && (webKnowledge.wanted || webKnowledge.items.length || webKnowledge.mode !== "off") ? (
+        <LiveWebPanel knowledge={webKnowledge} onRefresh={onRefreshWeb} />
       ) : null}
 
       <Section title="Timing" icon={<Clock className="h-3 w-3" />}>

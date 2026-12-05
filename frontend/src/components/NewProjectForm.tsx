@@ -25,6 +25,7 @@ import { FormatIcon, primaryButton, secondaryButton } from "@/components/StudioU
 import {
   LANGUAGES,
   OUTPUT_FORMATS,
+  type LiveWebMode,
   type OutputFormat,
   type ProjectLanguage,
   type VideoTemplate,
@@ -77,6 +78,13 @@ function estimate(seconds: number) {
   return { shots, minutes };
 }
 
+
+const LIVE_WEB_OPTIONS: { value: LiveWebMode; label: string; hint: string }[] = [
+  { value: "auto", label: "Auto", hint: "Searches the web only when your topic is about current events (today, news, markets, this year)." },
+  { value: "always", label: "Always", hint: "Always checks the live web first, so every fact is current as of today." },
+  { value: "off", label: "Off", hint: "Uses research only; nothing about today's news." },
+];
+
 export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: string } = {}) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -92,6 +100,7 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
   const [error, setError] = useState<string | null>(null);
   const [faceless, setFaceless] = useState(true);
   const [reviewPlan, setReviewPlan] = useState(true);
+  const [liveWeb, setLiveWeb] = useState<LiveWebMode>("auto");
   const [clones, setClones] = useState<VoiceClone[]>([]);
   const [cloneId, setCloneId] = useState<string>("");
 
@@ -217,6 +226,7 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
         faceless,
         reference_urls: websites,
         review_storyboard: reviewPlan,
+        live_web: liveWeb,
         voice_clone_id: cloneId || undefined,
       });
       let failedUploads = 0;
@@ -609,6 +619,35 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
                   ))}
                 </div>
               </fieldset>
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-foreground">Live internet knowledge</legend>
+                <p className="mb-2 text-[11px] text-muted-foreground">
+                  Searches Google for today&apos;s news, papers, stats and trending meme formats, with dates and
+                  sources. Facts used in a shot get a small source card on screen.
+                </p>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Live internet knowledge">
+                  {LIVE_WEB_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={liveWeb === opt.value}
+                      title={opt.hint}
+                      onClick={() => setLiveWeb(opt.value)}
+                      className={`h-9 rounded-full border px-4 text-xs transition ${
+                        liveWeb === opt.value
+                          ? "border-[#fe6e58] bg-[#fe6e58]/12 text-foreground font-semibold"
+                          : "border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  {LIVE_WEB_OPTIONS.find((o) => o.value === liveWeb)?.hint}
+                </p>
+              </fieldset>
               <label className="flex items-start gap-3 rounded-xl border border-border p-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -708,6 +747,10 @@ export function NewProjectForm({ initialTemplateId }: { initialTemplateId?: stri
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Mic2 className="h-3.5 w-3.5" /> Presentation</dt>
               <dd className="text-foreground font-medium">{faceless ? "Faceless narration" : "On-camera characters"}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted-foreground inline-flex items-center gap-1.5"><Globe2 className="h-3.5 w-3.5" /> Live web</dt>
+              <dd className="text-foreground font-medium">{LIVE_WEB_OPTIONS.find((o) => o.value === liveWeb)?.label}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground inline-flex items-center gap-1.5"><ImagePlus className="h-3.5 w-3.5" /> References</dt>

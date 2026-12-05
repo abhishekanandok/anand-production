@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from app.config import Settings
+from app.core.clock import date_context_line
 from app.core.exceptions import ProviderConfigurationError, ProviderExecutionError
 from app.providers.base import (
     TASK_REQUIRED_CAPABILITY,
@@ -24,6 +25,13 @@ from app.providers.resilience import run_with_fallback, unique_chain
 from app.schemas.common import TaskType
 
 logger = logging.getLogger(__name__)
+
+
+def with_current_date(system_prompt: str) -> str:
+    """Every model call knows the real date (models assume their training year otherwise)."""
+    if "CURRENT DATE:" in system_prompt:
+        return system_prompt
+    return f"{system_prompt.rstrip()}\n\n{date_context_line()}"
 
 
 class ProviderExecutor:
@@ -73,6 +81,7 @@ class ProviderExecutor:
         label: str,
     ) -> ProviderCallResult:
         adapter = self._build_adapter(provider)
+        system_prompt = with_current_date(system_prompt)
 
         async def _call(model: str) -> ProviderCallResult:
             logger.info("[AI] Calling %s/%s (search=%s)...", provider, model, enable_search)
@@ -218,6 +227,7 @@ class ProviderExecutor:
                 code="UNSUPPORTED_CAPABILITY",
             )
         mm_adapter: MultimodalCapabilityAdapter = adapter  # type: ignore[assignment]
+        system_prompt = with_current_date(system_prompt)
 
         async def _call(model: str) -> ProviderCallResult:
             return await mm_adapter.analyze_multimodal_structured(

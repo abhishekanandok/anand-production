@@ -86,6 +86,7 @@ class ProjectRepository:
                 "faceless": payload.faceless,
                 "voice_clone_id": payload.voice_clone_id,
                 "review_storyboard": payload.review_storyboard,
+                "live_web": payload.live_web,
                 "additional_instructions": payload.additional_instructions,
                 "style_skill_ids": list(payload.style_skill_ids),
                 "template_id": payload.template_id,
@@ -172,6 +173,27 @@ class ProjectRepository:
         except PyMongoError as exc:
             raise DatabaseUnavailableError(
                 "Failed to store project context in Cloud MongoDB.",
+                details={"reason": type(exc).__name__},
+            ) from exc
+
+    async def set_web_knowledge(
+        self, project_id: str, items: list[dict[str, Any]], gathered_on: str | None
+    ) -> None:
+        """Store the dated live-web findings (news, papers, stats, meme formats)."""
+        try:
+            await self._db.collection("projects").update_one(
+                {"id": project_id},
+                {
+                    "$set": {
+                        "web_knowledge": items,
+                        "web_knowledge_date": gathered_on,
+                        "updated_at": utc_now(),
+                    }
+                },
+            )
+        except PyMongoError as exc:
+            raise DatabaseUnavailableError(
+                "Failed to store web knowledge in Cloud MongoDB.",
                 details={"reason": type(exc).__name__},
             ) from exc
 

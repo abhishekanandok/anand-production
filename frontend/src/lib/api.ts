@@ -22,6 +22,7 @@ import type {
   PipelineStatusResponse,
   ProjectCaptions,
   ProjectContext,
+  WebKnowledge,
   ReferenceImage,
   VoiceClone,
   VoiceCloneCatalog,
@@ -819,6 +820,12 @@ export const studioApi = {
 
   buildProjectContext: (projectId: string) =>
     request<ProjectContext>(`/projects/${projectId}/context`, { method: "POST" }),
+
+  getWebKnowledge: (projectId: string) =>
+    request<WebKnowledge>(`/projects/${projectId}/web-knowledge`),
+
+  refreshWebKnowledge: (projectId: string) =>
+    request<WebKnowledge>(`/projects/${projectId}/web-knowledge`, { method: "POST" }),
 
   getProjectCaptions: (projectId: string) =>
     request<ProjectCaptions>(`/projects/${projectId}/captions`),

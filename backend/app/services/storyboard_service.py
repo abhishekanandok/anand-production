@@ -46,6 +46,7 @@ from app.services.style_context import (
     pick_scene_transition,
 )
 from app.services.timeline import build_shot_timeline, timeline_ready
+from app.services.web_knowledge import source_card_text
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +234,8 @@ class StoryboardService:
             "'ai_image' with dynamic camera_movement (push_in, pull_out, pan, tilt, drift) for dramatic storytelling frames preserving consistent character appearance and palette from prior scenes; "
             "and 'meme_reaction' only if humor enabled. "
             "Include camera_angle, camera_movement, character_actions, lighting, environment, on_screen_text, "
-            "and production_decision_reason."
+            "and production_decision_reason. When LIVE WEB KNOWLEDGE is given, set source_ref "
+            "(e.g. 'K2') on every shot whose narration states that item's fact, else leave it empty."
         )
         user_prompt = (
             f"Topic: {project['topic']}\n"
@@ -340,6 +342,17 @@ class StoryboardService:
         for sc in scenes_payload:
             if sc.get("on_screen_text"):
                 sc["on_screen_text"] = filter_screen_text(str(sc["on_screen_text"]), creator, locked)
+        # Shots that state a live-web fact carry its citation (burned in as a source card).
+        knowledge = {
+            str(k.get("id")): k
+            for k in project.get("web_knowledge") or []
+            if not k.get("stale") and k.get("url")
+        }
+        for sc in scenes_payload:
+            ref = str(sc.pop("source_ref", "") or "").strip().upper()
+            item = knowledge.get(ref)
+            sc["source_card"] = source_card_text(item) if item else ""
+            sc["source_url"] = str(item.get("url") or "") if item else ""
         if creator and creator.get("final_screen_text") and scenes_payload:
             # The creator's end card is the last shot's on-screen text, exactly as written.
             scenes_payload[-1]["on_screen_text"] = "\n".join(creator["final_screen_text"])

@@ -73,6 +73,8 @@ class AISceneItem(BaseModel):
     foreground_elements: str = Field(default="", max_length=300)
     background_elements: str = Field(default="", max_length=300)
     on_screen_text: str = Field(default="", max_length=300)
+    # Id of a LIVE WEB KNOWLEDGE item (e.g. "K2") this shot states; shown as a source card.
+    source_ref: str = Field(default="", max_length=10)
     background_music: str = Field(default="Ambient tension", max_length=200)
     sound_effects: list[str] = Field(default_factory=list)
     transition: str = Field(default="crossfade", max_length=60)
@@ -201,6 +203,9 @@ class SceneResponse(BaseModel):
     foreground_elements: str = ""
     background_elements: str = ""
     on_screen_text: str = ""
+    # Burned-in citation for a live-web fact, e.g. "Source: Reuters · 4 Dec 2026".
+    source_card: str = ""
+    source_url: str = ""
     background_music: str
     sound_effects: list[str]
     transition: str

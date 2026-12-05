@@ -37,6 +37,7 @@ from app.schemas.render import (
 from app.schemas.storyboard import aspect_ratio_for_output_format
 from app.services.captions import (
     build_caption_chunks,
+    build_source_cards,
     build_title_overlays,
     render_karaoke_ass,
 )
@@ -392,8 +393,9 @@ class RenderService:
             # on-screen text, drawn by us (AI image/video models misspell text and numbers).
             scenes = await self._sb_repo.list_scenes(project_id)
             titles = build_title_overlays(scenes) if sub_cfg.on_screen_text else []
+            sources = build_source_cards(scenes) if sub_cfg.on_screen_text else []
             burn_captions = bool(dialogues) and sub_cfg.enabled and sub_cfg.style == "karaoke"
-            if burn_captions or titles:
+            if burn_captions or titles or sources:
                 burn_path = renders_dir / f"{job_id}_burn.ass"
                 burn_path.write_text(
                     render_karaoke_ass(
@@ -404,6 +406,7 @@ class RenderService:
                         w,
                         h,
                         titles=titles,
+                        sources=sources,
                     ),
                     encoding="utf-8",
                 )

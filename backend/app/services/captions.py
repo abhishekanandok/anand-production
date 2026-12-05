@@ -188,15 +188,38 @@ def build_title_overlays(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def build_source_cards(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per-shot citations of live-web facts ("Source: Reuters · 4 Dec 2026"); consecutive
+    shots citing the same source become one card."""
+    ordered = sorted(scenes, key=lambda s: int(s.get("order_index") or 0))
+    out: list[dict[str, Any]] = []
+    cursor = 0.0
+    for sc in ordered:
+        start = float(sc["start_seconds"]) if sc.get("start_seconds") is not None else cursor
+        dur = float(sc.get("duration_seconds") or 0.0)
+        cursor = start + dur
+        text = " ".join(str(sc.get("source_card") or "").split())
+        if not text or dur <= 0:
+            continue
+        if out and out[-1]["text"] == text and abs(out[-1]["end"] - start) < 0.05:
+            out[-1]["end"] = round(start + dur, 3)
+        else:
+            out.append({"text": text, "start": round(start, 3), "end": round(start + dur, 3)})
+    return out
+
+
 def render_karaoke_ass(
     chunks: list[CaptionChunk],
     config: SubtitleConfig,
     width: int,
     height: int,
     titles: list[dict[str, Any]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
 ) -> str:
-    """ASS: word-highlight captions (bottom) plus the shots' exact on-screen text (top)."""
+    """ASS: word-highlight captions (bottom), the shots' exact on-screen text (top) and
+    source cards for live-web facts (small, left, above the captions)."""
     titles = titles or []
+    sources = sources or []
     vertical = height > width
     size = round(min(width, height) * (0.085 if height > width else 0.068))
     safe = VERTICAL_SAFE if vertical else FEED_SAFE
@@ -210,6 +233,10 @@ def render_karaoke_ass(
     title_font = caption_font_for(" ".join(t["text"] for t in titles), config.font_name)
     title_size = round(min(width, height) * (0.058 if vertical else 0.05))
     title_top = round(height * (VERTICAL_SAFE["top"] + 0.01 if vertical else 0.07))
+    # Source cards sit above two caption lines, so they never cover the words being spoken.
+    source_font = caption_font_for(" ".join(t["text"] for t in sources), config.font_name)
+    source_size = round(min(width, height) * 0.032)
+    source_v = margin_v + round(size * 2.9)
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -227,7 +254,10 @@ def render_karaoke_ass(
         f"-1,0,0,0,100,100,0,0,1,{max(4, size // 11)},2,2,{margin_l},{margin_r},{margin_v},1\n"
         # BorderStyle 3 = opaque box behind the text (box colour = OutlineColour in libass).
         f"Style: Title,{title_font},{title_size},&H00FFFFFF,{hi},&H3A000000,&H00000000,"
-        f"-1,0,0,0,100,100,0,0,3,{max(10, title_size // 4)},0,8,{margin_l},{margin_r},{title_top},1\n\n"
+        f"-1,0,0,0,100,100,0,0,3,{max(10, title_size // 4)},0,8,{margin_l},{margin_r},{title_top},1\n"
+        f"Style: Source,{source_font},{source_size},&H00E6E6E6,{hi},&H64000000,&H00000000,"
+        f"0,0,0,0,100,100,0,0,3,{max(6, source_size // 3)},0,1,{margin_l},{margin_r},"
+        f"{source_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -262,6 +292,14 @@ def render_karaoke_ass(
         events.append(
             f"Dialogue: 1,{_ass_ts(start)},{_ass_ts(end)},Title,,0,0,0,,{place}{{\\fad(180,150)}}"
             + "\\N".join(lines)
+        )
+    for t in sources:
+        start, end = t["start"] + 0.2, t["end"] - 0.1
+        if end - start < 0.6:
+            continue
+        events.append(
+            f"Dialogue: 2,{_ass_ts(start)},{_ass_ts(end)},Source,,0,0,0,,{{\\fad(200,150)}}"
+            + _escape(t["text"])
         )
     return header + "\n".join(events) + "\n"
 

@@ -53,3 +53,25 @@ class ProjectContextResponse(BaseModel):
     sources: list[ContextSource]
     images: list[ReferenceImageResponse]
     reference_urls: list[str]
+
+
+class WebKnowledgeItem(BaseModel):
+    id: str
+    kind: str
+    title: str
+    publisher: str = ""
+    published: str = ""
+    url: str = ""
+    summary: str = ""
+    how_to_use: str = ""
+    verified: bool = False
+    stale: bool = False
+
+
+class WebKnowledgeResponse(BaseModel):
+    project_id: str
+    mode: Literal["auto", "always", "off"]
+    wanted: bool  # whether autopilot will search the live web for this video
+    today: str
+    gathered_on: str | None = None
+    items: list[WebKnowledgeItem] = Field(default_factory=list)

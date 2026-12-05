@@ -8,6 +8,7 @@ from typing import Any
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore
+from app.core.clock import human_date, is_time_sensitive, today
 from app.core.exceptions import (
     BudgetExceededError,
     NotFoundError,
@@ -242,6 +243,17 @@ class ResearchScriptService:
             f"Target Language for downstream script: {project['language']}"
             f"{ref_line}{extra_proj}{focus}"
         )
+        if is_time_sensitive(
+            str(project.get("topic") or ""),
+            str(project.get("additional_instructions") or "")[:4000],
+        ):
+            d = today()
+            user_prompt += (
+                f"\n\nTIME-SENSITIVE TOPIC: research what is true as of {human_date(d)}. Search "
+                "for the newest reports first, give every news fact its publish date, prefer the "
+                f"last 7 days, and label anything from before {d.year} as background, never as "
+                "current."
+            )
         creator_ctx = context_block(project)
         if creator_ctx:
             user_prompt = f"{user_prompt}\n\n{creator_ctx}"

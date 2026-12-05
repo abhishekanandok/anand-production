@@ -11,6 +11,7 @@ from typing import Any
 
 from app.config import Settings
 from app.core.artifacts import ProjectArtifactStore, read_json_safe, write_json_atomic
+from app.core.clock import human_date, today
 from app.core.exceptions import NotFoundError, WorkflowPreconditionError
 from app.core.storage import StorageService, sanitize_filename
 from app.providers.blender.runner import SubprocessBlenderRunner
@@ -67,6 +68,7 @@ from app.services.research_script_service import ResearchScriptService
 from app.services.storyboard_service import StoryboardService
 from app.services.style_context import load_project_style
 from app.services.timeline import timeline_ready
+from app.services.web_knowledge import WebKnowledgeService, wants_live_web
 
 logger = logging.getLogger(__name__)
 
@@ -616,6 +618,39 @@ class AutopilotService:
                     logger.warning("[Autopilot] creator context failed: %s", exc)
                     _AUTOPILOT_STATE[project_id].warnings.append(
                         "Reference images/websites could not be read; continuing without them."
+                    )
+                project = await self._project_repo.get_project(project_id)
+
+            # 0b. Live internet knowledge: what is true TODAY (news, papers, stats, memes).
+            if wants_live_web(project) and not project.get("web_knowledge"):
+                self._emit(
+                    project_id,
+                    progress_pct=6,
+                    detail=f"Searching the web for the latest news, papers and trends ({human_date()})...",
+                    log_line=f"Live web search as of {today().isoformat()}",
+                )
+                try:
+                    found = await WebKnowledgeService(
+                        project_repo=self._project_repo, executor=self._executor
+                    ).gather(project_id)
+                    fresh = [k for k in found if not k.get("stale")]
+                    self._emit(
+                        project_id,
+                        log_line=(
+                            f"Live web: {len(fresh)} fresh item(s) "
+                            f"({', '.join(sorted({k['kind'] for k in fresh})) or 'none'})"
+                            + (f", {len(found) - len(fresh)} stale skipped" if len(found) > len(fresh) else "")
+                        ),
+                    )
+                    if not fresh:
+                        _AUTOPILOT_STATE[project_id].warnings.append(
+                            "The live web search found nothing recent for this topic; the video "
+                            "uses research only."
+                        )
+                except Exception as exc:  # fresh facts improve the video; they never block it
+                    logger.warning("[Autopilot] live web knowledge failed: %s", exc)
+                    _AUTOPILOT_STATE[project_id].warnings.append(
+                        "Live web search failed; continuing with standard research."
                     )
                 project = await self._project_repo.get_project(project_id)
 
@@ -1495,6 +1530,7 @@ class AutopilotService:
             # Facts live in the research and the words in the recorded voice lines: redo them.
             await self._rs_repo.delete_project_research_and_scripts(project_id)
             await self._cd_repo.delete_project_dialogues(project_id)
+            await self._project_repo.set_web_knowledge(project_id, [], None)  # search again
             st = _AUTOPILOT_STATE.get(project_id)
             if st is not None:
                 st.completed_steps = [

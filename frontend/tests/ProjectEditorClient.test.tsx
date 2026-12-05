@@ -67,6 +67,14 @@ function mockMedia() {
     images: [{ id: "i1", file_url: "/api/v1/assets/files/p-1/ref_1.png", filename: "bottle.png", role: "subject", description: "teal bottle" }],
     reference_urls: ["https://mockbottle.com/"],
   });
+  vi.spyOn(studioApi, "getWebKnowledge").mockResolvedValue({
+    project_id: "p-1",
+    mode: "auto",
+    wanted: false,
+    today: "2026-12-05",
+    gathered_on: null,
+    items: [],
+  });
   vi.spyOn(studioApi, "getProjectSoundEffects").mockResolvedValue({
     project_id: "p-1",
     enabled_by_default: true,

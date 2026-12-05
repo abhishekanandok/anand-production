@@ -42,6 +42,7 @@ import type {
   DialogueItem,
   ExportItem,
   ProjectContext,
+  WebKnowledge,
   ProjectCostSummary,
   ProjectDetail,
   RenderJobItem,
@@ -118,6 +119,7 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
   const [captions, setCaptions] = useState<CaptionChunk[]>([]);
   const [sfx, setSfx] = useState<SoundEffectCue[]>([]);
   const [creatorContext, setCreatorContext] = useState<ProjectContext | null>(null);
+  const [webKnowledge, setWebKnowledge] = useState<WebKnowledge | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -141,13 +143,15 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
         studioApi.getProjectCaptions(projectId),
         studioApi.getProjectSoundEffects(projectId),
         studioApi.getProjectContext(projectId),
+        studioApi.getWebKnowledge(projectId),
       ]),
     [projectId]
   );
 
   const applyMedia = useCallback((results: Awaited<ReturnType<typeof fetchMedia>>) => {
-    const [sb, dl, ch, as, rd, co, cap, fx, cx] = results;
+    const [sb, dl, ch, as, rd, co, cap, fx, cx, wk] = results;
     if (cx.status === "fulfilled") setCreatorContext(cx.value);
+    if (wk.status === "fulfilled") setWebKnowledge(wk.value);
     if (cap.status === "fulfilled") setCaptions(cap.value.chunks);
     if (fx.status === "fulfilled") setSfx(fx.value.cues);
     if (sb.status === "fulfilled") setScenes(sb.value.scenes);
@@ -833,6 +837,8 @@ export function ProjectEditorClient({ projectId }: { projectId: string }) {
               captionsOn={!tracks.s1.hidden}
               sfxOn={!tracks.a3.muted}
               creatorContext={creatorContext}
+              webKnowledge={webKnowledge}
+              onRefreshWeb={async () => setWebKnowledge(await studioApi.refreshWebKnowledge(projectId))}
             />
           )}
         </aside>

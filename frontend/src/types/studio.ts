@@ -143,6 +143,8 @@ export interface ProjectSummary {
   review_storyboard?: boolean | null;
   review_notes?: string[];
   voice_clone_id?: string | null;
+  /** Live internet knowledge: auto = only when the brief is about current events. */
+  live_web?: LiveWebMode;
   max_budget_usd?: number | null;
   current_stage: ProductionStage;
   status: GenerationStatus;
@@ -234,6 +236,7 @@ export interface ProjectCreatePayload {
   reference_urls?: string[];
   review_storyboard?: boolean;
   voice_clone_id?: string;
+  live_web?: LiveWebMode;
 }
 
 export interface StoryboardReviewPayload {
@@ -314,6 +317,34 @@ export interface ContextSource {
   ok: boolean;
   title: string;
   detail: string;
+}
+
+export type LiveWebMode = "auto" | "always" | "off";
+
+export type WebKnowledgeKind = "news" | "paper" | "stat" | "meme" | "quote" | "trend";
+
+export interface WebKnowledgeItem {
+  id: string;
+  kind: WebKnowledgeKind | string;
+  title: string;
+  publisher: string;
+  published: string;
+  url: string;
+  summary: string;
+  how_to_use: string;
+  verified: boolean;
+  /** Older news that the video will not present as current. */
+  stale: boolean;
+}
+
+export interface WebKnowledge {
+  project_id: string;
+  mode: LiveWebMode;
+  /** Whether production searches the live web for this video. */
+  wanted: boolean;
+  today: string;
+  gathered_on: string | null;
+  items: WebKnowledgeItem[];
 }
 
 export interface ProjectContext {
@@ -870,6 +901,9 @@ export interface SceneItem {
   foreground_elements?: string;
   background_elements?: string;
   on_screen_text?: string;
+  /** Burned-in citation of a live-web fact, e.g. "Source: Reuters · 4 Dec 2026". */
+  source_card?: string;
+  source_url?: string;
   background_music: string;
   sound_effects: string[];
   transition: string;
