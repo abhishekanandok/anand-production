@@ -187,6 +187,7 @@ def _fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(resilience, "TRANSIENT_BASE_SECONDS", 0.0)
     monkeypatch.setattr(resilience, "RATE_LIMIT_BASE_SECONDS", 0.0)
+    resilience.QUOTA.reset()  # quota blocks/counts never leak from one test into the next
 
 
 

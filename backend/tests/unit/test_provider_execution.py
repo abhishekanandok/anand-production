@@ -88,7 +88,8 @@ async def test_executor_retries_transient_and_uses_explicit_fallback(tmp_path: P
         response_schema=_SampleSchema,
     )
     # 1 initial + 2 retries on the primary model, then 1 explicit fallback model
-    assert calls == ["gemini-2.5-flash"] * 3 + ["gemini-3.5-flash-lite"]
+    # A per-minute limit goes straight to the explicit fallback (it has quota) without waiting.
+    assert calls == ["gemini-2.5-flash", "gemini-3.5-flash-lite"]
     assert result.fallback_used is True
     assert result.model == "gemini-3.5-flash-lite"
     assert result.original_provider == "gemini"

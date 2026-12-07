@@ -23,7 +23,6 @@ from app.providers.json_utils import parse_structured_response
 from app.providers.pricing import estimate_text_cost_usd
 
 _SEARCH_FALLBACK_MODELS: dict[str, str] = {
-    "gemini-4-carbon": "gemini-3.8-flash",
     "gemini-2.5-pro": "gemini-3.8-flash",
     "gemini-2.5-flash": "gemini-3.8-flash",
 }

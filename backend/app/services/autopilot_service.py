@@ -19,7 +19,7 @@ from app.providers.executor import ProviderExecutor
 from app.providers.ffmpeg.renderer import SubprocessFFmpegEngine
 from app.providers.registry import ProviderRegistry
 from app.providers.remotion.runner import SubprocessRemotionRunner
-from app.providers.resilience import EVENT_LISTENER
+from app.providers.resilience import EVENT_LISTENER, human_wait
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.director_repo import DirectorRepository
@@ -419,8 +419,12 @@ class AutopilotService:
                 "refused": "Content refused for",
                 "unavailable": "Model unavailable for",
                 "recovered": "Recovered",
+                "skipped": "Skipping out-of-quota model for",
+                "exhausted": "Daily quota used up for",
+                "rate_limited": "Per-minute limit hit for",
             }.get(ev["kind"], ev["kind"])
-            wait = f" (wait {ev['delay_seconds']}s)" if ev.get("delay_seconds") else ""
+            delay = ev.get("delay_seconds")
+            wait = f" (back in {human_wait(delay)})" if delay else ""
             self._emit(project_id, log_line=f"{verb} {ev['label']} on {ev['model']}{wait}")
 
         token = EVENT_LISTENER.set(_on_resilience_event)

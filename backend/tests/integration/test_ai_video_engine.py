@@ -326,7 +326,20 @@ async def test_resilience_retries_then_falls_back_and_respects_safety() -> None:
 
     result, used = await run_with_fallback(["gemini-a", "gemini-b", "gemini-c"], _call, label="t")
     assert (result, used) == ("ok", "gemini-c")
-    assert seen == ["gemini-a"] * 4 + ["gemini-b", "gemini-c"]  # 1 try + 3 retries, 404 skips
+    # A per-minute limit moves straight on to a model with quota; a 404 is skipped.
+    assert seen == ["gemini-a", "gemini-b", "gemini-c"]
+
+    # With no other model to take the call, a per-minute limit is retried with back-off.
+    flaky: list[str] = []
+
+    async def _flaky(model: str) -> str:
+        flaky.append(model)
+        if len(flaky) < 3:
+            raise ProviderExecutionError("Rate limit hit", code="RATE_LIMIT_EXCEEDED", status_code=429, retryable=True)
+        return "ok"
+
+    assert await run_with_fallback(["gemini-solo"], _flaky, label="t") == ("ok", "gemini-solo")
+    assert flaky == ["gemini-solo"] * 3
 
     async def _blocked(model: str) -> str:
         raise ProviderExecutionError("Request blocked due to prohibited content", code="X")

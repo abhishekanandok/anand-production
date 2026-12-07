@@ -241,7 +241,7 @@ async def test_gemini_adapter_search_uses_two_step_grounding_and_search_model() 
     )
 
     res = await adapter.generate_structured(
-        model="gemini-4-carbon",
+        model="gemini-2.5-pro",
         system_prompt="Research fact checker.",
         user_prompt="Research tomato ketchup medicine myth.",
         response_schema=_MiniResearch,

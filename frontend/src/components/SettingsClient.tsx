@@ -255,7 +255,7 @@ export function SettingsClient() {
               <div className="rounded-lg border border-border bg-background/60 p-3">
                 <div className="text-muted-foreground">Monthly Budget Limit</div>
                 <div className="text-lg font-semibold text-foreground mt-0.5">
-                  {formatUsd(costs.monthly_budget_usd)}
+                  {costs.monthly_budget_usd > 0 ? formatUsd(costs.monthly_budget_usd) : "No limit"}
                 </div>
               </div>
               <div className="rounded-lg border border-border bg-background/60 p-3">
@@ -265,7 +265,7 @@ export function SettingsClient() {
                     costs.budget_exceeded ? "text-rose-400" : "text-emerald-400"
                   }`}
                 >
-                  {formatUsd(costs.remaining_budget_usd)}
+                  {costs.monthly_budget_usd > 0 ? formatUsd(costs.remaining_budget_usd) : "Unlimited"}
                 </div>
               </div>
             </div>

@@ -284,7 +284,10 @@ export type ProductionEventKind =
   | "pacing"
   | "refused"
   | "unavailable"
-  | "recovered";
+  | "recovered"
+  | "skipped"
+  | "exhausted"
+  | "rate_limited";
 
 export interface VoiceClone {
   id: string;

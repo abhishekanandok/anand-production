@@ -27,6 +27,7 @@ from app.core.storage import StorageService, sanitize_filename
 from app.database import DatabaseBackend
 from app.providers.executor import ProviderExecutor
 from app.providers.registry import ProviderRegistry
+from app.providers.resilience import QUOTA, seconds_until_quota_reset, unique_chain
 from app.repositories.asset_repo import AssetRepository
 from app.repositories.character_dialogue_repo import CharacterDialogueRepository
 from app.repositories.meme_repo import MemeRepository
@@ -560,6 +561,27 @@ async def get_providers_status(
         tasks=registry.get_all_task_statuses(),
         system_tools=registry.check_system_tools(),
     )
+
+
+@router.get("/providers/model-chains", tags=["providers"])
+async def get_model_chains(settings: SettingsDep) -> dict:
+    """Each task's Gemini model chain with live quota state: limits, today's count in this
+    server, and which models are skipped (out of daily quota) and for how long."""
+    chains = {
+        "text": unique_chain(settings.text_model, settings.text_fallback_models),
+        "research": unique_chain(settings.research_model, settings.text_fallback_models),
+        "voice": unique_chain(settings.voice_model, settings.voice_fallback_models),
+        "image": unique_chain(settings.image_model, settings.image_fallback_models),
+        "video": unique_chain(settings.video_model, settings.video_fallback_models),
+        "music": unique_chain(settings.music_model, settings.music_fallback_models),
+        "transcription": unique_chain(
+            settings.transcription_model, settings.transcription_fallback_models
+        ),
+    }
+    return {
+        "quota_resets_in_seconds": round(seconds_until_quota_reset()),
+        "chains": {task: QUOTA.snapshot(models) for task, models in chains.items()},
+    }
 
 
 @router.get(

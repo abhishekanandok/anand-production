@@ -75,16 +75,38 @@ class Settings(BaseSettings):
 
     # Gemini model fallback chains (tried in order after the primary model keeps failing;
     # each model gets exponential-backoff retries first). JSON lists in .env.
-    text_fallback_models: list[str] = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    # Every model below answered a real probe with this project's Tier 1 key (Dec 2026); the
+    # order is quality first, then the models with the most daily quota. A model out of daily
+    # quota is skipped until Google resets it (see providers/resilience.py QuotaBook).
+    text_fallback_models: list[str] = [
+        "gemini-4-carbon",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
     voice_fallback_models: list[str] = [
         "gemini-3.8-flash-lite-tts",
-        "gemini-2.5-flash-preview-tts",
         "gemini-3.1-flash-tts-preview",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-2.5-pro-preview-tts",
     ]
-    image_fallback_models: list[str] = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"]
-    video_fallback_models: list[str] = ["gemini-omni-1.1-flash"]
+    image_fallback_models: list[str] = [
+        "gemini-3.1-flash-image",
+        "gemini-3-pro-image",
+        "gemini-2.5-flash-image",
+        "gemini-3.1-flash-lite-image",
+    ]
+    video_fallback_models: list[str] = ["gemini-omni-1.1-flash", "gemini-omni-flash-preview"]
     music_fallback_models: list[str] = ["lyria-3-pro-preview"]
-    transcription_fallback_models: list[str] = ["gemini-3.6-flash"]
+    transcription_fallback_models: list[str] = [
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.8-flash",
+    ]
 
     # API Keys (server-side only)
     gemini_api_key: SecretStr | None = None
@@ -109,7 +131,7 @@ class Settings(BaseSettings):
 
     # Cost Control
     enable_cost_tracking: bool = True
-    monthly_budget_usd: float = Field(default=50.0, ge=0.0)
+    monthly_budget_usd: float = Field(default=0.0, ge=0.0)  # 0 = no monthly limit
     require_approval_before_expensive_generation: bool = True
 
     # Generation & Reliability Settings

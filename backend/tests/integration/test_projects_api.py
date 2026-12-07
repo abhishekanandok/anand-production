@@ -183,7 +183,8 @@ async def test_provider_status_never_leaks_api_keys(client: AsyncClient) -> None
 
     costs = await client.get("/api/v1/costs/summary")
     assert costs.status_code == 200
-    assert costs.json()["monthly_budget_usd"] == 50.0
+    assert costs.json()["monthly_budget_usd"] == 0.0  # no monthly limit by default
+    assert costs.json()["budget_exceeded"] is False
 
 
 async def test_video_focus_auto_and_character_speaking_defaults(client: AsyncClient) -> None:

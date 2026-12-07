@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Circle,
   CloudOff,
+  Gauge,
   OctagonX,
   Hand,
   Loader2,
@@ -25,7 +26,16 @@ const EVENT_STYLE: Record<string, { icon: React.ReactNode; cls: string; verb: st
   refused: { icon: <ShieldAlert className="h-3.5 w-3.5" />, cls: "text-rose-400", verb: "Content refused" },
   unavailable: { icon: <CloudOff className="h-3.5 w-3.5" />, cls: "text-rose-400", verb: "Model unavailable" },
   recovered: { icon: <CheckCircle2 className="h-3.5 w-3.5" />, cls: "text-emerald-400", verb: "Recovered" },
+  skipped: { icon: <Shuffle className="h-3.5 w-3.5" />, cls: "text-slate-400", verb: "Skipping out-of-quota model" },
+  exhausted: { icon: <Gauge className="h-3.5 w-3.5" />, cls: "text-amber-400", verb: "Daily quota used up" },
+  rate_limited: { icon: <Timer className="h-3.5 w-3.5" />, cls: "text-amber-400", verb: "Per-minute limit hit" },
 };
+
+function waitLabel(seconds: number): string {
+  if (seconds >= 3600) return `back in ${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  if (seconds >= 120) return `back in ${Math.round(seconds / 60)}m`;
+  return `wait ${seconds}s`;
+}
 
 function clock(iso: string): string {
   const d = new Date(iso);
@@ -42,7 +52,7 @@ export function EventRow({ ev }: { ev: ProductionEvent }) {
       <div className="min-w-0 text-[11px] leading-snug">
         <div className="text-slate-200">
           <span className={`font-semibold ${st.cls}`}>{st.verb}</span> {ev.label}
-          {ev.delay_seconds ? <span className="text-slate-500"> · wait {ev.delay_seconds}s</span> : null}
+          {ev.delay_seconds ? <span className="text-slate-500"> · {waitLabel(ev.delay_seconds)}</span> : null}
         </div>
         <div className="text-slate-500 truncate" title={ev.detail}>
           <span className="font-mono">{ev.model}</span> · {ev.detail}

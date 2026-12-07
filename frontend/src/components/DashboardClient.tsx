@@ -163,7 +163,7 @@ export function DashboardClient() {
           icon={<Wallet className="h-4 w-4" />}
           label="Spend this month"
           value={costs ? formatUsd(costs.current_month_estimated_usd) : "–"}
-          hint={costs ? `of ${formatUsd(costs.monthly_budget_usd)} budget` : undefined}
+          hint={costs && costs.monthly_budget_usd > 0 ? `of ${formatUsd(costs.monthly_budget_usd)} budget` : undefined}
         />
       </section>
 
