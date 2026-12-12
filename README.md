@@ -1,6 +1,10 @@
 # AI Creator Studio
 
 A personal, single-user AI video production studio. It turns a topic (or an uploaded voiceover) into a finished long-form YouTube video plus Shorts/Reels, thumbnails and publishing metadata. Supported formats include documentaries, animated stories, multi-speaker Hinglish/Hindi/English videos and motion graphics.
+
+here is my youtube channel wehere i uploaded videos - https://www.youtube.com/@drishyya3
+and instagram - https://www.instagram.com/englishexplained1/
+
 <img width="1888" height="1076" alt="Screenshot 2026-12-05 134919" src="https://github.com/user-attachments/assets/e0bcc4af-60ce-4b7c-b2b6-52c3fcacebd4" />
 <img width="1919" height="1079" alt="Screenshot 2026-12-05 144931" src="https://github.com/user-attachments/assets/603e5342-c80a-4242-9e60-5865725eb873" />
 <img width="1901" height="982" alt="Screenshot 2026-12-07 222813" src="https://github.com/user-attachments/assets/46a8c1d0-346a-460d-96ff-b3f4c5befbb0" />
