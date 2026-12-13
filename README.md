@@ -8,8 +8,15 @@ and instagram - https://www.instagram.com/englishexplained1/
 <img width="1888" height="1076" alt="Screenshot 2026-12-05 134919" src="https://github.com/user-attachments/assets/e0bcc4af-60ce-4b7c-b2b6-52c3fcacebd4" />
 <img width="1919" height="1079" alt="Screenshot 2026-12-05 144931" src="https://github.com/user-attachments/assets/603e5342-c80a-4242-9e60-5865725eb873" />
 <img width="1901" height="982" alt="Screenshot 2026-12-07 222813" src="https://github.com/user-attachments/assets/46a8c1d0-346a-460d-96ff-b3f4c5befbb0" />
-<img width="1901" height="1073" alt="Screenshot 2026-12-05 101417" src="https://github.com/user-attachments/assets/9838769c-994f-46f9-8db4-51f71b37a35d" />
 
+
+<img width="1910" height="1074" alt="image" src="https://github.com/user-attachments/assets/c40ea17d-d607-42c1-9418-66ab79af7cf4" />
+
+<img width="1910" height="1074" alt="image" src="https://github.com/user-attachments/assets/317bb050-5b3d-410d-9e5b-618dc5ad2970" />
+
+<img width="1910" height="1079" alt="image" src="https://github.com/user-attachments/assets/e15703b9-6a96-4687-9fbb-72d85fe90ea7" />
+
+<img width="1913" height="1075" alt="image" src="https://github.com/user-attachments/assets/5dd96d54-29b2-43f2-8d01-a24e1a5c4bb2" />
 
 
 
