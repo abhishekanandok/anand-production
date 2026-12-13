@@ -10,7 +10,9 @@ and instagram - https://www.instagram.com/englishexplained1/
 <img width="1901" height="982" alt="Screenshot 2026-12-07 222813" src="https://github.com/user-attachments/assets/46a8c1d0-346a-460d-96ff-b3f4c5befbb0" />
 
 
-<img width="1910" height="1074" alt="image" src="https://github.com/user-attachments/assets/c40ea17d-d607-42c1-9418-66ab79af7cf4" />
+<img width="1912" height="1078" alt="Screenshot 2026-12-13 214008" src="https://github.com/user-attachments/assets/a4a780eb-4ed4-4284-86c1-b400838f94c1" />
+<img width="1911" height="1079" alt="Screenshot 2026-12-13 214026" src="https://github.com/user-attachments/assets/150a285d-fec3-4585-aca4-8f1ecdac9151" />
+
 
 <img width="1910" height="1074" alt="image" src="https://github.com/user-attachments/assets/317bb050-5b3d-410d-9e5b-618dc5ad2970" />
 
